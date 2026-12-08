@@ -414,6 +414,13 @@ Filled in as the tasks run (same format as phase 0 §14).
 
 **T7 — D6 meets D7**: `ghcr-pull` must reach service namespaces too, but service namespaces cannot read `platform/*` (D7). The `read:packages` token is therefore written to two paths, `platform/registry/ghcr-pull` (through `platform-secrets`, for platform namespaces such as `backstage`) and `services/shared/ghcr-pull` (through `service-secrets`, for service namespaces), and two `ClusterExternalSecret`s select the namespaces with `kruzer.io/registry-pull=true`, split by the `kruzer.io/service` label. Services gain no access they did not have: the token is their pull credential anyway. `services/shared/` is the place for values every service may read. `make verify` checks the credential against GHCR from both kinds of namespace instead of pulling a private test image (the T1 test images were deleted); the first real private pull is the portal image in T12.
 
+**T16 — findings in the cluster** (each fixed, and now covered by `make verify` or the probes):
+- **Black page over HTTP**: Backstage's default CSP has `upgrade-insecure-requests`; locally there is no TLS, so every script failed on Traefik's certificate. Turned off for the local environment only (`clusters/local/overrides/backstage.yaml`); `verify` checks the header.
+- **`No API factory … apiRef{core.storage}` after signing in**: the user-settings storage depends on the signals plugin, which T8 had removed with notifications. Restored (kruzer-portal PR #4), which also made the Kruzer home the landing page.
+- **`kruzer-platform`'s TechDocs had no home page** (`docs/index.md` was missing), so the portal showed "not found"; `verify` now checks each site's `index.html`.
+- **Portal stuck after a VM restart**: Backstage started before the cluster's DNS was ready (`EAI_AGAIN portal-db-rw`), stayed alive without finishing its start, and the startup probe (liveness) kept answering 200. The startup probe now checks readiness, so it is restarted until it really starts.
+- **GitHub Actions outage** (2026-12-02): CI events of PRs opened during it were lost; a new push to the branch triggers them again.
+
 **T14–T15 — deviations** (kruzer-portal PR #3):
 - **Links processor in its own package**: `plugins/catalog-backend-module-kruzer`, not inside `plugins/kruzer-backend`. Backstage only lets a *catalog module* register processors, so it cannot live in the MCP plugin (§4).
 - **Argo CD card through the compatibility layer**: Roadie's `./alpha` export targets an older generation of the new frontend API (0.18) than the app (1.x). The legacy plugin is wrapped with `convertLegacyPlugin` + `EntityCardBlueprint`, and the alpha export is excluded from discovery.

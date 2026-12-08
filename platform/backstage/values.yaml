@@ -21,9 +21,12 @@ backstage:
   containerSecurityContext:
     allowPrivilegeEscalation: false
     capabilities: { drop: [ALL] }
-  # Backstage takes ~15 s to start; give the first start some margin.
+  # The startup probe checks READINESS ("the backend has started"), not liveness: if
+  # Backstage starts before the cluster's DNS is ready (after a VM restart) it can stay
+  # alive but never finish starting, and liveness keeps answering 200. With readiness,
+  # a backend not started within 3 minutes is restarted. Backstage takes ~15 s normally.
   startupProbe:
-    httpGet: { path: /.backstage/health/v1/liveness, port: 7007, scheme: HTTP }
+    httpGet: { path: /.backstage/health/v1/readiness, port: 7007, scheme: HTTP }
     periodSeconds: 5
     failureThreshold: 36
 
