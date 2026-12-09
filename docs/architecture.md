@@ -516,6 +516,12 @@ The planning topics are closed and the conclusion is written. What remains:
 1. **Phase 0 `spec.md`** to take to Claude Code in `kruzer-platform`.
 2. **Agent state and resumption**: design how to resume the work if the pod dies (see the section; for the MVP the step is retried from scratch).
 3. **Later, according to each section's signals**: service mesh, gVisor on by default, advanced warm pool and RAG.
+4. **Reconsider whether the platform repos stay public** (raised by Juank on 2026-12-09, after allowing `pull_request_target` for the `risk-tier` gate; lesson [0034](lessons/0034-pull-request-target-gate.md)). What is known so far:
+   - **Public today** ([ADR 0007](decisions/0007-github-org-public-repos.md)): rulesets (`main` protection) and Actions minutes are free; anyone can read the code and open PRs from forks; everything pushed, including PR branches, is visible at once (gitleaks is the gate).
+   - **`pull_request_target`** is allowed only for `risk-tier.yml` by an org Actions policy. It runs with write permissions also for fork PRs, so it is safe only while that workflow never runs PR code (`CLAUDE.md`, security rule 6). On private repos only people with access can fork, and GitHub's default block targets public repos (lesson 0034).
+   - **Private on the Free plan**: no rulesets or branch protection (so no `main` protection and no required `risk-tier` check), and a monthly quota of Actions minutes. **Private with `main` protection** needs the Team plan (paid, per user).
+   - Service repos are public by default and private allowed (a template parameter). How the choice affects the phase 2 design (rulesets on service repos, D14; enforcement with the agents' App and CODEOWNERS, ADR 0017) is to be checked.
+   - To be decided as an ADR that supersedes or confirms ADR 0007; deadline to be set by Juank.
 
 ## Sources
 - Stripe Minions: https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2

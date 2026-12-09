@@ -76,3 +76,4 @@ PRs, plan sections, docs.
 | [0031](0031-helm-large-ints-as-floats.md) | Helm renders large integers from values.yaml in scientific notation | gitops | 2026-12-09 |
 | [0032](0032-private-repos-reveal-app-permissions.md) | Private repos reveal the GitHub App permissions that public repos hide | github | 2026-12-09 |
 | [0033](0033-mac-sleep-during-bootstrap.md) | The Mac slept during make up, and interrupting the bootstrap made it worse | local-env | 2026-12-09 |
+| [0034](0034-pull-request-target-gate.md) | GitHub blocks pull_request_target on public repos, and a status read right after writing it can lag | ci | 2026-12-09 |
