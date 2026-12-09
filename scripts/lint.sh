@@ -198,6 +198,34 @@ for kind in lessons decisions; do
 done
 [ "$kb_ok" = 1 ] && pass "knowledge base indexed ($(find docs/lessons docs/decisions -name '[0-9]*.md' 2>/dev/null | grep -c .) entries)"
 
+# --- 10. Risk tiers (ADR 0017): fixed cases keep their tier, no tracked file unlisted --
+if [ -f .github/risk-tiers ]; then
+  rt_ok=1
+  while read -r want path; do
+    got="$(echo "$path" | scripts/risk-tier.sh .github/risk-tiers | awk 'NR == 1 {print $1}')"
+    [ "$got" = "$want" ] || { fail "risk tier of $path: $got (expected $want)"; rt_ok=0; }
+  done <<'CASES'
+low docs/operations.md
+low docs/decisions/README.md
+low specs/phase-1/tasks.md
+medium scripts/verify.sh
+medium platform/backstage/values.yaml
+high docs/decisions/0001-two-layers-with-a-contract.md
+high specs/phase-1/plan.md
+high scripts/lib.sh
+high scripts/risk-tier.sh
+high platform/backstage/resources/templates/rbac.yaml
+high .github/risk-tiers
+high CLAUDE.md
+high clusters/local/values.yaml
+high a-new-folder/anything.yaml
+CASES
+  # -z: unquoted names; the matched rule is the last field (a path may contain spaces).
+  unlisted="$(git ls-files -z | tr '\0' '\n' | scripts/risk-tier.sh .github/risk-tiers | awk '$NF == "(unlisted)"' | sed -E 's/^high (.*) \(unlisted\)$/\1/')"
+  [ -z "$unlisted" ] || { fail "tracked files no risk-tier rule covers (they would be high): $(tr '\n' ' ' <<<"$unlisted")"; rt_ok=0; }
+  [ "$rt_ok" = 1 ] && pass "risk tiers: fixed cases hold, every tracked file is covered by a rule"
+fi
+
 echo
 if ((failed)); then echo "lint FAILED"; exit 1; fi
 echo "lint OK"

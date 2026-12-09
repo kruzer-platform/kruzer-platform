@@ -1,0 +1,118 @@
+# Risk tier of every pull request (ADR 0017). It labels the PR risk:low / risk:medium /
+# risk:high and sets the commit status "risk-tier" on the PR's head commit: failure on
+# risk:high unless Juank's label human-approved was added on THIS commit: adding the label
+# marks the head commit (status "human-approved"), and the label only counts on a commit
+# with that mark. The main ruleset requires "risk-tier" (make protect-main), so auto-merge
+# waits for it.
+#
+# pull_request_target, and why it is safe here (CLAUDE.md, security rule 6): this
+# workflow and the classifier come from the BASE branch, so a PR cannot edit them to pass
+# its own gate. It never checks out, builds or runs the PR's code: the changed paths come
+# from the API (renames count twice: old and new path) and are only matched as text.
+name: risk-tier
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write     # labels
+  statuses: write   # the "risk-tier" status on the PR's head commit
+
+concurrency:
+  group: risk-tier-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: risk-tier (classify)
+    runs-on: ubuntu-24.04
+    steps:
+      # The base branch only (the default for pull_request_target): never the PR's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Classify, label and set the status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          status() {
+            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state="$1" -f context=risk-tier \
+              -f description="$2" -f target_url="$RUN_URL" >/dev/null
+          }
+          status pending "classifying"
+
+          # Changed paths from the API, renamed files with their old path too. The API
+          # lists at most 3000 files: if it lists fewer than the PR has, treat it as high.
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$work/names"
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .previous_filename // empty' > "$work/previous"
+          cat "$work/names" "$work/previous" > "$work/files"
+          expected="$(gh api "repos/$REPO/pulls/$PR" --jq .changed_files)"
+          listed="$(grep -c . "$work/names" || true)"
+          if [ "$listed" != "$expected" ]; then
+            echo "The API listed $listed of $expected changed files: high." > "$work/out"
+            tier=high
+          elif [ -x scripts/risk-tier.sh ] && [ -f .github/risk-tiers ]; then
+            scripts/risk-tier.sh .github/risk-tiers < "$work/files" > "$work/out"
+            tier="$(awk '$1 == "tier:" {print $2}' "$work/out")"
+          else
+            echo "No classifier on the base branch: high." > "$work/out"
+            tier=high
+          fi
+          cat "$work/out"
+
+          # Adding human-approved marks the commit it was added on. The label counts only
+          # on a commit with that mark: new pushes, force-pushes back to an older commit
+          # and lost or cancelled events all leave the current head unmarked.
+          if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ]; then
+            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=success -f context=human-approved \
+              -f description="approved by $SENDER for this commit" -f target_url="$RUN_URL" >/dev/null
+          fi
+          approved=false
+          labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
+          if grep -qx human-approved <<<"$labels"; then
+            marks="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+              --jq '[.[] | select(.context == "human-approved" and .state == "success" and .creator.login == "github-actions[bot]")] | length')"
+            if [ "${marks:-0}" -gt 0 ]; then
+              approved=true
+            else
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" >/dev/null || true
+              echo "human-approved was not added on this commit (${HEAD_SHA:0:7}): removed."
+            fi
+          fi
+
+          for t in low medium high; do
+            if [ "$t" != "$tier" ] && grep -qx "risk:$t" <<<"$labels"; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/risk:$t" >/dev/null
+            fi
+          done
+          case "$tier" in low) color=0e8a16 ;; medium) color=fbca04 ;; *) color=b60205 ;; esac
+          gh label create "risk:$tier" --repo "$REPO" --color "$color" --force \
+            --description "ADR 0017: $tier-risk change" >/dev/null
+          gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$tier" >/dev/null
+
+          {
+            echo "### Risk tier: \`$tier\`$([ "$approved" = true ] && echo ', human-approved')"
+            echo
+            echo '```'
+            cat "$work/out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$tier" = high ] && [ "$approved" != true ]; then
+            status failure "risk:high — needs human-approved (Juank)"
+            echo "::error::risk:high: needs the label human-approved (Juank), added after the latest push (ADR 0017)"
+            exit 1
+          fi
+          status success "risk:$tier$([ "$approved" = true ] && echo ', human-approved')"
