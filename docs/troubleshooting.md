@@ -44,6 +44,8 @@ The VM uses 10 GB ([`clusters/local/infra.yaml`](../clusters/local/infra.yaml)).
 
 ## The VM does not start or RKE2 does not answer
 
+If the VM's load is very high while the Mac is idle, check that the Mac is **not on battery**: macOS throttles the VM and RKE2 restarts in a loop (lesson [0029](lessons/0029-vm-throttled-on-battery.md)). Plug it in, then `multipass stop kruzer && make up`.
+
 ```sh
 multipass list
 multipass exec kruzer -- sudo journalctl -u rke2-server --no-pager | tail -50

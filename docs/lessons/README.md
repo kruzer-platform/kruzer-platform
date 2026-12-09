@@ -71,3 +71,4 @@ PRs, plan sections, docs.
 | [0026](0026-backstage-config-traps.md) | Backstage config traps: duplicate keys, APP_CONFIG names, required fields | portal | 2026-12-02 |
 | [0027](0027-fetch-template-quirks.md) | fetch:template: conditional files and the test mock | templates | 2026-12-02 |
 | [0028](0028-local-docker-and-multipass.md) | Local environment: Docker Desktop's disk and network | local-env | 2026-12-02 |
+| [0029](0029-vm-throttled-on-battery.md) | On battery the VM is starved of CPU and RKE2 restarts in a loop | local-env | 2026-12-09 |
