@@ -79,15 +79,21 @@ Only if they do not exist yet; it never overwrites a value:
 
 ## Values loaded with `make secret-load`
 
-Values that cannot be generated (they come from GitHub) are loaded by hand, once, with `make secret-load NAME=<name> [FILE=<path>]`. The value comes from the file or from a hidden prompt, is never printed, and goes only to these paths (the list lives in `PROVIDED_SECRETS`, in [`scripts/lib.sh`](../scripts/lib.sh)):
+Values that cannot be generated (they come from GitHub, Anthropic, Slack or smee.io) are loaded by hand, once, with `make secret-load NAME=<name> [FILE=<path>]`. The value comes from the file or from a hidden prompt, is never printed, and goes only to these paths (the list lives in `PROVIDED_SECRETS`, in [`scripts/lib.sh`](../scripts/lib.sh)):
 
 | Name | Path in the backend | Key | What it is |
 |---|---|---|---|
 | `github-app-key` | `platform/backstage/github-app`, `platform/argocd/github-app` | `private-key` | Private key of the GitHub App |
 | `github-oauth-client-secret` | `platform/backstage/github-oauth` | `client-secret` | Client secret of the OAuth App (portal sign-in) |
 | `ghcr-pull-token` | `platform/registry/ghcr-pull`, `services/shared/ghcr-pull` | `token` | Classic token with only `read:packages`, to pull images from GHCR. Two paths, one per store: every namespace labelled `kruzer.io/registry-pull=true` gets it as the `ghcr-pull` Secret |
+| `anthropic-api-key` | `platform/litellm/anthropic` | `api-key` | Anthropic API key with prepaid credit (phase 2). Only LiteLLM reads it; agents get LiteLLM virtual keys, never this one |
+| `slack-bot-token` | `services/kruzer-agent-runtime/slack-bot` | `token` | Bot token (`xoxb-…`) of the Slack app "Kruzer" |
+| `slack-app-token` | `services/kruzer-agent-runtime/slack-app` | `token` | App-level token (`xapp-…`, `connections:write`) for Socket Mode |
+| `smee-url` | `services/kruzer-agent-runtime/smee` | `url` | smee.io channel that relays the `kruzer-agents` App's webhooks to the runtime (a capability URL) |
+| `agents-webhook-secret` | `services/kruzer-agent-runtime/github-webhook` | `secret` | Secret to verify the `kruzer-agents` App's webhook signatures |
+| `agents-app-key` | `services/kruzer-agent-runtime/github-app` | `private-key` | Private key of the `kruzer-agents` App; only the runtime reads it, and it never reaches an agent's sandbox |
 
-A copy of each value stays in `~/.kruzer/secrets/<name>` (`600`, outside the repo). `make down` keeps that folder and `make up` re-seeds any missing path from it. To rotate a value, load it again with the same command. How to create them: [Getting started](getting-started.md#one-time-github-setup-from-phase-1).
+A copy of each value stays in `~/.kruzer/secrets/<name>` (`600`, outside the repo). `make down` keeps that folder and `make up` re-seeds any missing path from it. To rotate a value, load it again with the same command. How to create them (the phase 2 names: [Agents setup](agents/setup.md)): [Getting started](getting-started.md#one-time-github-setup-from-phase-1).
 
 Grafana only reads the admin password on its first start. If it is changed in OpenBao, the Grafana pod has to be restarted.
 

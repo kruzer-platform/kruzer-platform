@@ -73,15 +73,22 @@ bao_root() {
 }
 bao_path_exists() { bao_root "bao kv metadata get -mount=secret $1" </dev/null >/dev/null 2>&1; }
 
-# --- Values Juank provides (plan §7) ------------------------------------------------
+# --- Values Juank provides (phase 1 plan §7, phase 2 plan §6) ------------------------------------------------
 # One line per value: <name> <OpenBao path[,path...]> <key>. Loaded with
 # `make secret-load NAME=<name>`, kept outside the repo in ~/.kruzer/secrets/<name> (600)
-# so `make up` re-seeds them when OpenBao is recreated. Identifiers that are not secret
+# so `make up` re-seeds them when OpenBao is recreated. One path holds one value: `bao kv put`
+# replaces the whole secret, so two names never share a path. Identifiers that are not secret
 # (App ID, installation ID, OAuth client ID) live in clusters/<env>/values.yaml.
 SECRETS_DIR="$KRUZER_HOME/secrets"
 PROVIDED_SECRETS="github-app-key platform/backstage/github-app,platform/argocd/github-app private-key
 github-oauth-client-secret platform/backstage/github-oauth client-secret
-ghcr-pull-token platform/registry/ghcr-pull,services/shared/ghcr-pull token"
+ghcr-pull-token platform/registry/ghcr-pull,services/shared/ghcr-pull token
+anthropic-api-key platform/litellm/anthropic api-key
+slack-bot-token services/kruzer-agent-runtime/slack-bot token
+slack-app-token services/kruzer-agent-runtime/slack-app token
+smee-url services/kruzer-agent-runtime/smee url
+agents-webhook-secret services/kruzer-agent-runtime/github-webhook secret
+agents-app-key services/kruzer-agent-runtime/github-app private-key"
 
 provided_secret() { awk -v n="$1" '$1 == n' <<<"$PROVIDED_SECRETS" | grep .; }
 provided_secret_names() { awk '{print $1}' <<<"$PROVIDED_SECRETS" | tr '\n' ' '; }

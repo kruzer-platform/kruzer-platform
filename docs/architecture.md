@@ -82,6 +82,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 |---|---|---|
 | 0. Base | **Done (2026-12-01)** | 20 tasks, 12 criteria met. `make up` from scratch in ~9 min, no manual steps and idempotent; `make verify` with 55 checks; gitleaks clean across the whole history. Details in `kruzer-platform/specs/phase-0/plan.md` §14 |
 | 1. Minimal platform | **Done (2026-12-09)** | Backstage with GitHub sign-in, agent-ready Go template, platform MCP v1, services deployed by an ApplicationSet. 18 criteria checked after a rebuild from scratch; `make verify` 92 checks; `make verify-e2e` creates a service through the MCP and follows it to production in ~8-12 min. Results in `kruzer-platform/specs/phase-1/tasks.md` (T24); decisions in "Architecture decisions taken in phase 1" and in `plan.md` §2 |
+| 2. First agents (MVP) | **In progress** (plan approved 2026-12-09) | create-service, create-pr and review-pr through LiteLLM, on `kruzer-agent-runtime`. Scope in `kruzer-platform/specs/phase-2/spec.md`, design in `plan.md` |
 
 ### Architecture decisions taken in phase 0
 Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
@@ -117,7 +118,7 @@ Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/READM
 - **Argo CD** polls Git every 2-3 min: checks have to wait for the root app to be on the latest commit.
 - The VM IP changes when it is recreated; everything adjusts on its own with nip.io and the contract.
 - **Capacity (phase 1, measured in T13)**: with the portal (Backstage, its Postgres and the CloudNativePG operator) the VM uses 4.9 GB of 10 GB; phase 1 adds ≈ 440 Mi so far. Docker Desktop, used for local image builds, has its own VM (up to 7.7 GB): keep it closed when not building. **CPU (2026-12-09)**: with 4 vCPUs the VM was CPU-starved (pressure 83-95%) and RKE2 restarted in a loop; with **6 vCPUs** pressure is 3-8% (lesson [0029](lessons/0029-vm-cpu-starved.md)). The capacity check before phase 2 measures CPU pressure too, not only memory. **At the end of phase 1** (rebuilt from scratch): 4.9 GB of 10 GB, CPU pressure 5-8% with 6 vCPUs.
-- **Capacity (phase 0)**: the Mac has 16 GB, the VM 10 GB and phase 0 uses ~5.5 GB. Backstage + Postgres (phase 1) fit; LiteLLM and the agent pods (phase 2) barely fit; Temporal, Langfuse (with ClickHouse), Loki and Tempo (phase 3) **do not fit**. Pending decision **before phase 2**: a lightweight profile, or a development environment in the cloud.
+- **Capacity (phase 0)**: the Mac has 16 GB, the VM 10 GB and phase 0 uses ~5.5 GB. Backstage + Postgres (phase 1) fit; LiteLLM and the agent pods (phase 2) barely fit; Temporal, Langfuse (with ClickHouse), Loki and Tempo (phase 3) **do not fit**. Pending decision **before phase 2**: a lightweight profile, or a development environment in the cloud. **Moved to phase 3** by the phase 2 re-plan: phase 2 measures CPU and memory with 2 concurrent runs, and may raise the VM to 12 GB.
 - **OpenBao root token**: today it stays in `~/.kruzer/`. Good practice: revoke it after the bootstrap and regenerate it only when needed. Review in phase 4.
 - Still out of scope: TLS, metrics persistence and backups.
 
@@ -458,7 +459,7 @@ Agents (and people) need shared context at four levels. Each level has one sourc
 | Base infra and GitOps (cluster Makefile, Argo apps, config of every component and of third-party MCPs) | `kruzer-platform` | Phase 0 |
 | Portal: Backstage, templates and the platform MCP plugin | `kruzer-portal` | Phase 1 |
 | Agent runtime | `kruzer-agent-runtime` | Phase 2 |
-| Agent definitions | `kruzer-agents` | When there is more than one agent (phase 3); before that they can live in the runtime |
+| Agent definitions | `kruzer-agents` | Phase 3; in phase 2 they live in `kruzer-agent-runtime` |
 | Harness (way of working: plugins, skills, hooks and rules) | `kruzer-harness` | When the way of working is standardized (phase 3 or 4) |
 | Environment image (shared by devs and sandboxes) | Inside `kruzer-agent-runtime` at first | Phase 2 |
 | Gateways (LiteLLM, MCP gateway) | Configuration in `kruzer-platform` (LiteLLM and the MCP gateway are existing products) | Phase 2 (LiteLLM); MCP gateway when there is more than one MCP |
@@ -471,10 +472,12 @@ Dependencies: the runtime consumes the harness, the image, the gateways and the 
 |---|---|---|
 | **0. Base** | RKE2 + Traefik, Argo CD with `kruzer-platform`, External Secrets + OpenBao, Prometheus + Grafana | `make up` brings up the cluster and Argo syncs everything from Git |
 | **1. Minimal platform** | Backstage with GitHub sign-in; an agent-ready Go template (`AGENTS.md`, tests, verify, CI to GHCR and GitOps, optional `/mcp`); platform MCP plugin v1 | A service is created from Backstage and ends up deployed by Argo |
-| **2. First agent (MVP)** | LiteLLM; an agent in Slack; a simple runner that launches a K8s Job with headless Claude Code (hardened pod, baked image, closed network) | A Slack message ends in an open PR |
-| **3. Review and quality** | Review agent (comments only); Temporal; Langfuse; Tempo and Loki; `kruzer-agents` | Every PR gets an agent review; the trace and cost of each run are visible |
+| **2. First agents (MVP)** | LiteLLM with a virtual key and a budget per agent; the agents' own GitHub App; `kruzer-agent-runtime` (Slack bot, one K8s Job per run with headless Claude Code: hardened pod, baked image, closed network); three agents: **create-service**, **create-pr** and **review-pr** (comments only); `search_knowledge` | A Slack message ends in an open PR with green CI, another agent reviews it automatically, and Grafana shows what each run cost |
+| **3. Quality** | Langfuse (traces) and evals; Tempo and Loki; Temporal when agents are chained; the `kruzer-agents` repo (agent definitions); **the cloud environment is decided** (local capacity runs out here) | The trace of each run is visible and agent changes are gated by evals |
 | **4. Hardening** | Keycloak SSO with roles; Kyverno; gVisor flag; per-agent network policies; RabbitMQ; preview environments; `kruzer-harness` | Enforced policies, previews per PR, single login |
 | **5. Software factory** | Backlog and spec agent; agent chain with approvals; risk classifier in shadow mode; approval flag; RAG | An issue ends in a service with minimal intervention |
+
+**Re-plan of phase 2 (2026-12-09, `specs/phase-2/spec.md`)**: phase 2 absorbs the review agent, because the MVP only needs the agents and basic observability (LiteLLM metrics in Grafana). The heavy infrastructure (Langfuse, Loki, Tempo, Temporal, evals) and the `kruzer-agents` repo (agent definitions) move to phase 3, where the local capacity runs out and the cloud environment is decided. Phases 4 and 5 stay as they are.
 
 **Adjustments to the previous decisions, so the MVP is a short path:**
 - **Keycloak moves to phase 4.** At first the only user is Juank, and Backstage uses GitHub sign-in directly. Since everything goes through OIDC, adding it later breaks nothing.
@@ -513,10 +516,9 @@ Dependencies: the runtime consumes the harness, the image, the gateways and the 
 
 ## Pending
 The planning topics are closed and the conclusion is written. What remains:
-1. **Phase 0 `spec.md`** to take to Claude Code in `kruzer-platform`.
-2. **Agent state and resumption**: design how to resume the work if the pod dies (see the section; for the MVP the step is retried from scratch).
-3. **Later, according to each section's signals**: service mesh, gVisor on by default, advanced warm pool and RAG.
-4. **Reconsider whether the platform repos stay public** (raised by Juank on 2026-12-09, after allowing `pull_request_target` for the `risk-tier` gate; lesson [0034](lessons/0034-pull-request-target-gate.md)). What is known so far:
+1. **Agent state and resumption**: design how to resume the work if the pod dies (see the section; for the MVP the step is retried from scratch).
+2. **Later, according to each section's signals**: service mesh, gVisor on by default, advanced warm pool and RAG.
+3. **Reconsider whether the platform repos stay public** (raised by Juank on 2026-12-09, after allowing `pull_request_target` for the `risk-tier` gate; lesson [0034](lessons/0034-pull-request-target-gate.md)). What is known so far:
    - **Public today** ([ADR 0007](decisions/0007-github-org-public-repos.md)): rulesets (`main` protection) and Actions minutes are free; anyone can read the code and open PRs from forks; everything pushed, including PR branches, is visible at once (gitleaks is the gate).
    - **`pull_request_target`** is allowed only for `risk-tier.yml` by an org Actions policy. It runs with write permissions also for fork PRs, so it is safe only while that workflow never runs PR code (`CLAUDE.md`, security rule 6). On private repos only people with access can fork, and GitHub's default block targets public repos (lesson 0034).
    - **Private on the Free plan**: no rulesets or branch protection (so no `main` protection and no required `risk-tier` check), and a monthly quota of Actions minutes. **Private with `main` protection** needs the Team plan (paid, per user).

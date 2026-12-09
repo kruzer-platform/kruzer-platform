@@ -1,0 +1,33 @@
+# Slack app "Kruzer" for the phase 2 agents (specs/phase-2/plan.md §6, S2).
+# Create it at https://api.slack.com/apps → Create New App → From a manifest.
+# Socket Mode: no public URL; the runtime connects out to Slack with the app-level token.
+display_information:
+  name: Kruzer
+  description: Kruzer platform agents (create services, open PRs, review PRs)
+features:
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Kruzer
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read   # @Kruzer in a channel
+      - chat:write          # replies and progress in threads
+      - channels:history    # plain replies in threads the runtime started
+      - im:history          # direct messages to the bot
+      - im:write
+      - users:read          # who asked (and whether they may approve)
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels    # the runtime only acts on threads it started
+      - message.im
+  interactivity:
+    is_enabled: true        # Create / Cancel buttons (create-service), over Socket Mode
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

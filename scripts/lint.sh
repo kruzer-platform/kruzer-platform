@@ -198,6 +198,14 @@ for kind in lessons decisions; do
 done
 [ "$kb_ok" = 1 ] && pass "knowledge base indexed ($(find docs/lessons docs/decisions -name '[0-9]*.md' 2>/dev/null | grep -c .) entries)"
 
+# --- 9b. Provided secrets: one OpenBao path holds one value (bao kv put replaces it) ----
+shared_paths="$(awk '{n = split($2, a, ","); for (i = 1; i <= n; i++) print a[i]}' <<<"$PROVIDED_SECRETS" | sort | uniq -d)"
+if [ -n "$shared_paths" ]; then
+  fail "PROVIDED_SECRETS: these OpenBao paths are used by two names (one would overwrite the other): $(tr '\n' ' ' <<<"$shared_paths")"
+else
+  pass "PROVIDED_SECRETS: every OpenBao path holds one value"
+fi
+
 # --- 10. Risk tiers (ADR 0017): fixed cases keep their tier, no tracked file unlisted --
 if [ -f .github/risk-tiers ]; then
   rt_ok=1
