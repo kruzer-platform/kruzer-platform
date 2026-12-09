@@ -13,6 +13,8 @@ nav:
   - Secrets: secrets.md
   - Troubleshooting: troubleshooting.md
   - Architecture: architecture.md
+  - Decisions: decisions/README.md
+  - Lessons: lessons/README.md
 
 # The docs also link to files outside docs/ (scripts, platform/, CLAUDE.md). Those links
 # work on GitHub; mkdocs cannot resolve them, so they are reported as info, not errors.

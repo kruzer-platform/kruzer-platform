@@ -166,6 +166,27 @@ if [ -f mkdocs.yml ]; then
   [ "$nav_ok" = 1 ] && pass "mkdocs.yml nav pages exist ($(yq -r '[.nav[] | .. | select(tag == "!!str")] | length' mkdocs.yml) pages)"
 fi
 
+# --- 9. Knowledge base: every lesson and ADR is indexed; lessons have front matter ---
+kb_ok=1
+for kind in lessons decisions; do
+  [ -d "docs/$kind" ] || continue
+  for f in docs/"$kind"/[0-9][0-9][0-9][0-9]-*.md; do
+    [ -e "$f" ] || continue
+    name="$(basename "$f")"
+    grep -F "]($name)" "docs/$kind/README.md" >/dev/null || { fail "$f is not in docs/$kind/README.md's index"; kb_ok=0; }
+    if [ "$kind" = lessons ]; then
+      for key in title date area tags; do
+        awk 'NR==1 && $0!="---"{exit 1} NR>1 && $0=="---"{exit} NR>1{print}' "$f" | grep -E "^$key: " >/dev/null \
+          || { fail "$f: front matter has no '$key'"; kb_ok=0; }
+      done
+      for section in Symptom 'Root cause' Fix Prevention; do
+        grep -x "## $section" "$f" >/dev/null || { fail "$f: no '## $section' section"; kb_ok=0; }
+      done
+    fi
+  done
+done
+[ "$kb_ok" = 1 ] && pass "knowledge base indexed ($(find docs/lessons docs/decisions -name '[0-9]*.md' 2>/dev/null | grep -c .) entries)"
+
 echo
 if ((failed)); then echo "lint FAILED"; exit 1; fi
 echo "lint OK"

@@ -1,0 +1,73 @@
+# Lessons
+
+What we learned the hard way: problems that were not obvious, why they happened, and what now stops them from happening again. Humans and agents read the same files: check the lessons of the area you touch **before** starting a task, and add one in the same PR when you solve a non-obvious problem (`CLAUDE.md`, Knowledge base).
+
+Decisions (what we chose and why) are not lessons: they go to [`../decisions/`](../decisions/README.md).
+
+## Rules
+
+- **One file per lesson**: `docs/lessons/NNNN-short-slug.md`, numbered in order, never renumbered.
+- **Small and self-contained**: one problem per file, readable without the conversation it came from. Quote the exact error message in **Symptom**, so a text search finds it.
+- **Prevention is mandatory**: a link to the test, lint rule, `make verify` check, script change or `CLAUDE.md` rule that stops it from happening again. "None yet" is allowed, but it must say why or what would be needed.
+- Add the lesson to the index below. `make lint` checks that every file is indexed and has the front matter.
+
+## Template
+
+```markdown
+---
+title: "Short statement of the problem"
+date: YYYY-MM-DD
+area: scripts | gitops | secrets | portal | templates | ci | git | github | infra | local-env
+tags: [tool, component, ...]
+---
+
+# NNNN. Short statement of the problem
+
+## Symptom
+What we saw: the exact error message, where, and when.
+
+## Root cause
+Why it happened.
+
+## Fix
+What changed (link the PR).
+
+## Prevention
+What stops it from happening again (link it), or "none yet" and why.
+
+## References
+PRs, plan sections, docs.
+```
+
+## Index
+
+| # | Lesson | Area | Date |
+|---|---|---|---|
+| [0001](0001-macos-bash-3-2.md) | macOS bash 3.2: no mapfile, empty arrays fail under set -u | scripts | 2026-12-01 |
+| [0002](0002-bsd-vs-gnu-tools.md) | BSD vs GNU tools: mktemp, sed -i, timeout | scripts | 2026-12-01 |
+| [0003](0003-grep-q-pipefail-sigpipe.md) | grep -q after a pipe with pipefail fails at random (SIGPIPE) | scripts | 2026-12-01 |
+| [0004](0004-yq-in-place-reformats.md) | yq -i reformats a hand-written YAML file | scripts | 2026-12-09 |
+| [0005](0005-eso-backoff-after-seal.md) | ESO backs off for up to ~16 minutes after OpenBao was sealed | secrets | 2026-12-01 |
+| [0006](0006-eso-generic-status-message.md) | An ExternalSecret's status message does not say why it failed | secrets | 2026-12-01 |
+| [0007](0007-argocd-git-polling.md) | Argo CD polls Git every 2-3 minutes: wait for the latest commit | gitops | 2026-12-01 |
+| [0008](0008-ignore-injected-ca-drift.md) | Injected CAs look like drift to Argo CD | gitops | 2026-12-01 |
+| [0009](0009-argocd-415-before-rbac.md) | Argo CD answers 415 to a body-less request before checking permissions | gitops | 2026-12-02 |
+| [0010](0010-image-tag-must-exist.md) | An image tag written by hand: ImagePullBackOff, and the old pod keeps serving | gitops | 2026-12-09 |
+| [0011](0011-crd-in-a-later-wave.md) | A resource whose CRD arrives in a later sync wave | gitops | 2026-12-01 |
+| [0012](0012-vm-ip-changes.md) | The VM IP changes when it is recreated | infra | 2026-12-01 |
+| [0013](0013-cilium-operator-single-node.md) | RKE2 + Cilium on a single node: one operator replica stays Pending | infra | 2026-12-01 |
+| [0014](0014-upstream-latest-images.md) | Upstream charts can bring floating images (busybox:latest) | ci | 2026-12-01 |
+| [0015](0015-branch-from-origin-main.md) | A branch created from another PR's branch conflicts after a squash merge | git | 2026-12-09 |
+| [0016](0016-github-actions-lost-events.md) | GitHub Actions outage: PR events lost | ci | 2026-12-02 |
+| [0017](0017-see-a-check-fail-first.md) | A check must be seen failing before it is trusted | ci | 2026-12-02 |
+| [0018](0018-github-app-and-ghcr-limits.md) | GitHub: what an App and GHCR cannot do | github | 2026-12-01 |
+| [0019](0019-oauth-callback-nip-io.md) | OAuth callback: GitHub does not accept nip.io subdomains | github | 2026-12-01 |
+| [0020](0020-backstage-listen-object.md) | The Backstage chart makes backend.listen an object | portal | 2026-12-02 |
+| [0021](0021-csp-upgrade-insecure-requests.md) | Black page over HTTP: the CSP upgrades every request to HTTPS | portal | 2026-12-02 |
+| [0022](0022-signals-needed-by-storage.md) | Removing the signals plugin breaks core.storage after sign-in | portal | 2026-12-02 |
+| [0023](0023-randomuuid-insecure-context.md) | crypto.randomUUID does not exist over plain HTTP, and localhost hides it | portal | 2026-12-09 |
+| [0024](0024-startup-probe-readiness.md) | Backstage stuck after a VM restart (DNS not ready) | portal | 2026-12-08 |
+| [0025](0025-techdocs-index-md.md) | TechDocs without docs/index.md: the site has no home | portal | 2026-12-02 |
+| [0026](0026-backstage-config-traps.md) | Backstage config traps: duplicate keys, APP_CONFIG names, required fields | portal | 2026-12-02 |
+| [0027](0027-fetch-template-quirks.md) | fetch:template: conditional files and the test mock | templates | 2026-12-02 |
+| [0028](0028-local-docker-and-multipass.md) | Local environment: Docker Desktop's disk and network | local-env | 2026-12-02 |
