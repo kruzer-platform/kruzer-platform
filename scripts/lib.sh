@@ -43,6 +43,20 @@ cluster_cfg() {
   yq -e "$1" "$CLUSTER_FILE"
 }
 
+# HTTP code of an image manifest in the registry (200 = it exists). The gh token goes
+# to curl through stdin, never on a command line. Needs gh with read:packages.
+# Usage: registry_manifest_code <registry> <owner/name> <tag>
+registry_manifest_code() {
+  local registry=$1 slug=$2 tag=$3 token
+  token="$(printf 'user = "x:%s"\n' "$(gh auth token)" \
+    | curl -sf -K - "https://$registry/token?service=$registry&scope=repository:$slug:pull" | jq -r '.token // empty')" || token=""
+  [ -n "$token" ] || { echo 000; return; }
+  printf 'header = "Authorization: Bearer %s"\n' "$token" \
+    | curl -s -o /dev/null -w '%{http_code}' -K - \
+        -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
+        "https://$registry/v2/$slug/manifests/$tag"
+}
+
 # Private directory (700) for sensitive local material.
 ensure_private_dir() { mkdir -p "$1"; chmod 700 "$1"; }
 

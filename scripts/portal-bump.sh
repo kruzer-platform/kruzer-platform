@@ -32,15 +32,8 @@ else
   [ -n "$sha" ] || die "no successful ci run on $SLUG main published an image"
 fi
 
-# GHCR must have the manifest. The token goes from gh to curl through stdin.
-token="$(printf 'user = "x:%s"\n' "$(gh auth token)" \
-  | curl -sf -K - "https://$REGISTRY/token?service=$REGISTRY&scope=repository:$SLUG:pull" | jq -r '.token // empty')" \
-  || die "could not get a registry token (gh needs the read:packages scope)"
-code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
-  | curl -s -o /dev/null -w '%{http_code}' -K - \
-      -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
-      "https://$REGISTRY/v2/$SLUG/manifests/$sha")"
-unset token
+# GHCR must have the manifest.
+code="$(registry_manifest_code "$REGISTRY" "$SLUG" "$sha")"
 [ "$code" = 200 ] || die "$REGISTRY/$SLUG:$sha does not exist (HTTP $code): nothing changed"
 
 if [ "$sha" = "$current" ]; then
