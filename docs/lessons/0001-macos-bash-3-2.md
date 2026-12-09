@@ -1,0 +1,28 @@
+---
+title: "macOS bash 3.2: no mapfile, empty arrays fail under set -u"
+date: 2026-12-01
+area: scripts
+tags: [bash, macos, portability]
+---
+
+# 0001. macOS bash 3.2: no mapfile, empty arrays fail under set -u
+
+## Symptom
+
+Scripts that worked in CI (Linux, bash 5) failed on the Mac: `mapfile: command not found`, and `unbound variable` when expanding an empty array with `set -u`.
+
+## Root cause
+
+macOS ships bash 3.2 (GPLv2) as `/bin/bash`. It has no `mapfile`/`readarray`, and before bash 4.4 `"${arr[@]}"` on an empty array is an unbound-variable error under `set -u`.
+
+## Fix
+
+`while IFS= read -r x; do ...; done < <(cmd)` instead of `mapfile`; guard empty arrays (`${arr[@]+"${arr[@]}"}`) or avoid arrays where a loop is enough.
+
+## Prevention
+
+CI runs the scripts on Linux and every task is closed after running them on the Mac (`make up`, `make verify`). No lint rule for bash-4-only features yet: shellcheck does not flag them, and a small grep for `mapfile`/`readarray`/`declare -A` in `scripts/` would be cheap (proposed).
+
+## References
+
+- [`specs/phase-0/plan.md`](../../specs/phase-0/plan.md) §14

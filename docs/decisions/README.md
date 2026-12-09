@@ -1,0 +1,54 @@
+# Decisions (ADRs)
+
+Architecture decision records: **why** the platform is the way it is. [`docs/architecture.md`](../architecture.md) describes the current state; the ADRs keep the history of each choice, including the options that were discarded.
+
+## Rules
+
+- **One file per decision**: `docs/decisions/NNNN-short-slug.md` ([MADR](https://adr.github.io/madr/) style), numbered in order, never renumbered.
+- A decision is never edited to say something else: a new ADR **supersedes** it, and the old one's status becomes `Superseded by NNNN`.
+- Adding or changing an architectural decision means adding or superseding an ADR **in the same PR**, and updating `docs/architecture.md` to the new current state (`CLAUDE.md`, Knowledge base). Decisions not in the spec are still raised before being made.
+- Add the ADR to the index below. `make lint` checks that every file is indexed.
+
+## Template
+
+```markdown
+# NNNN. Decision in a few words
+
+- **Status**: Proposed | Accepted | Superseded by NNNN
+- **Date**: YYYY-MM-DD
+- **Current state**: link to the section of docs/architecture.md
+
+## Context
+The problem and the forces at play.
+
+## Options considered
+- Option A
+- **Chosen option**
+- Option C
+
+## Decision
+What we decided, concretely.
+
+## Consequences
+What becomes easier or harder; what it commits us to.
+```
+
+## Index
+
+| # | Decision | Status | Date |
+|---|---|---|---|
+| [0001](0001-two-layers-with-a-contract.md) | Two layers with a contract: RKE2 locally, EKS later | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0002](0002-upstream-traefik.md) | Upstream Traefik as the ingress in every environment | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0003](0003-cilium-cni.md) | Cilium as the CNI | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0004](0004-argocd-app-of-apps.md) | Self-managed Argo CD, app of apps, layered values | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0005](0005-one-argocd-per-cluster.md) | One Argo CD per cluster (pull-based) | Accepted | 2026-12-01 |
+| [0006](0006-secrets-eso-neutral-stores.md) | Secrets: External Secrets with neutral stores; platform and service stores split | Accepted | Phase 0; split on 2026-12-01 |
+| [0007](0007-github-org-public-repos.md) | GitHub organization kruzer-platform, public platform repos, rulesets | Accepted | 2026-12-01 |
+| [0008](0008-github-app.md) | The kruzer-platform-app GitHub App | Accepted | 2026-12-01 |
+| [0009](0009-ghcr-pull-secret-everywhere.md) | GHCR with a pull secret in every namespace | Accepted | 2026-12-01 |
+| [0010](0010-backstage-portal.md) | Backstage as the portal, with Postgres through CloudNativePG | Accepted | Architecture; implemented in phase 1 |
+| [0011](0011-platform-mcp-in-backstage.md) | The platform MCP lives in Backstage; one action for UI and MCP | Accepted | 2026-12-01 |
+| [0012](0012-service-deploy-applicationset.md) | Service deployment: an ApplicationSet by topic, manifests in the service repo | Accepted | 2026-12-01 |
+| [0013](0013-environments-and-labels.md) | Environments local → prod, and env/cluster labels | Accepted | 2026-12-01 |
+| [0014](0014-observability-otel-central.md) | Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs | Accepted | Architecture; topology on 2026-12-01 |
+| [0015](0015-litellm-gateway.md) | LiteLLM as the only gateway to models | Accepted | Architecture (phase 2) |

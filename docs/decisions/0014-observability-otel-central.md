@@ -1,0 +1,23 @@
+# 0014. Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs
+
+- **Status**: Accepted
+- **Date**: Architecture; topology on 2026-12-01
+- **Current state**: [`docs/architecture.md`, "Observability topology"](../architecture.md#observability-topology)
+
+## Context
+
+Metrics, logs and traces of the platform, services and agents must be correlated and survive a cluster failure.
+
+## Options considered
+
+- A full stack per cluster
+- **A central stack on AWS fed by light collectors**
+- A SaaS backend
+
+## Decision
+
+OpenTelemetry as the instrumentation standard. `local` keeps a full stack (Prometheus, Grafana; Loki and Tempo from phase 3). On AWS, one central stack (Grafana with Mimir, Loki, Tempo) shared by `staging` and `prod`. Logs in Loki.
+
+## Consequences
+
+One place to look and alert; cheaper than a stack per environment. Access per environment through Grafana permissions (phase 4).

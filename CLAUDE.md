@@ -13,8 +13,19 @@ This repo is the **declarative definition of the deployed platform**: it creates
 1. For each phase, read `spec.md` and `docs/architecture.md`.
 2. Propose `plan.md` (technical design, folder structure, versions and decisions with their rationale) and `tasks.md` (small tasks, each with how to verify it). **Do not implement anything until the plan is approved.**
 3. Execute one task at a time: implement → verify → commit. Mark the task as done in `tasks.md`.
-4. **If an architecture decision comes up that is not in the spec or in `docs/architecture.md`, stop and ask.** Do not decide it on your own.
-5. If the spec and reality clash (for example, a tool does not behave as expected), document it in `plan.md` and ask before changing approach.
+4. **The last task of every phase is fixed: the phase retro.** Review the phase's PRs and findings (`plan.md`, last section), add the missing lessons and ADRs (see "Knowledge base") and turn each cheap prevention into a check.
+5. **If an architecture decision comes up that is not in the spec or in `docs/architecture.md`, stop and ask.** Do not decide it on your own.
+6. If the spec and reality clash (for example, a tool does not behave as expected), document it in `plan.md` and ask before changing approach.
+
+## Knowledge base
+
+What we decided and what we learned lives in the repo, so humans and agents share it. Keep entries small, self-contained and greppable: agents will search them through a `search_knowledge` MCP tool.
+
+- **Before starting a task, read `docs/lessons/`** for the area you touch (the index in `docs/lessons/README.md`, or `grep -ril <keyword> docs/lessons`).
+- **If you solved a non-obvious problem, add a lesson in the same PR** (`docs/lessons/NNNN-slug.md`: symptom, root cause, fix, prevention). The prevention links the check, script or rule that stops it from happening again.
+- **If you made or changed an architectural decision, add or supersede an ADR in the same PR** (`docs/decisions/NNNN-slug.md`) and update `docs/architecture.md`, which describes the current state. Decisions not in the spec are still raised before being made.
+- **Never edit hand-written YAML with tools that rewrite the whole file** (for example `yq -i`): make targeted edits and keep diffs minimal (lesson 0004).
+- **Always branch from an up-to-date `origin/main`**: `git fetch origin && git switch -c <branch> origin/main` (lesson 0015).
 
 ## Git workflow
 

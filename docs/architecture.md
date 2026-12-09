@@ -29,13 +29,13 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 - **Entry point: Slack.**
 - **First case: PR from Slack, plus PR review on the same runtime.**
 - **Observability: OpenTelemetry** (GenAI conventions) as the instrumentation standard. The backend stays swappable.
-- **Platform (IDP): Backstage** as the portal, service catalog (`catalog-info.yaml`), templates (scaffolder) and TechDocs. Deployed on the K8s cluster with Helm through Argo CD, with Postgres and GitHub sign-in (GitHub App).
+- **Platform (IDP): Backstage** ([ADR 0010](decisions/0010-backstage-portal.md)) as the portal, service catalog (`catalog-info.yaml`), templates (scaffolder) and TechDocs. Deployed on the K8s cluster with Helm through Argo CD, with Postgres and GitHub sign-in (GitHub App).
   - Existing base: a K8s cluster, Argo CD, Grafana and CI/CD. Backstage connects to them with plugins (Kubernetes, Argo CD, Grafana, GitHub Actions); it does not replace them.
   - What is our own (the differentiator) goes into the **platform MCP** (as a Backstage plugin or a separate service that reads the catalog) and the **agent runtime**.
   - Our own templates to write: for example, a Go service and a frontend.
-- **Cluster: RKE2** (in a local VM to start, close to production). Likely production target: EKS. Differences between environments (storage, load balancer, IAM) are kept in per-environment overlays.
-- **Ingress: upstream Traefik (official chart, through Argo CD) in every environment.** On RKE2 the bundled ingress is disabled (`ingress-controller: none`), because it is configured with RKE2-specific resources that do not exist on EKS. Locally it uses hostPort; on EKS, a LoadBalancer Service behind an NLB. Only the values change.
-- **CNI: Cilium**, locally (`rke2-cilium`) and on EKS. It supports per-domain (FQDN) network policies natively, which is what agent isolation needs, and ships Hubble.
+- **Cluster: RKE2** ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)) (in a local VM to start, close to production). Likely production target: EKS. Differences between environments (storage, load balancer, IAM) are kept in per-environment overlays.
+- **Ingress: upstream Traefik (official chart, through Argo CD) in every environment** ([ADR 0002](decisions/0002-upstream-traefik.md)). On RKE2 the bundled ingress is disabled (`ingress-controller: none`), because it is configured with RKE2-specific resources that do not exist on EKS. Locally it uses hostPort; on EKS, a LoadBalancer Service behind an NLB. Only the values change.
+- **CNI: Cilium** ([ADR 0003](decisions/0003-cilium-cni.md)), locally (`rke2-cilium`) and on EKS. It supports per-domain (FQDN) network policies natively, which is what agent isolation needs, and ships Hubble.
 - **Storage**: local-path-provisioner locally (per-environment toggle); EBS CSI as an addon on EKS.
 - **Kubernetes version aligned with EKS** (1.36) and **arm64 everywhere**: Apple Silicon locally and Graviton on EKS. Our own images are built multi-arch.
 
@@ -56,7 +56,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
     4. **Long multi-step flows** (agent runs): Temporal.
   - NATS JetStream was discarded: it is lighter, but it gives no clear advantage for this case.
 
-- **AI proxy: LiteLLM, as one more platform service.**
+- **AI proxy: LiteLLM, as one more platform service** ([ADR 0015](decisions/0015-litellm-gateway.md)).
   - It is the only door for every model call, from devs and agents. Nobody uses direct provider keys.
   - Deployed with Argo CD on the cluster, with its own Postgres for the keys and the spend log.
   - Each team and each agent has a virtual key with a monthly budget and rate limits.
@@ -85,30 +85,31 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 
 ### Architecture decisions taken in phase 0
 Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
-- **Two layers with a contract.** The **infra** layer creates the cluster (today `infra/rke2-local/`; in the future `infra/eks/` with Terraform/OpenTofu) and leaves in `~/.kruzer/<env>/` a `kubeconfig` and a `cluster.yaml` (domain and ingress IP). The **platform** layer (bootstrap + Argo CD) only reads that contract and does not know whether the cluster is RKE2 or EKS. Adding EKS means writing a new infra layer that fulfils the contract, plus `clusters/eks/`.
+- **Two layers with a contract** ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)). The **infra** layer creates the cluster (today `infra/rke2-local/`; in the future `infra/eks/` with Terraform/OpenTofu) and leaves in `~/.kruzer/<env>/` a `kubeconfig` and a `cluster.yaml` (domain and ingress IP). The **platform** layer (bootstrap + Argo CD) only reads that contract and does not know whether the cluster is RKE2 or EKS. Adding EKS means writing a new infra layer that fulfils the contract, plus `clusters/eks/`.
 - **Per-environment configuration**: `clusters/<env>/infra.yaml` (VM, RKE2, CNI), `clusters/<env>/values.yaml` (repo, versions, enabled components) and `clusters/<env>/overrides/<component>.yaml`. Common values live in `platform/<component>/values.yaml`.
-- **App of apps** (`apps/`): one Argo CD Application per component, with an `enabled` toggle. Argo CD manages itself and waits for the health of the child apps (real sync waves).
-- **Secrets**: a single neutral `ClusterSecretStore`, **`platform-secrets`**. No `ExternalSecret` names the backend. Paths: `platform/<namespace>/<name>` for the platform and `services/<service>/<name>` for the services (the same paths in OpenBao and in AWS Secrets Manager).
+- **App of apps** (`apps/`, [ADR 0004](decisions/0004-argocd-app-of-apps.md)): one Argo CD Application per component, with an `enabled` toggle. Argo CD manages itself and waits for the health of the child apps (real sync waves).
+- **Secrets** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)): a single neutral `ClusterSecretStore`, **`platform-secrets`**. No `ExternalSecret` names the backend. Paths: `platform/<namespace>/<name>` for the platform and `services/<service>/<name>` for the services (the same paths in OpenBao and in AWS Secrets Manager).
 - **OpenBao** (local only): standalone with **pebbledb**, 1 key share, init and unseal automated by a script. The keys and the root token stay in `~/.kruzer/local/`.
 - **Portability lint**: `make lint` fails if anything RKE2- or Multipass-specific appears outside `infra/`, and if an image or chart has no pinned version.
 - **Topic documentation in `docs/`** (getting-started, operations, configuration, secrets, troubleshooting), ready for TechDocs.
 
 ### Architecture decisions taken in phase 1
 Approved with the phase 1 plan on 2026-12-01. Detail in `kruzer-platform/specs/phase-1/plan.md` §2.
-- **GitHub organization `kruzer-platform` (Free plan), public platform repos.** It replaces "personal account, private repos" (see "Name"). `kruzer-platform` was transferred to the org and made public; `kruzer-portal` is created public there. The history was already treated as public (gitleaks since the first commit).
+- **GitHub organization `kruzer-platform` (Free plan), public platform repos** ([ADR 0007](decisions/0007-github-org-public-repos.md)). It replaces "personal account, private repos" (see "Name"). `kruzer-platform` was transferred to the org and made public; `kruzer-portal` is created public there. The history was already treated as public (gitleaks since the first commit).
 - **`main` protected with rulesets** in both platform repos (free on public repos), applied by `scripts/protect-main.sh`. PR + CI green required, squash merge, Juank merges.
 - **Service repos: public by default, private allowed** (a template parameter). On the Free plan, private repos cannot protect `main` and have a limited quota of Actions minutes. **Moving to the Team plan** is the path if private repos ever need `main` protection.
-- **`kruzer` GitHub App**, owned by and installed on the org: Backstage (catalog, TechDocs, scaffolder, including **creating the service repos**) and Argo CD (credentials for the service repos). No personal tokens for repo creation. The private key lives in OpenBao.
+- **`kruzer` GitHub App** ([ADR 0008](decisions/0008-github-app.md)), owned by and installed on the org: Backstage (catalog, TechDocs, scaffolder, including **creating the service repos**) and Argo CD (credentials for the service repos). No personal tokens for repo creation. The private key lives in OpenBao.
 - **Portal sign-in callback**: GitHub does not accept `<IP>.nip.io` hostnames as subdomains of a fixed callback, so locally the OAuth App's callback contains the VM IP. `make up` prints the URL to update when the IP changes (only when the VM is recreated). EKS has a stable domain.
 - **The deploy key stays** as Argo CD's credential for `kruzer-platform` (Argo CD has to read it before External Secrets and OpenBao exist).
-- **GHCR**: GHCR creates every org package as private, and a GitHub App token cannot pull it (checked in phase 1, T1). Every namespace that runs our images (the portal and every service) gets a `ghcr-pull` secret, managed by External Secrets from a read-only `read:packages` token.
-- **Two secret stores on the same backend**, with separate roles and policies: `platform-secrets` (`platform/*`, platform namespaces only) and `service-secrets` (`services/*`, service namespaces only). A service can never read a platform secret.
-- **Deploying services**: an ApplicationSet per cluster (SCM Provider generator over the org, repos with the `kruzer-service` topic). Manifests live in each service repo (`deploy/base` + `deploy/overlays/<env>`); a cluster deploys a service only if its overlay exists. The service's CI builds `:<sha>` and bumps the tag in the `local` overlay.
-- **Platform MCP v1 authentication**: a static token generated by the platform (OpenBao), read by Claude Code through a `headersHelper`, never stored on disk. **CIMD/OAuth (per-user identity) in phase 4**, with Keycloak.
+- **GHCR** ([ADR 0009](decisions/0009-ghcr-pull-secret-everywhere.md)): GHCR creates every org package as private, and a GitHub App token cannot pull it (checked in phase 1, T1). Every namespace that runs our images (the portal and every service) gets a `ghcr-pull` secret, managed by External Secrets from a read-only `read:packages` token.
+- **Two secret stores on the same backend** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)), with separate roles and policies: `platform-secrets` (`platform/*`, platform namespaces only) and `service-secrets` (`services/*`, service namespaces only). A service can never read a platform secret.
+- **Deploying services** ([ADR 0012](decisions/0012-service-deploy-applicationset.md)): an ApplicationSet per cluster (SCM Provider generator over the org, repos with the `kruzer-service` topic). Manifests live in each service repo (`deploy/base` + `deploy/overlays/<env>`); a cluster deploys a service only if its overlay exists. The service's CI builds `:<sha>` and bumps the tag in the `local` overlay.
+- **Platform MCP v1 authentication** ([ADR 0011](decisions/0011-platform-mcp-in-backstage.md)): a static token generated by the platform (OpenBao), read by Claude Code through a `headersHelper`, never stored on disk. **CIMD/OAuth (per-user identity) in phase 4**, with Keycloak.
 - **Portal images** reach the cluster through a version bump PR in `kruzer-platform`, like any other pinned version.
 - **`make verify`** stays fast; the create-a-service end-to-end test is `make verify-e2e`.
 
 ### Phase 0 learnings
+Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/README.md), with its prevention.
 - **Habits that worked**: `make verify` from early on and growing per task; green CI as part of closing each task; strict idempotency.
 - **Compatibility**: the scripts run on macOS (bash 3.2, no `mapfile`) and on Linux (CI).
 - **Subtle bug**: `grep -q` after a pipe, with `pipefail`, can make a check fail at random.
@@ -121,7 +122,7 @@ Approved with the phase 1 plan on 2026-12-01. Detail in `kruzer-platform/specs/p
 - Still out of scope: TLS, metrics persistence and backups.
 
 ## Environments
-Decided in phase 1 (spec "Environments"). **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
+Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)). **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
 
 ### Platform environments
 Each environment is its own cluster with its own Argo CD.
@@ -145,13 +146,13 @@ Each environment is its own cluster with its own Argo CD.
 - **Cost**: EKS charges for the control plane per cluster plus the nodes; each extra environment adds that cost. Environments are created only when needed.
 
 ### One Argo CD per cluster (pull-based)
-- Each cluster runs its own Argo CD and pulls its configuration from Git (`clusters/<env>/`).
+- Each cluster runs its own Argo CD and pulls its configuration from Git (`clusters/<env>/`). [ADR 0005](decisions/0005-one-argocd-per-cluster.md).
 - Why: the local cluster is not reachable from the cloud, so a central Argo CD could not manage it.
 - Hub-and-spoke (one Argo CD managing several clusters) is only worth considering once `staging` and `prod` both exist on EKS.
 - The platform itself is promoted per cluster through the Git ref its root app tracks (`repo.revision`); the details belong to the EKS phase.
 
 ### Observability topology
-- **`local`** keeps its own full stack, as today (Prometheus, Grafana, Alertmanager; Loki and Tempo from phase 3).
+- [ADR 0014](decisions/0014-observability-otel-central.md). **`local`** keeps its own full stack, as today (Prometheus, Grafana, Alertmanager; Loki and Tempo from phase 3).
 - **On AWS, one central stack shared by `staging` and `prod`**: each cluster runs a lightweight collector (Prometheus in agent mode or the OpenTelemetry Collector) that ships metrics, logs and traces to a central store (Grafana with Mimir, Loki and Tempo). At first the central stack can live in the `prod` cluster; if it grows, it moves to a dedicated operations cluster.
 - **Benefits**: observability survives a cluster failure, there is one place to look and one place for alerts, and it is cheaper than a full stack per environment.
 - **Access control**: who can see `staging` is not necessarily who can see `prod` (Grafana permissions with Keycloak, phase 4).
@@ -391,6 +392,21 @@ Goal: the agent starts in seconds instead of waiting to pull the image, clone th
 - **MVP**: retry the step from scratch.
 - **To think about**: store the agent's state outside the pod to resume where it left off. Options: partial commits to the branch, or store the harness session in object storage (Claude Code can resume a saved session).
 
+## Context layer
+Agents (and people) need shared context at four levels. Each level has one source; the portal UI and the MCP read the same one.
+
+| Level | What | Source | How agents get it |
+|---|---|---|---|
+| 1. Kruzer itself | Platform docs, conventions, decisions, lessons | `docs/` in the platform repos: [`docs/decisions/`](decisions/README.md) (ADRs, the *why*), [`docs/lessons/`](lessons/README.md) (what went wrong and what prevents it), `docs/architecture.md` (the current state), `CLAUDE.md`/`AGENTS.md` | Loaded by every agent through the harness |
+| 2. Each service | How to work on it | The service repo: `AGENTS.md`, `catalog-info.yaml`, TechDocs | The agent's checkout; `get_service_docs` |
+| 3. Live state | Catalog, deploy status, metrics, logs, tickets | The platform's systems (Backstage, Argo CD, Prometheus, Loki, the issue tracker) | Platform MCP tools |
+| 4. Search across all of the above | "Has this happened before?", "why is it like this?" | Levels 1 and 2 | A `search_knowledge` MCP tool: plain text search first, RAG behind the same interface later (see "Knowledge RAG") |
+
+- **ADRs and lessons are published as TechDocs** (they live under `docs/`), so the portal UI and the MCP read the same files.
+- **Small, self-contained and greppable**: one decision or one lesson per file, with the exact error message in the lesson's symptom.
+- **An agent that fixes a problem ends its PR with a lesson**, and one that changes a decision adds or supersedes an ADR (closes gap 15, "Agent learning").
+- The rules for writing them are in each `README.md` and in `CLAUDE.md`, "Knowledge base".
+
 ## Knowledge RAG (postponed, last in the plan)
 - Today neither the platform nor the PR agent needs it: a code agent searches the repo (grep, files, `AGENTS.md`), and what is outside is covered by the platform MCP with Backstage's TechDocs.
 - A support or on-call agent will need it, or devs for onboarding: knowledge scattered across runbooks, postmortems, Jira, Slack and ADRs.
@@ -492,7 +508,7 @@ Dependencies: the runtime consumes the harness, the image, the gateways and the 
 12. DNS and TLS (cert-manager and a domain).
 13. Postgres backups (Velero or the operator's backups).
 14. Costs: a limit on concurrent runs and pods, in addition to LiteLLM's budgets.
-15. Agent learning: agents update `AGENTS.md` or the docs with what they learn (it feeds the RAG).
+15. Agent learning: agents update `AGENTS.md` or the docs with what they learn (it feeds the RAG). **Started**: lessons and ADRs in the repo, and an agent that fixes a problem ends its PR with a lesson (see "Context layer").
 
 ## Pending
 The planning topics are closed and the conclusion is written. What remains:
