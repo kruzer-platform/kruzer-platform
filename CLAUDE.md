@@ -75,3 +75,5 @@ Before considering a task done:
 - gitleaks finds nothing.
 - If the task touches the cluster: `make verify` passes and all Argo CD apps are `Synced` and `Healthy`.
 - CI is green on the PR.
+
+<!-- risk-tier gate test (test/risk-high), to be closed without merging -->
