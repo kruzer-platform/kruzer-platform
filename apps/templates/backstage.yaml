@@ -35,9 +35,9 @@ spec:
               - name: KRUZER_GITHUB_ORG
                 value: {{ $.Values.github.owner | quote }}
               - name: GITHUB_APP_ID
-                value: {{ $.Values.github.app.id | quote }}
+                value: {{ $.Values.github.app.id | int64 | quote }}
               - name: GITHUB_APP_INSTALLATION_ID
-                value: {{ $.Values.github.app.installationId | quote }}
+                value: {{ $.Values.github.app.installationId | int64 | quote }}
               - name: GITHUB_APP_CLIENT_ID
                 value: {{ $.Values.github.app.clientId | quote }}
               - name: KRUZER_CLUSTER_NAME

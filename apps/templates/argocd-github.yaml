@@ -18,8 +18,8 @@ spec:
         releaseName: argocd-github
         valuesObject:
           owner: {{ $.Values.github.owner }}
-          appId: {{ $.Values.github.app.id | quote }}
-          installationId: {{ $.Values.github.app.installationId | quote }}
+          appId: {{ $.Values.github.app.id | int64 | quote }}
+          installationId: {{ $.Values.github.app.installationId | int64 | quote }}
   {{- include "apps.common" (dict "namespace" "argocd") | nindent 2 }}
 {{- end }}
 {{- end }}

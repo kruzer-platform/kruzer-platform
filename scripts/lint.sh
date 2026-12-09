@@ -83,6 +83,17 @@ if [ -f scripts/render.sh ]; then
     pass "rendered images pinned ($(grep -c . <<<"$images") images)"
   fi
 
+  # Helm turns large integers from values.yaml into floats: "6016921" renders as
+  # "6.016921e+06" unless the template casts it (| int64). Go consumers reject it
+  # (lesson 0031). Upstream charts are not ours to fix, so only our apps are checked.
+  # grep exits 1 when nothing matches (the good case): do not let set -e stop here.
+  sci="$(grep -nE '(:|value:)[[:space:]]*"?[0-9]\.[0-9]+e\+[0-9]+"?[[:space:]]*$' "$rendered" | head -5 || true)"
+  if [ -n "$sci" ]; then
+    fail "numbers rendered in scientific notation (cast them with | int64): $sci"
+  else
+    pass "no number rendered in scientific notation"
+  fi
+
   # CustomResourceDefinitions are skipped: they come from upstream charts and the
   # schema catalog has no schema for the CRD object itself.
   if kubeconform -strict -summary -kubernetes-version 1.36.0 \
