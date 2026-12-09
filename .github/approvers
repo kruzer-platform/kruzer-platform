@@ -1,0 +1,3 @@
+# GitHub users whose human-approved label counts for risk:high pull requests (ADR 0017).
+# Read by the risk-tier workflow from the BASE branch. One login per line.
+devjuank
