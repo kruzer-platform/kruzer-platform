@@ -84,14 +84,19 @@ jobs:
           if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ] && [ "$is_approver" != true ]; then
             echo "human-approved added by $SENDER, who is not in .github/approvers: ignored."
           fi
+          marked_now=false
           if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ] && [ "$is_approver" = true ]; then
+            marked_now=true
             gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=success -f context=human-approved \
               -f description="approved by $SENDER for this commit" -f target_url="$RUN_URL" >/dev/null
           fi
           approved=false
           labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
           if grep -qx human-approved <<<"$labels"; then
-            marks="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+            # Just marked by this run: approved. Do not re-read it: the statuses API can
+            # lag a few seconds behind the write (it removed a valid approval once).
+            marks=1
+            [ "$marked_now" = true ] || marks="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
               --jq '[.[] | select(.context == "human-approved" and .state == "success" and .creator.login == "github-actions[bot]")] | length')"
             if [ "${marks:-0}" -gt 0 ]; then
               approved=true
