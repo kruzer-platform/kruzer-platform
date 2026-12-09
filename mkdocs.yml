@@ -13,6 +13,7 @@ nav:
   - Secrets: secrets.md
   - Troubleshooting: troubleshooting.md
   - Architecture: architecture.md
+  - Agents setup: agents/setup.md
   - Decisions: decisions/README.md
   - Lessons: lessons/README.md
 
