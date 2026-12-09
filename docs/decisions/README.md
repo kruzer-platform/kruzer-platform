@@ -52,3 +52,4 @@ What becomes easier or harder; what it commits us to.
 | [0013](0013-environments-and-labels.md) | Environments local → prod, and env/cluster labels | Accepted | 2026-12-01 |
 | [0014](0014-observability-otel-central.md) | Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs | Accepted | Architecture; topology on 2026-12-01 |
 | [0015](0015-litellm-gateway.md) | LiteLLM as the only gateway to models | Accepted | Architecture (phase 2) |
+| [0016](0016-service-decommission.md) | Decommissioning services: archive first, an admin deletes | Proposed | 2026-12-09 |

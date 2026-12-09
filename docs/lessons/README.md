@@ -74,3 +74,4 @@ PRs, plan sections, docs.
 | [0029](0029-vm-cpu-starved.md) | With 4 vCPUs the VM is CPU-starved and RKE2 restarts in a loop | local-env | 2026-12-09 |
 | [0030](0030-argocd-repo-server-stale-git-lock.md) | Argo CD repo-server left with a stale git lock after the VM stopped | gitops | 2026-12-09 |
 | [0031](0031-helm-large-ints-as-floats.md) | Helm renders large integers from values.yaml in scientific notation | gitops | 2026-12-09 |
+| [0032](0032-private-repos-reveal-app-permissions.md) | Private repos reveal the GitHub App permissions that public repos hide | github | 2026-12-09 |
