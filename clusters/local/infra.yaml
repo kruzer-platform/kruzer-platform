@@ -5,7 +5,7 @@ provider: rke2-local
 vm:
   name: kruzer
   image: "24.04"   # Ubuntu LTS (arm64 on Apple Silicon)
-  cpus: 4
+  cpus: 6          # 4 starved the cluster with phase 1 (lesson 0029); host has 12 cores
   memory: 10G      # host has 16 GB in total (plan D1)
   disk: 80G
 
