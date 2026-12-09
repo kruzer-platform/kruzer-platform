@@ -174,7 +174,7 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
 
 ## PR 9 — `kruzer-portal` · `phase-1/mcp`
 
-- [ ] **T22 — Platform MCP v1** (§8)
+- [x] **T22 — Platform MCP v1** (§8)
   - `plugins/kruzer-backend` actions `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates` and `create_service` (dry run by default), with unit tests. `mcp-actions-backend` installed. `backend.actions.pluginSources: [kruzer]`, `namespacedToolNames: false`, server name, description and instructions. Static external access with `accessRestrictions`.
   - Verify: unit tests green (including "`create_service` without `dryRun: false` never creates anything" and "existing name → clear error"). Locally, `tools/list` returns exactly 5 tools.
 
