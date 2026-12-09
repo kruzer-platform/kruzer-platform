@@ -12,7 +12,7 @@ TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck o
 export ENV KRUZER_HOME
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify check-tools hooks config lint scan protect-main secret-load infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify check-tools hooks config lint scan protect-main secret-load portal-bump infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -50,6 +50,9 @@ config: ## Show the resolved (non-sensitive) config of ENV
 
 lint: ## Static checks: YAML, shellcheck, pinned versions, manifests, portability
 	@./scripts/lint.sh
+
+portal-bump: ## Point the portal to a published image: latest from main, or SHA=<full sha>; verified in GHCR
+	@./scripts/portal-bump.sh $(SHA)
 
 secret-load: ## Load a provided value into OpenBao: NAME=<name> [FILE=<path>] (never printed)
 	@./scripts/secret-load.sh "$(NAME)" "$(FILE)"

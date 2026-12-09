@@ -15,6 +15,7 @@
 | `make dns-check` | Checks that `*.nip.io` resolves on this machine |
 | `make lint` / `make scan` | Static validation / gitleaks (see [Configuration](configuration.md#validate-before-committing)) |
 | `make secret-load NAME=<name> [FILE=<path>]` | Loads a value from GitHub into OpenBao, never printing it (see [Secrets](secrets.md#values-loaded-with-make-secret-load)) |
+| `make portal-bump [SHA=<full sha>]` | Points the portal to a published image (latest from `kruzer-portal`'s `main` by default), after checking it exists in GHCR; then commit it in a PR |
 | `make protect-main [REPO=<name>]` | Protects `main` of a repo of the organization with a ruleset: PR and CI required, squash merge only |
 | `make hooks` | Enables the git hooks: gitleaks before each commit, no direct push to `main` |
 
