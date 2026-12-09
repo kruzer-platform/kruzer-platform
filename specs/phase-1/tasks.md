@@ -119,27 +119,27 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
 
 ## PR 5 — `kruzer-portal` · `phase-1/portal-features`
 
-- [ ] **T14 — Sign-in, catalog and TechDocs** (§8)
+- [x] **T14 — Sign-in, catalog and TechDocs** (§8)
   - GitHub auth provider + resolver, GitHub entity provider (or the fallback from T1), static locations (`org.yaml`, templates), TechDocs local builder, generator and publisher.
   - Verify (local `yarn start` against GitHub): sign-in as Juank works, and a user not in `org.yaml` is rejected. Unit tests green. After the platform bump (T16): criteria 2 and 3 in the cluster.
 
-- [ ] **T15 — Kubernetes, Argo CD, home page and links** (§8)
+- [x] **T15 — Kubernetes, Argo CD, home page and links** (§8)
   - Kubernetes plugin (in-cluster), Roadie Argo CD plugin (backend with the read-only token), home page with links, and the `kruzer-backend` catalog processor that adds the Argo CD and Grafana links. Unit tests for the processor.
   - Verify: unit tests green. In the cluster (after T16): the `kruzer-portal` entity shows its pods, its Argo CD status (`backstage` app) and working links.
 
 ## PR 6 — `kruzer-platform` · `phase-1/portal-bump-features`
 
-- [ ] **T16 — Deploy the portal features** (D10)
+- [x] **T16 — Deploy the portal features** (D10)
   - Bump `components.backstage.image.tag` to the `kruzer-portal` merge SHA of PR 5. Add the catalog and TechDocs checks to `make verify`.
   - Verify: `make verify` green, including criteria 2, 3 and 11, and the sign-in check moved from T12 (`/api/auth/github/start` redirects to GitHub with the expected `redirect_uri`). Manual: sign in from the browser and open the TechDocs of both repos.
 
 ## PR 7 — `kruzer-portal` · `phase-1/go-template`
 
-- [ ] **T17 — Skeleton of the Go service** (§9)
+- [x] **T17 — Skeleton of the Go service** (§9)
   - Everything in `templates/go-service/skeleton/` from §9, including the optional `/mcp` and `AGENTS.md`. Manifests as `deploy/base/` + `deploy/overlays/local/` (§6.1). The image tag lives only in the overlay. `AGENTS.md` explains the layout and that CI only bumps `overlays/local`. Pin Go, golangci-lint, the MCP SDK and the distroless digest.
   - Verify: rendered by hand once into a temp dir, `make verify`, `docker build` and `kustomize build deploy/overlays/local | kubeconform` pass, for both `withMcp` values. `deploy/base` holds no image tag.
 
-- [ ] **T18 — Template test in CI** (§9, criterion 15)
+- [x] **T18 — Template test in CI** (§9, criterion 15)
   - `templates/go-service/test/` with the real `fetch:template` action, plus a CI job (matrix `withMcp`) that runs the generated project's checks, including the overlay checks (§9: `deploy/overlays/local` builds, no tag in `base`, `local` is the only overlay).
   - Verify: CI green. A deliberate break (a test that fails in the skeleton, an unrendered placeholder, and an image tag in `base`) turns the job red. Revert.
 
