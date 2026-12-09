@@ -407,6 +407,38 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
       | jq -e --arg u "http://argocd.$DOMAIN/applications/argocd/backstage" '[.metadata.links[]?.url] | index($u) != null'
   }
 
+  # The platform MCP (plan §8, §12): JSON-RPC over HTTP with the same token, through
+  # stdin. Stateless calls: the server answers tools/* without a session.
+  mcp_rpc() {
+    local resolve=()
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
+      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | curl -sf --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
+          -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+          -d "$1" "http://portal.$DOMAIN/api/mcp-actions/v1" \
+      | sed 's/^data: //' | grep '^{'
+  }
+  # A tool's result as JSON (structured content, or the text content).
+  mcp_tool() {
+    mcp_rpc "$(jq -nc --arg n "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $n, arguments: $a}}')" \
+      | jq -e '.result | select(.isError != true) | .structuredContent // (.content[0].text | fromjson)'
+  }
+  mcp_tools() {
+    [ "$(mcp_rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '[.result.tools[].name] | sort | join(" ")')" \
+      = "create_service find_service get_deploy_status get_service_docs list_templates" ]
+  }
+  mcp_find() {
+    mcp_tool find_service '{"query":"kruzer-portal"}' \
+      | jq -e --arg r "https://github.com/$(values_cfg '.github.owner')/kruzer-portal" '[.services[].repo] | index($r) != null'
+  }
+  mcp_deploy() {
+    mcp_tool get_deploy_status '{"name":"kruzer-portal"}' \
+      | jq -e '.application == "backstage" and (.environments[0] | .sync == "Synced" and .health == "Healthy")'
+  }
+  # Claude Code's headersHelper (make mcp-setup) produces the header from the cluster.
+  mcp_helper() { "$REPO_ROOT/scripts/mcp-headers.sh" | jq -e '.Authorization | startswith("Bearer ") and length > 20'; }
+
   echo "Portal (Backstage)"
   check "app Synced and Healthy" bs_app_ok 24
   check "Postgres portal-db healthy (CloudNativePG)" bs_db_ok 24
@@ -418,6 +450,10 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "Argo CD token of the portal can read applications" bs_token_reads 6
   check "Argo CD token of the portal cannot sync (read-only)" bs_token_no_sync 6
   check "Postgres data survives a restart of the Backstage pod (criterion 11)" bs_persist
+  check "platform MCP lists exactly its 5 tools" mcp_tools 12
+  check "MCP find_service finds kruzer-portal's repo" mcp_find 6
+  check "MCP get_deploy_status: the portal is Synced and Healthy" mcp_deploy 6
+  check "MCP headersHelper for Claude Code (scripts/mcp-headers.sh) produces the header" mcp_helper
   check "sign-in redirects to GitHub with the OAuth App and this portal's callback (criterion 2)" bs_signin 12
   check "catalog has kruzer-platform and kruzer-portal (GitHub discovery; criterion 3)" bs_components 60
   check "catalog has the user devjuank (catalog/org.yaml)" bs_user 12
