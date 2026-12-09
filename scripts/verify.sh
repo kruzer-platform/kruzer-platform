@@ -504,6 +504,51 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "Alertmanager ready (http://alertmanager.$DOMAIN/)" am_ready 12
 fi
 
+# --- Service delivery (plan §6, §7, T20-T21) --------------------------------------
+if [ "$(values_cfg '.components.argocdGithub.enabled')" = true ]; then
+  echo "Service delivery"
+  OWNER="$(values_cfg '.github.owner')"
+  # The App's credential template for https://github.com/<owner>/ (the key is checked
+  # for presence only, never printed).
+  repo_creds() {
+    local s
+    s="$(kubectl -n argocd get secret github-app-repo-creds -o json)" || return 1
+    [ "$(jq -r '.metadata.labels["argocd.argoproj.io/secret-type"]' <<<"$s")" = repo-creds ] \
+      && [ "$(jq -r '.data.url' <<<"$s" | base64 -d)" = "https://github.com/$OWNER/" ] \
+      && [ "$(jq -r '.data.githubAppPrivateKey // "" | length' <<<"$s")" -gt 100 ]
+  }
+  check "Argo CD credential template for https://github.com/$OWNER/ (GitHub App)" repo_creds 12
+fi
+if [ "$(values_cfg '.components.services.enabled')" = true ]; then
+  # The generator listed the organization with the App: no error condition.
+  appset_ok() {
+    local c
+    c="$(kubectl -n argocd get applicationset services -o json)" || return 1
+    [ "$(jq -r '.status.conditions[]? | select(.type == "ErrorOccurred") | .status' <<<"$c")" = False ] \
+      && [ "$(jq -r '.status.conditions[]? | select(.type == "ParametersGenerated") | .status' <<<"$c")" = True ]
+  }
+  check "services ApplicationSet lists the organization's repos without errors" appset_ok 24
+  # A service can never deploy into a platform namespace, nor create cluster-scoped
+  # resources other than its namespace.
+  project_guarded() {
+    local p
+    p="$(kubectl -n argocd get appproject services -o json)" || return 1
+    jq -e '[.spec.destinations[].namespace] | index("!backstage") and index("!argocd") and index("!openbao")' <<<"$p" >/dev/null \
+      && [ "$(jq -c '.spec.clusterResourceWhitelist' <<<"$p")" = '[{"group":"","kind":"Namespace"}]' ]
+  }
+  check "AppProject services denies platform namespaces and cluster-scoped resources" project_guarded
+  # Every deployed service's namespace reads only service-secrets and gets ghcr-pull.
+  service_namespaces_labelled() {
+    local app ns
+    for app in $(kubectl -n argocd get applications -o json | jq -r '.items[] | select(.spec.project == "services") | .metadata.name'); do
+      ns="$(kubectl -n argocd get application "$app" -o jsonpath='{.spec.destination.namespace}')"
+      [ "$(kubectl get ns "$ns" -o jsonpath='{.metadata.labels.kruzer\.io/service}')" = "$app" ] || return 1
+      [ "$(kubectl get ns "$ns" -o jsonpath='{.metadata.labels.kruzer\.io/registry-pull}')" = true ] || return 1
+    done
+  }
+  check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
+fi
+
 # --- Repository and security (criteria 9, 10, 11) ----------------------------------
 gitleaks_clean() { gitleaks git --redact --no-banner --config "$REPO_ROOT/.gitleaks.toml" --exit-code 1 "$REPO_ROOT"; }
 # CI of the commit Argo CD runs (HEAD of the tracked branch). Right after a push it may

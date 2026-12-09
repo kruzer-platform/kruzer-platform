@@ -1,0 +1,32 @@
+# Injected from clusters/<env>/values.yaml and the infra contract by the app.
+owner: ""     # github.owner
+env: ""       # env: each cluster deploys deploy/overlays/<env> (D12)
+domain: ""    # cluster.domain: Ingress host <repo>.<domain>
+
+# Repos with this GitHub topic are services (set by the template's publish:github step).
+topic: kruzer-service
+# repo-creds secret of the GitHub App (platform/argocd-github).
+appSecretName: github-app-repo-creds
+# How often the generator lists the organization's repos.
+requeueAfterSeconds: 120
+
+# Labels of every service namespace: service-secrets only (D7) and ghcr-pull (D6).
+serviceLabel: kruzer.io/service
+registryPullLabel: kruzer.io/registry-pull
+
+# Platform namespaces a service may never deploy into, whatever its repo is called.
+reservedNamespaces:
+  - argocd
+  - backstage
+  - cilium-secrets
+  - cnpg-system
+  - default
+  - external-secrets
+  - kruzer-demo
+  - kube-node-lease
+  - kube-public
+  - kube-system
+  - local-path-storage
+  - monitoring
+  - openbao
+  - traefik

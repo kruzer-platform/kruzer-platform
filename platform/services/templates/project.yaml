@@ -1,0 +1,34 @@
+{{- /*
+AppProject of the services (plan §6): only repos of the organization, never a platform
+namespace, and no cluster-scoped resources except the namespace Argo CD creates. RBAC
+is not allowed either: a generated service needs none, and a RoleBinding could grant a
+cluster role. Reading platform secrets is blocked by the stores (D7), not here.
+*/}}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: services
+  namespace: argocd
+spec:
+  description: Services created from Kruzer templates (repos with the {{ .Values.topic }} topic)
+  sourceRepos:
+    - https://github.com/{{ required "owner is required" .Values.owner }}/*
+  destinations:
+    {{- range .Values.reservedNamespaces }}
+    - server: https://kubernetes.default.svc
+      namespace: "!{{ . }}"
+    {{- end }}
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange

@@ -1,0 +1,7 @@
+# Injected from clusters/<env>/values.yaml (github.owner, github.app) by the app.
+owner: ""
+appId: ""
+installationId: ""
+
+# OpenBao path (platform-secrets) of the App's private key: `make secret-load NAME=github-app-key`.
+privateKeyPath: platform/argocd/github-app

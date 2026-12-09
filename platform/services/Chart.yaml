@@ -1,0 +1,5 @@
+apiVersion: v2
+name: services
+description: Deploys the services created from templates (plan §6, D4, D12)
+type: application
+version: 0.1.0
