@@ -419,6 +419,7 @@ Filled in as the tasks run (same format as phase 0 §14).
 - **`No API factory … apiRef{core.storage}` after signing in**: the user-settings storage depends on the signals plugin, which T8 had removed with notifications. Restored (kruzer-portal PR #4), which also made the Kruzer home the landing page.
 - **`kruzer-platform`'s TechDocs had no home page** (`docs/index.md` was missing), so the portal showed "not found"; `verify` now checks each site's `index.html`.
 - **Portal stuck after a VM restart**: Backstage started before the cluster's DNS was ready (`EAI_AGAIN portal-db-rw`), stayed alive without finishing its start, and the startup probe (liveness) kept answering 200. The startup probe now checks readiness, so it is restarted until it really starts.
+- **Invented image tag** (PR #16): the portal tag was written by hand from a 7-character SHA and the rest was made up; the image did not exist, the new pod stayed in `ImagePullBackOff` and the old one kept serving the old image (the signals error came back). `make portal-bump` now takes the commit from the CI run that published the image and checks the manifest in GHCR before writing the tag.
 - **GitHub Actions outage** (2026-12-02): CI events of PRs opened during it were lost; a new push to the branch triggers them again.
 
 **T14–T15 — deviations** (kruzer-portal PR #3):
