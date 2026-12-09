@@ -75,3 +75,4 @@ PRs, plan sections, docs.
 | [0030](0030-argocd-repo-server-stale-git-lock.md) | Argo CD repo-server left with a stale git lock after the VM stopped | gitops | 2026-12-09 |
 | [0031](0031-helm-large-ints-as-floats.md) | Helm renders large integers from values.yaml in scientific notation | gitops | 2026-12-09 |
 | [0032](0032-private-repos-reveal-app-permissions.md) | Private repos reveal the GitHub App permissions that public repos hide | github | 2026-12-09 |
+| [0033](0033-mac-sleep-during-bootstrap.md) | The Mac slept during make up, and interrupting the bootstrap made it worse | local-env | 2026-12-09 |

@@ -423,6 +423,10 @@ Filled in as the tasks run (same format as phase 0 §14).
 - **Invented image tag** (PR #16): the portal tag was written by hand from a 7-character SHA and the rest was made up; the image did not exist, the new pod stayed in `ImagePullBackOff` and the old one kept serving the old image (the signals error came back). `make portal-bump` now takes the commit from the CI run that published the image and checks the manifest in GHCR before writing the tag.
 - **GitHub Actions outage** (2026-12-02): CI events of PRs opened during it were lost; a new push to the branch triggers them again.
 
+**T24 — findings during the acceptance**:
+- **The Mac slept during `make up` from scratch**: the VM was paused, the OpenBao image pull was cut and the kubelet backed off, so `make up` waited ~40 min. Claude then recreated the OpenBao pod to retry, without checking that the pull had just finished, and interrupted `openbao-init.sh` mid-seed (`connection refused`). Nothing was lost (the init keys were already saved) and a second `make up` finished in 5 min (lesson 0033). Long runs now go under `caffeinate -i`.
+- **The VM got a new IP** (`.7`): the OAuth callback was updated by hand (the documented D3 step) and `make mcp-setup` re-run.
+
 **T20–T21 — findings in the cluster** (kruzer-platform PRs #23, #24):
 - **App IDs rendered as `6.016921e+06`**: Helm parses values as floats; the ApplicationSet could not read the App's credentials. Cast with `| int64`; `make lint` now refuses numbers in scientific notation (lesson 0031).
 - **TechDocs of a private repo failed with 403** on `commits/main/status`: the App lacked **Commit statuses: read**. Added by Juank in GitHub; the App's permission table above and `docs/getting-started.md` updated (lesson 0032).

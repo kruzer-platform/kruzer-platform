@@ -184,7 +184,32 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
   - Bump the portal image (D10). `scripts/mcp-headers.sh` and `make mcp-setup`. Docs in `docs/operations.md` ("Use the platform MCP from Claude Code"). MCP checks in `make verify` (§12).
   - Verify: `make verify` green. From Claude Code: `find_service kruzer-portal` and `get_deploy_status backstage` answer. The token appears in no file under `~` other than the kubeconfig's cluster access (grep), and not in the terminal output.
 
-- [ ] **T24 — `make verify-e2e` and final acceptance** (§12, D9, criteria 1–18)
+- [x] **T24 — `make verify-e2e` and final acceptance** (§12, D9, criteria 1–18)
   - `scripts/verify-e2e.sh` + `make verify-e2e`. Then `make down` → `make up` from scratch, with no manual step (the provided values are re-seeded from `~/.kruzer/secrets/`, §7) → `make verify` → `make verify-e2e` (and `VISIBILITY=private`). From Claude Code: `create_service` dry run, then real (criterion 8). Criterion 9: the scaffolder task list shows the UI task and the MCP task on the same template. Criterion 10: gitleaks over the full history of the 3 repos (including the generated one). Criterion 14: both repos in English, public in the org, rulesets active, every PR of the phase merged with CI green (`gh pr list --state merged`). Criterion 16: the labels check in `make verify`. Criterion 17: the e2e service has `deploy/base` + `deploy/overlays/local`, its Application path is the `local` overlay, and `plan.md` §6.1 documents the promotion to `prod`. Criterion 18: `docs/architecture.md` has the environments section (T2c).
   - Verify: a criteria table with results in this file (as phase 0 T19). Deviations in `plan.md` §15. Phase status and capacity updated in `docs/architecture.md`.
   - Cleanup of the e2e service (decided in T21): remove the topic, archive the repo, delete its namespace and catalog entry. Nothing is deleted from GitHub by the script; the admin deletes archived repos and images by hand. `gh` needs no `delete_repo` scope.
+
+**T24 — acceptance results** (2026-12-09). `make down` → `make up` from scratch (the VM came back as `.7`) → `make verify` (92 ✔) → `make verify-e2e` public (479 s) and `VISIBILITY=private` (719 s), both OK and archived.
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | `make up` from scratch brings up the portal with no new manual step | ✔ with notes | The provided values were re-seeded from `~/.kruzer/secrets/`; every app `Synced`/`Healthy`, every ExternalSecret synced. The only manual step was the documented one: the VM got a new IP, so the OAuth App's callback was updated (D3; `make up` printed the URL). The first run took 43 min because the Mac slept mid-bootstrap and Claude recreated the OpenBao pod during its init; the second `make up` (idempotent) finished in 5 min. See plan §15 and lesson 0033 |
+| 2 | GitHub sign-in | ✔ | Juank signed in after updating the callback |
+| 3 | Catalog with `kruzer-platform` and `kruzer-portal` and their TechDocs | ✔ | `make verify` (components, TechDocs metadata and `index.html`) |
+| 4 | A service from the **UI** ends up deployed, with no intervention | ✔ | `hello` in T21 (results table above): repo, green CI, image in GHCR, `Synced`/`Healthy`, `/hello` through its ingress |
+| 5 | The service in the catalog with pods and Argo CD status; Prometheus scrapes it | ✔ | T21: Kubernetes tab and Argo CD card checked in the UI by Juank; `make verify-e2e`: catalog annotations, `get_deploy_status`, Prometheus target `up` |
+| 6 | A change merged to `main` is deployed automatically | ✔ | `make verify-e2e` (both runs): the second commit is running ~3 min later |
+| 7 | The service's `make verify` passes and `AGENTS.md` explains how to work there | ✔ | The generated repo's CI runs its `make verify` (green in both e2e runs); the template test checks `AGENTS.md` is rendered |
+| 8 | From Claude Code: `find_service`, `get_deploy_status`, `create_service` (dry run, then real) | ✔ with a note | `find_service` and `get_deploy_status` from a Claude Code session (Juank, T23). `create_service` dry run then real through the same MCP endpoint and token: `hello-private` (T21) and both `make verify-e2e` runs, each ending deployed. Not repeated from a Claude Code session: Juank accepted the MCP-endpoint evidence plus the UI creation |
+| 9 | UI and MCP go through the same backend action | ✔ | `create_service` calls the scaffolder (same template and task engine); the scaffolder's task list showed the UI task (`hello`) and the MCP tasks (`hello-private`, `e2e-*`) of `template:default/go-service` |
+| 10 | No secrets in Git in any repo, generated one included | ✔ | gitleaks over the whole history: `kruzer-platform` (72 commits), `kruzer-portal` (10), `e2e-1796838472` (4): no leaks; also a CI job in the three |
+| 11 | Postgres by CloudNativePG; data survives a Backstage restart | ✔ | `make verify`: `portal-db` healthy, marker row survives a pod deletion |
+| 12 | Versions pinned; multi-environment structure respected | ✔ | `make lint`: pinned images and charts, portability check, `env: prod` render of the ApplicationSet |
+| 13 | `make verify` includes this phase's checks and passes | ✔ | 92 checks after the rebuild: portal, CNPG, secret stores, ghcr-pull, MCP, service delivery |
+| 14 | Both repos in English, `main` protected, every change through a PR with green CI | ✔ | Rulesets `main` active on both (public); merged PRs: `kruzer-platform` 27/27 and `kruzer-portal` 8/8 with every check green |
+| 15 | The template test runs in `kruzer-portal`'s CI and passes | ✔ | `Template test (go-service, with-mcp / without-mcp)`: success on `main` |
+| 16 | Every metric carries `env` and `cluster` from the configuration | ✔ | `make verify`: every series `env=local`, `cluster=kruzer-local`, and Prometheus external labels |
+| 17 | Base + `local` overlay; environment-aware delivery; promotion documented | ✔ | `make verify-e2e`: the Application path is `deploy/overlays/local`; `env: prod` render points to `deploy/overlays/prod`; plan §6.1 |
+| 18 | `docs/architecture.md` records the environment decisions | ✔ | "Environments" section, ADRs 0005, 0013 and 0014 |
+
+**Capacity after the rebuild**: the VM uses 4.9 GB of 10 GB with 6 vCPUs, CPU pressure 5-8%.
