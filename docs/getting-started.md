@@ -42,7 +42,7 @@ Kruzer's own identity on GitHub: Backstage reads the catalog and docs and create
 1. `https://github.com/organizations/<owner>/settings/apps/new`:
    - Homepage URL: `https://github.com/<owner>`. Callback URL: empty. "Request user authorization (OAuth) during installation" and "Device Flow": off.
    - Webhook → Active: **off**.
-   - Repository permissions: **Administration** read and write, **Contents** read and write, **Workflows** read and write, **Metadata** read-only (automatic), **Packages** read-only. Everything else, including organization and account permissions: no access.
+   - Repository permissions: **Administration** read and write, **Contents** read and write, **Workflows** read and write, **Metadata** read-only (automatic), **Packages** read-only, **Commit statuses** read-only (TechDocs of private repos, lesson [0032](lessons/0032-private-repos-reveal-app-permissions.md)). Everything else, including organization and account permissions: no access.
    - Where can this GitHub App be installed: **Only on this account**.
 2. On the App's page: note the **App ID**. Do not generate a client secret.
 3. **Private keys → Generate a private key.** Move the downloaded `.pem` out of `Downloads` right away:

@@ -143,19 +143,34 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
   - `templates/go-service/test/` with the real `fetch:template` action, plus a CI job (matrix `withMcp`) that runs the generated project's checks, including the overlay checks (§9: `deploy/overlays/local` builds, no tag in `base`, `local` is the only overlay).
   - Verify: CI green. A deliberate break (a test that fails in the skeleton, an unrendered placeholder, and an image tag in `base`) turns the job red. Revert.
 
-- [ ] **T19 — `template.yaml` and repo creation** (§7, §9, D2)
+- [x] **T19 — `template.yaml` and repo creation** (§7, §9, D2)
   - Parameters (including `visibility`, default `public`), steps with the built-in `publish:github` (App credentials, `repoVisibility`, topic `kruzer-service`), output. `imagePullSecrets: ghcr-pull` always (D6). `docs/templates/go-service.md` and the template description explain the visibility trade-off (§9). Template registered through the static location.
   - Verify: local dry run (`yarn start`, then the template editor's dry run) produces the expected tree for both visibilities. A real run from local `yarn start` creates a public repo in the org with the topic and green CI (deleted afterwards).
 
 ## PR 8 — `kruzer-platform` · `phase-1/service-delivery`
 
-- [ ] **T20 — Argo CD credentials for the services' repos** (§7, D5)
+- [x] **T20 — Argo CD credentials for the services' repos** (§7, D5)
   - App `argocd-github` (wave 1): ExternalSecret → `repo-creds` secret for `https://github.com/<owner>/` with the App.
   - Verify: `argocd repo` lists the credential template. A test Application on a **private** repo of the org (HTTPS URL) syncs, and `kruzer-platform` still syncs with the deploy key.
 
-- [ ] **T21 — `services` ApplicationSet** (§6, D4)
+- [x] **T21 — `services` ApplicationSet** (§6, D4)
   - App `services` (wave 3): AppProject `services` and ApplicationSet (SCM Provider generator, topic filter, `pathsExist: deploy/overlays/<env>` and `path: deploy/overlays/<env>` with `<env>` from the values (D12, §6.1), domain patch, namespace labels). Bump the portal image to PR 7's merge SHA (D10), so the template is live.
   - Verify: `make lint` renders and validates it, and a test render with `env: prod` points to `deploy/overlays/prod` (environment-aware, criterion 17). A test repo with the topic but **without** `deploy/overlays/local` produces no Application. The first service created from the **UI** (by hand, criterion 4) ends up with green CI, its image in GHCR, `Synced`/`Healthy`, and `/hello` answering through `<name>.<domain>`. In the catalog: pods, Argo CD status and links (criterion 5). Prometheus target `up`. A commit to that repo's `main` deploys the new SHA (criterion 6). A second service with `visibility: private` also deploys. Delete both services.
+
+**T19–T21 results** (2026-12-09, PRs #23 and #24, after the fixes found on the way):
+
+| Check | Result |
+|---|---|
+| Service created from the **UI** (`hello`, public, with `/mcp`) | Repo with the topic and 26 files; CI green; image `:a593f62` in GHCR; the CI bot bumped `newTag`; Argo CD `Synced`/`Healthy` in namespace `hello` (labels `kruzer.io/service`, `kruzer.io/registry-pull`) |
+| `/hello` through `hello.<domain>` | 200 `{"message":"hello, world"}`; `/healthz`, `/readyz`, `/metrics` 200; its own `/mcp` answers with its version |
+| Catalog (criterion 5) | Entity with the Argo CD and Kubernetes annotations, Argo CD and Grafana links; Kubernetes tab, Argo CD card and docs checked in the UI by Juank; `get_deploy_status` returns `Synced`/`Healthy` with the image |
+| Prometheus | Target `up=1` with `env=local`, `cluster=kruzer-local` |
+| A commit to `main` deploys the new SHA (criterion 6) | `c4198fe` running ~3 min after the commit, no manual step |
+| **Private** service (`hello-private`, created **through the MCP**: dry run, then real) | Argo CD reads the private repo with the App; the private image is pulled with `ghcr-pull`; `/hello` 200, `/mcp` 404 (created without it); TechDocs after adding the App's Commit statuses permission |
+| Repo with the topic but no `deploy/overlays/local` | No Application |
+| Render with `env: prod` | `deploy/overlays/prod` (criterion 17) |
+| `make verify` | OK, with the 4 "Service delivery" checks |
+| Cleanup | Topic removed → Argo CD pruned both in < 1 min; repos archived; namespaces and catalog entries removed |
 
 ## PR 9 — `kruzer-portal` · `phase-1/mcp`
 
@@ -172,3 +187,4 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
 - [ ] **T24 — `make verify-e2e` and final acceptance** (§12, D9, criteria 1–18)
   - `scripts/verify-e2e.sh` + `make verify-e2e`. Then `make down` → `make up` from scratch, with no manual step (the provided values are re-seeded from `~/.kruzer/secrets/`, §7) → `make verify` → `make verify-e2e` (and `VISIBILITY=private`). From Claude Code: `create_service` dry run, then real (criterion 8). Criterion 9: the scaffolder task list shows the UI task and the MCP task on the same template. Criterion 10: gitleaks over the full history of the 3 repos (including the generated one). Criterion 14: both repos in English, public in the org, rulesets active, every PR of the phase merged with CI green (`gh pr list --state merged`). Criterion 16: the labels check in `make verify`. Criterion 17: the e2e service has `deploy/base` + `deploy/overlays/local`, its Application path is the `local` overlay, and `plan.md` §6.1 documents the promotion to `prod`. Criterion 18: `docs/architecture.md` has the environments section (T2c).
   - Verify: a criteria table with results in this file (as phase 0 T19). Deviations in `plan.md` §15. Phase status and capacity updated in `docs/architecture.md`.
+  - Cleanup of the e2e service (decided in T21): remove the topic, archive the repo, delete its namespace and catalog entry. Nothing is deleted from GitHub by the script; the admin deletes archived repos and images by hand. `gh` needs no `delete_repo` scope.

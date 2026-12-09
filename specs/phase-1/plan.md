@@ -221,6 +221,7 @@ The platform itself (`kruzer-platform`) promotes differently: each cluster's roo
 | Contents | read/write | catalog discovery, TechDocs, Argo CD, ApplicationSet (read); initial commit of a new service (write) |
 | Administration | read/write | creating the service repo, setting its topics and visibility |
 | Workflows | read/write | the initial commit includes `.github/workflows/ci.yml`, which GitHub only accepts with this permission |
+| Commit statuses | read | TechDocs reads the commit status of the branch to build; public repos allow it without the permission, private ones do not (added in T21, lesson 0032) |
 
 No webhooks in this phase (catalog discovery polls every 5 min). Events can come later with the review agent (phase 3). Argo CD and the ApplicationSet use the same App, so their installation tokens could write too: they are only used for reads, and splitting a read-only App out is a small change if it is ever needed.
 
@@ -421,6 +422,11 @@ Filled in as the tasks run (same format as phase 0 §14).
 - **Portal stuck after a VM restart**: Backstage started before the cluster's DNS was ready (`EAI_AGAIN portal-db-rw`), stayed alive without finishing its start, and the startup probe (liveness) kept answering 200. The startup probe now checks readiness, so it is restarted until it really starts.
 - **Invented image tag** (PR #16): the portal tag was written by hand from a 7-character SHA and the rest was made up; the image did not exist, the new pod stayed in `ImagePullBackOff` and the old one kept serving the old image (the signals error came back). `make portal-bump` now takes the commit from the CI run that published the image and checks the manifest in GHCR before writing the tag.
 - **GitHub Actions outage** (2026-12-02): CI events of PRs opened during it were lost; a new push to the branch triggers them again.
+
+**T20–T21 — findings in the cluster** (kruzer-platform PRs #23, #24):
+- **App IDs rendered as `6.016921e+06`**: Helm parses values as floats; the ApplicationSet could not read the App's credentials. Cast with `| int64`; `make lint` now refuses numbers in scientific notation (lesson 0031).
+- **TechDocs of a private repo failed with 403** on `commits/main/status`: the App lacked **Commit statuses: read**. Added by Juank in GitHub; the App's permission table above and `docs/getting-started.md` updated (lesson 0032).
+- **Cleanup = archive, an admin deletes** (Juank's decision, 2026-12-09): test services are undeployed by removing the `kruzer-service` topic (Argo CD prunes them in < 1 min), then archived, their namespace deleted and their catalog entry removed. The final deletion of repos and images is a manual admin task. No script or personal token gets `delete_repo`. `make verify-e2e` (T24) follows the same rule. A portal "decommission" action and splitting the App's permissions are proposed for phase 4 ([ADR 0016](../../docs/decisions/0016-service-decommission.md), Proposed).
 
 **T20–T21 — deviations** (PR `phase-1/service-delivery`):
 - **AppProject `services` is stricter than §6**: it denies every platform namespace (`!argocd`, `!backstage`, … in `platform/services/values.yaml`), because the namespace is the repo name and a repo called `backstage` would otherwise deploy into the portal's namespace. And it forbids `Role` and `RoleBinding` altogether (§6 only ruled out bindings to cluster roles, which an AppProject cannot express); a generated service needs no RBAC. `ResourceQuota` and `LimitRange` are left to the platform.
