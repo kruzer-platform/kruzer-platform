@@ -85,6 +85,6 @@ components:
     # kruzer-portal's CI. A new version reaches the cluster by bumping the tag (D10).
     image:
       repository: kruzer-portal
-      tag: 1ea779f1a068da8cc4914597ad3cf3fcdc611195
+      tag: cbba82a3e23b175c222da84f8399d902e6a3b25e
     # Postgres of the portal, managed by CloudNativePG (dated tag: immutable).
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie
