@@ -81,7 +81,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 | Phase | Status | Notes |
 |---|---|---|
 | 0. Base | **Done (2026-12-01)** | 20 tasks, 12 criteria met. `make up` from scratch in ~9 min, no manual steps and idempotent; `make verify` with 55 checks; gitleaks clean across the whole history. Details in `kruzer-platform/specs/phase-0/plan.md` §14 |
-| 1. Minimal platform | Plan approved (2026-12-01) | Backstage, agent-ready Go template, platform MCP v1. Decisions in "Architecture decisions taken in phase 1" and in `kruzer-platform/specs/phase-1/plan.md` §2 |
+| 1. Minimal platform | **Done (2026-12-09)** | Backstage with GitHub sign-in, agent-ready Go template, platform MCP v1, services deployed by an ApplicationSet. 18 criteria checked after a rebuild from scratch; `make verify` 92 checks; `make verify-e2e` creates a service through the MCP and follows it to production in ~8-12 min. Results in `kruzer-platform/specs/phase-1/tasks.md` (T24); decisions in "Architecture decisions taken in phase 1" and in `plan.md` §2 |
 
 ### Architecture decisions taken in phase 0
 Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
@@ -116,7 +116,7 @@ Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/READM
 - **ESO**: after OpenBao is sealed it retries with a backoff of up to ~16 min; after the unseal, the resync has to be forced.
 - **Argo CD** polls Git every 2-3 min: checks have to wait for the root app to be on the latest commit.
 - The VM IP changes when it is recreated; everything adjusts on its own with nip.io and the contract.
-- **Capacity (phase 1, measured in T13)**: with the portal (Backstage, its Postgres and the CloudNativePG operator) the VM uses 4.9 GB of 10 GB; phase 1 adds ≈ 440 Mi so far. Docker Desktop, used for local image builds, has its own VM (up to 7.7 GB): keep it closed when not building. **CPU (2026-12-09)**: with 4 vCPUs the VM was CPU-starved (pressure 83-95%) and RKE2 restarted in a loop; with **6 vCPUs** pressure is 3-8% (lesson [0029](lessons/0029-vm-cpu-starved.md)). The capacity check before phase 2 measures CPU pressure too, not only memory.
+- **Capacity (phase 1, measured in T13)**: with the portal (Backstage, its Postgres and the CloudNativePG operator) the VM uses 4.9 GB of 10 GB; phase 1 adds ≈ 440 Mi so far. Docker Desktop, used for local image builds, has its own VM (up to 7.7 GB): keep it closed when not building. **CPU (2026-12-09)**: with 4 vCPUs the VM was CPU-starved (pressure 83-95%) and RKE2 restarted in a loop; with **6 vCPUs** pressure is 3-8% (lesson [0029](lessons/0029-vm-cpu-starved.md)). The capacity check before phase 2 measures CPU pressure too, not only memory. **At the end of phase 1** (rebuilt from scratch): 4.9 GB of 10 GB, CPU pressure 5-8% with 6 vCPUs.
 - **Capacity (phase 0)**: the Mac has 16 GB, the VM 10 GB and phase 0 uses ~5.5 GB. Backstage + Postgres (phase 1) fit; LiteLLM and the agent pods (phase 2) barely fit; Temporal, Langfuse (with ClickHouse), Loki and Tempo (phase 3) **do not fit**. Pending decision **before phase 2**: a lightweight profile, or a development environment in the cloud.
 - **OpenBao root token**: today it stays in `~/.kruzer/`. Good practice: revoke it after the bootstrap and regenerate it only when needed. Review in phase 4.
 - Still out of scope: TLS, metrics persistence and backups.
