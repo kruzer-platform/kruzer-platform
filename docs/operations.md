@@ -87,3 +87,5 @@ How the token is handled (plan D8):
 
 - `make verify`: about 55 checks grouped by component, including the end-to-end External Secrets flow (it writes a new value to the demo path and compares hashes, never values). The map of acceptance criteria → checks is in the header of [`scripts/verify.sh`](../scripts/verify.sh).
 - CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): gitleaks over the whole history and `make lint` on every PR and push to `main`, on GitHub-hosted runners, with tools pinned by checksum.
+
+<!-- risk-tier gate test (test/risk-low), to be closed without merging -->
