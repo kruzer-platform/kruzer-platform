@@ -1,0 +1,34 @@
+{{- /*
+A credential template (repo-creds) for every repo under https://github.com/<owner>/:
+Argo CD and the services ApplicationSet read the service repos with installation tokens
+of the GitHub App (plan §7, D5). kruzer-platform itself keeps its deploy key: its URL is
+git@github.com:..., so this prefix never matches it. The trailing slash keeps the prefix
+from matching another owner whose name starts the same way.
+*/}}
+{{- $owner := required "owner is required (github.owner)" .Values.owner }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-app-repo-creds
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: github-app-repo-creds
+    template:
+      metadata:
+        labels:
+          argocd.argoproj.io/secret-type: repo-creds
+      data:
+        type: git
+        url: https://github.com/{{ $owner }}/
+        githubAppID: {{ required "appId is required (github.app.id)" .Values.appId | quote }}
+        githubAppInstallationID: {{ required "installationId is required (github.app.installationId)" .Values.installationId | quote }}
+        githubAppPrivateKey: '{{ "{{ .privateKey }}" }}'
+  data:
+    - secretKey: privateKey
+      remoteRef:
+        key: {{ .Values.privateKeyPath }}
+        property: private-key

@@ -1,0 +1,67 @@
+{{- /*
+One Application per service repo (plan §6, D4, D12): repos of the organization with the
+service topic AND this environment's overlay (deploy/overlays/<env>). A repo without
+the overlay is not deployed here: adding deploy/overlays/prod is how a service opts
+into prod. The Ingress host is set here, never in the service repo.
+*/}}
+{{- $owner := required "owner is required" .Values.owner }}
+{{- $env := required "env is required" .Values.env }}
+{{- $domain := required "domain is required" .Values.domain }}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - scmProvider:
+        github:
+          organization: {{ $owner }}
+          appSecretName: {{ .Values.appSecretName }}
+          allBranches: false
+        filters:
+          # Both in one filter: the topic AND the overlay must be there.
+          - labelMatch: ^{{ .Values.topic }}$
+            pathsExist:
+              - deploy/overlays/{{ $env }}
+        requeueAfterSeconds: {{ .Values.requeueAfterSeconds }}
+  template:
+    metadata:
+      name: {{`'{{ .repository }}'`}}
+      labels:
+        {{ .Values.serviceLabel }}: {{`'{{ .repository }}'`}}
+    spec:
+      project: services
+      source:
+        repoURL: https://github.com/{{ $owner }}/{{`{{ .repository }}`}}.git
+        targetRevision: {{`'{{ .branch }}'`}}
+        path: deploy/overlays/{{ $env }}
+        kustomize:
+          patches:
+            - target:
+                kind: Ingress
+              patch: |-
+                - op: replace
+                  path: /spec/rules/0/host
+                  value: {{`{{ .repository }}`}}.{{ $domain }}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: {{`'{{ .repository }}'`}}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        managedNamespaceMetadata:
+          labels:
+            {{ .Values.serviceLabel }}: {{`'{{ .repository }}'`}}
+            {{ .Values.registryPullLabel }}: "true"
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m

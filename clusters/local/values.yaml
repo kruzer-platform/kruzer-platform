@@ -76,6 +76,10 @@ components:
     enabled: true
   registryPull:
     enabled: true
+  argocdGithub:      # Argo CD reads the service repos with the GitHub App (plan D5)
+    enabled: true
+  services:          # ApplicationSet of the services created from templates (plan §6)
+    enabled: true
   backstage:
     enabled: true
     repo: https://backstage.github.io/charts

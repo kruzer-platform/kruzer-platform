@@ -1,0 +1,25 @@
+{{- with .Values.components.argocdGithub }}
+{{- if .enabled }}
+# Reads platform-secrets (wave 0), and the services ApplicationSet (wave 3) uses it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-github
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/argocd-github
+      helm:
+        releaseName: argocd-github
+        valuesObject:
+          owner: {{ $.Values.github.owner }}
+          appId: {{ $.Values.github.app.id | quote }}
+          installationId: {{ $.Values.github.app.installationId | quote }}
+  {{- include "apps.common" (dict "namespace" "argocd") | nindent 2 }}
+{{- end }}
+{{- end }}

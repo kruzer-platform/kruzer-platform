@@ -422,6 +422,10 @@ Filled in as the tasks run (same format as phase 0 §14).
 - **Invented image tag** (PR #16): the portal tag was written by hand from a 7-character SHA and the rest was made up; the image did not exist, the new pod stayed in `ImagePullBackOff` and the old one kept serving the old image (the signals error came back). `make portal-bump` now takes the commit from the CI run that published the image and checks the manifest in GHCR before writing the tag.
 - **GitHub Actions outage** (2026-12-02): CI events of PRs opened during it were lost; a new push to the branch triggers them again.
 
+**T20–T21 — deviations** (PR `phase-1/service-delivery`):
+- **AppProject `services` is stricter than §6**: it denies every platform namespace (`!argocd`, `!backstage`, … in `platform/services/values.yaml`), because the namespace is the repo name and a repo called `backstage` would otherwise deploy into the portal's namespace. And it forbids `Role` and `RoleBinding` altogether (§6 only ruled out bindings to cluster roles, which an AppProject cannot express); a generated service needs no RBAC. `ResourceQuota` and `LimitRange` are left to the platform.
+- **Clone URL built from the repo name** (`https://github.com/<owner>/<repo>.git`), not taken from the generator's `url`, so it always matches the App's `repo-creds` prefix (`https://github.com/<owner>/`).
+
 **T14–T15 — deviations** (kruzer-portal PR #3):
 - **Links processor in its own package**: `plugins/catalog-backend-module-kruzer`, not inside `plugins/kruzer-backend`. Backstage only lets a *catalog module* register processors, so it cannot live in the MCP plugin (§4).
 - **Argo CD card through the compatibility layer**: Roadie's `./alpha` export targets an older generation of the new frontend API (0.18) than the app (1.x). The legacy plugin is wrapped with `convertLegacyPlugin` + `EntityCardBlueprint`, and the alpha export is excluded from discovery.
