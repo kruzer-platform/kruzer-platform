@@ -12,10 +12,17 @@ This repo is the **declarative definition of the deployed platform**: it creates
 
 1. For each phase, read `spec.md` and `docs/architecture.md`.
 2. Propose `plan.md` (technical design, folder structure, versions and decisions with their rationale) and `tasks.md` (small tasks, each with how to verify it). **Do not implement anything until the plan is approved.**
-3. Execute one task at a time: implement → verify → commit. Mark the task as done in `tasks.md`.
-4. **The last task of every phase is fixed: the phase retro.** Review the phase's PRs and findings (`plan.md`, last section), add the missing lessons and ADRs (see "Knowledge base") and turn each cheap prevention into a check.
+3. Execute one task at a time: implement → verify → commit. Before marking a task done in `tasks.md`, run the **`qa`** subagent on its "Verify" lines: a task is never marked `[x]` with any ❌ (👤 items go to Juank).
+4. **At phase close, `qa` produces the acceptance criteria table** (as in phase 1's T24). **The last task of every phase is fixed: the phase retro.** Review the phase's PRs and findings (`plan.md`, last section), add the missing lessons and ADRs (see "Knowledge base") and turn each cheap prevention into a check.
 5. **If an architecture decision comes up that is not in the spec or in `docs/architecture.md`, stop and ask.** Do not decide it on your own.
 6. If the spec and reality clash (for example, a tool does not behave as expected), document it in `plan.md` and ask before changing approach.
+
+## Before opening a PR
+
+1. Run the **`verifier`** subagent (`make lint`, gitleaks, and `make verify` when the cluster is up and the change reaches it). Fix every failure.
+2. Write the diff for the **`reviewer`** (`git diff origin/main...HEAD > .git/review.diff`) and run it. Fix every blocker; fix should-fix items unless there is a reason, and say it.
+3. Open the PR with the template: the risk tier you expect, the reviewer's summary line, and, for high, "what to look at".
+4. After CI: low or medium → `gh pr merge <n> --auto --squash`; high → ask Juank.
 
 ## Knowledge base
 
@@ -30,9 +37,10 @@ What we decided and what we learned lives in the repo, so humans and agents shar
 ## Git workflow
 
 - **`main` is protected** (ruleset, `make protect-main`): no direct pushes; changes land through pull requests with CI green.
-- **Who merges, by risk**:
-  - **Claude may squash-merge its own PR** once CI is green, **only if every changed file is documentation**: `docs/**`, `specs/**` or another `*.md` file, **except `CLAUDE.md` and `AGENTS.md`** (they define the rules). Check the list with `gh pr diff <n> --name-only` right before merging.
-  - **Juank merges everything else**: anything Argo CD applies (`apps/`, `platform/`, `clusters/`, `bootstrap/`), scripts, the Makefile, CI, hooks, security configuration (`.gitleaks.toml`, `.gitignore`) and the rules. A PR that mixes both is Juank's.
+- **Who merges, by risk tier** ([ADR 0017](docs/decisions/0017-risk-based-pr-approval.md)). The `risk-tier` CI check classifies every PR by the paths it touches (`.github/risk-tiers`, run from `main`) and labels it `risk:low`, `risk:medium` or `risk:high`; a PR takes the highest tier of its files, and an unlisted path is high.
+  - **low and medium**: once CI is green and the `reviewer` has no blockers, Claude enables auto-merge: `gh pr merge <n> --auto --squash`. GitHub merges it when every required check passes.
+  - **high** (rules, CI, secrets, Argo CD and permissions, `spec.md`/`plan.md`, ADRs, unlisted paths): **never** auto-merge. Ask Juank, who reviews it, adds the label `human-approved` and merges it. **Claude never adds `human-approved`**; it counts only on the commit it was added on (a new push needs a new approval).
+  - This is a trust rule: Claude Code acts with Juank's GitHub identity, so GitHub cannot tell them apart. Enforcement comes with the agents' own GitHub App (phase 2).
 - **One branch and one PR per group of related tasks** (not per task). Branch names: `phase-N/<short-topic>`.
 - **Squash merge**, so `main` keeps one commit per PR.
 - Argo CD only applies what is on `main`. Prefer small PRs merged often so changes can be tested in the cluster. Temporarily pointing the local environment at a branch is allowed for large changes, but it must be reverted to `main` before the PR is merged.
@@ -56,7 +64,7 @@ The repo is public: the history must stay clean, and nothing sensitive may ever 
 3. **gitleaks** as a pre-commit hook and as a CI job on every PR. If gitleaks fails, nothing is committed.
 4. **Never print secrets** in scripts or in CI.
 5. **Images without secrets inside**: secrets are injected at runtime.
-6. **CI on GitHub-hosted runners** (not self-hosted). Do not use `pull_request_target`.
+6. **CI on GitHub-hosted runners** (not self-hosted). Do not use `pull_request_target`, with one exception: a job that never checks out, builds or runs the pull request's code and only reads its metadata through the API (today only `risk-tier`, ADR 0017). Any such job is high risk.
 7. Sensitive bootstrap material (OpenBao unseal keys and root token, kubeconfig, deploy key) is stored **outside the repo** (in `~/.kruzer/`) and is never logged.
 8. If a secret leaks: report it immediately so it can be rotated. Removing it from history is not enough.
 

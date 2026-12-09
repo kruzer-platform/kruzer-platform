@@ -1,0 +1,53 @@
+# Risk tiers of kruzer-platform's paths (ADR 0017). Read by scripts/risk-tier.sh from
+# the BASE branch: a change to this file applies from the next pull request on.
+# "<tier> <pattern>", first match wins, unlisted paths are high. * also matches "/".
+
+# --- high: rules, CI, security base, cluster creation --------------------------------
+high .github/*
+high .claude/*
+high CLAUDE.md
+high AGENTS.md
+high .gitleaks.toml
+high .gitignore
+high .githooks/*
+high bootstrap/*
+high infra/*
+# Secrets: OpenBao, External Secrets, the stores and every credential they deliver.
+high platform/openbao/*
+high platform/external-secrets/*
+high platform/secret-stores/*
+high platform/registry-pull/*
+high platform/argocd-github/*
+high platform/backstage/resources/*
+# Argo CD itself and who may deploy what; clusters/ holds repo.revision (the branch Argo CD
+# follows) and every chart's repo and version (Juank's decision, 2026-12-09).
+high platform/argocd/*
+high platform/services/*
+high apps/templates/project.yaml
+high clusters/*
+# Scripts that handle secrets, tokens or GitHub permissions (they run with Juank's access).
+high scripts/lib.sh
+high scripts/secret-load.sh
+high scripts/openbao-init.sh
+high scripts/mcp-headers.sh
+high scripts/mcp-setup.sh
+high scripts/protect-main.sh
+high scripts/argocd-backstage-token.sh
+high scripts/risk-tier.sh
+# What Juank approves in the SDD workflow, and the decisions.
+high specs/*/spec.md
+high specs/*/plan.md
+high docs/decisions/[0-9]*.md
+
+# --- medium: deployed by Argo CD on merge, or run on Juank's machine -----------------
+medium apps/*
+medium platform/*
+medium scripts/*
+medium Makefile
+medium mkdocs.yml
+medium catalog-info.yaml
+
+# --- low: documentation and task status ----------------------------------------------
+low docs/*
+low specs/*/tasks.md
+low README.md
