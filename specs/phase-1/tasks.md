@@ -180,7 +180,7 @@ Split from PR 1 so the labels (T2b) reach the cluster sooner; Argo CD only appli
 
 ## PR 10 — `kruzer-platform` · `phase-1/mcp-and-e2e`
 
-- [ ] **T23 — MCP in the cluster and Claude Code** (§8, D8)
+- [x] **T23 — MCP in the cluster and Claude Code** (§8, D8)
   - Bump the portal image (D10). `scripts/mcp-headers.sh` and `make mcp-setup`. Docs in `docs/operations.md` ("Use the platform MCP from Claude Code"). MCP checks in `make verify` (§12).
   - Verify: `make verify` green. From Claude Code: `find_service kruzer-portal` and `get_deploy_status backstage` answer. The token appears in no file under `~` other than the kubeconfig's cluster access (grep), and not in the terminal output.
 

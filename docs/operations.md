@@ -7,6 +7,7 @@
 | `make up` | Creates or starts everything: `infra-up` + `platform-up`. Idempotent |
 | `make down` | Destroys the environment |
 | `make verify` | Acceptance checks against the running environment |
+| `make verify-e2e [VISIBILITY=private] [KEEP=1]` | End to end (~11 min): creates a service through the platform MCP, follows it to production, deploys a second commit, then undeploys and **archives** it (ADR 0016; an admin deletes archived `e2e-*` repos and images by hand) |
 | `make infra-up` / `make infra-down` | Only the infra layer (VM + cluster) |
 | `make platform-up` | Only the platform layer (Argo CD bootstrap, OpenBao, wait) |
 | `make unseal` | Unseals OpenBao after a restart |

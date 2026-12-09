@@ -12,7 +12,7 @@ TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck o
 export ENV KRUZER_HOME
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -30,6 +30,9 @@ down: infra-down ## Destroy the whole environment of ENV
 
 verify: ## Run the acceptance checks against the running environment of ENV (✔/✘)
 	@./scripts/verify.sh
+
+verify-e2e: ## Create a real service through the MCP, follow it to production, deploy a commit, archive it (~10 min; VISIBILITY=private, KEEP=1)
+	@./scripts/verify-e2e.sh
 
 # ---- Tools and repo hygiene ------------------------------------------------------
 
