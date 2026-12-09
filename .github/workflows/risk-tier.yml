@@ -1,9 +1,10 @@
-# Risk tier of every pull request (ADR 0017). It labels the PR risk:low / risk:medium /
-# risk:high and sets the commit status "risk-tier" on the PR's head commit: failure on
-# risk:high unless Juank's label human-approved was added on THIS commit: adding the label
-# marks the head commit (status "human-approved"), and the label only counts on a commit
-# with that mark. The main ruleset requires "risk-tier" (make protect-main), so auto-merge
-# waits for it.
+# Risk tier of every pull request (ADR 0017).
+# It labels the PR risk:low / risk:medium / risk:high and sets the commit status
+# "risk-tier" on the PR's head commit: failure on risk:high unless an approver
+# (.github/approvers, read from the base branch) added the label human-approved on
+# THIS commit. Adding the label marks the head commit (status "human-approved"), and the
+# label only counts on a commit with that mark. The main ruleset requires "risk-tier"
+# (make protect-main), so auto-merge waits for it.
 #
 # pull_request_target, and why it is safe here (CLAUDE.md, security rule 6): this
 # workflow and the classifier come from the BASE branch, so a PR cannot edit them to pass
@@ -75,7 +76,15 @@ jobs:
           # Adding human-approved marks the commit it was added on. The label counts only
           # on a commit with that mark: new pushes, force-pushes back to an older commit
           # and lost or cancelled events all leave the current head unmarked.
-          if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ]; then
+          # Only an approver listed in .github/approvers (read from the base branch) marks it.
+          is_approver=false
+          if [ -f .github/approvers ] && awk -v u="$SENDER" '$0 !~ /^#/ && $0 == u {f = 1} END {exit !f}' .github/approvers; then
+            is_approver=true
+          fi
+          if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ] && [ "$is_approver" != true ]; then
+            echo "human-approved added by $SENDER, who is not in .github/approvers: ignored."
+          fi
+          if [ "$ACTION" = labeled ] && [ "$LABEL" = human-approved ] && [ "$is_approver" = true ]; then
             gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=success -f context=human-approved \
               -f description="approved by $SENDER for this commit" -f target_url="$RUN_URL" >/dev/null
           fi

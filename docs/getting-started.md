@@ -110,3 +110,14 @@ make down
 ```
 
 It deletes the VM and the local material of that cluster. The deploy key is kept for the next `make up`.
+
+## Actions policy for the risk-tier gate (one time)
+
+The `risk-tier` workflow (ADR 0017) runs on `pull_request_target`, which GitHub blocks on public repositories unless an Actions policy allows it. Without the policy its runs end in `startup_failure` ("GitHub restricts `pull_request_target` on public repositories by default").
+
+1. https://github.com/organizations/kruzer-platform/settings → **Actions → Policies → New policy**.
+2. Name `allow-risk-tier-pull-request-target`, enforcement **Active**.
+3. Targets: the repositories `kruzer-platform` and `kruzer-portal`, workflow path `.github/workflows/risk-tier.yml`.
+4. Event rules: allow `pull_request_target`. Nothing else.
+
+No other workflow may use `pull_request_target` (`CLAUDE.md`, security rule 6).
