@@ -14,21 +14,21 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
   - `docs/agents/setup.md` (S1–S4 step by step), `docs/agents/slack-app-manifest.yaml`, the new names in `PROVIDED_SECRETS` (`anthropic-api-key`, `slack-bot-token`, `slack-app-token`, `smee-url`, `agents-webhook-secret`, `agents-app-key`) with their OpenBao paths.
   - Verify: `make secret-load` accepts the six names and refuses an unknown one; `make lint` OK; the manifest is valid YAML with `socket_mode_enabled: true` and the `message.channels` event. 👤 Juank completed S1–S4 (the values exist in OpenBao: checked by path, never printed).
 
-- [ ] **T2 — Assumption checks** (plan Q9, D7, Q4, Q2, D14, §9; like phase 1's T1; needs T1 and S1–S4)
+- [x] **T2 — Assumption checks** (plan Q9, D7, Q4, Q2, D14, §9; like phase 1's T1; needs T1 and S1–S4)
   - Throwaway checks, results in `plan.md` §12: (a) LiteLLM `-stable` without a licence: `/metrics` exposes per-key spend; a key with a tiny `max_budget` is blocked; `hide_secrets` works or is refused as Enterprise; whether any non-admin key can read spend by tag. (b) Headless Claude Code (pinned) through LiteLLM's `/v1/messages` with an alias: a `-p` run returns JSON with `result` and `total_cost_usd`, with a read-only root filesystem (records every path that needed an `emptyDir`). (c) Memory and time of **one** sandbox running the template service's `make verify` (with `-race`), to size D9 and decide A8. (d) From a pod with a draft `CiliumNetworkPolicy`: `go mod download` works with the planned FQDNs, and fails without one of them (records the real list). (e) A `kruzer-agents` token narrowed to one repo and `contents: read` cannot push and cannot read another private repo. (f) A repo ruleset on a public repo of the org with GitHub Actions as bypass actor: the CI tag bump still pushes to `main`, a direct push with another token is refused.
   - Verify: §12 has one row per check (a)–(f) with the command and its result; every ✘ has a decision (fallback taken, or plan changed with Juank's OK); A8 decided.
 
 ## PR 2 — `kruzer-platform` · `phase-2/litellm`
 
-- [ ] **T3 — LiteLLM deployed** (spec §1, ADR 0015)
+- [x] **T3 — LiteLLM deployed** (spec §1, ADR 0015)
   - Local chart `platform/litellm/` (Deployment with a pinned normal release, since the `-stable` track stopped in May 2026 (T2 a1), one worker, hardened, **no Ingress**; Service; config with the aliases `kruzer-default`, `kruzer-review`, `kruzer-fast`), CNPG `litellm-db`, ExternalSecrets (provider key, master key), app `litellm` in wave 2; `litellm` added to `reservedNamespaces` (D15). Master key seeded by `openbao-init.sh` if missing.
   - Verify: app `Synced`/`Healthy`; `/health/liveliness` 200 from inside the cluster and no Ingress exists; a one-token `/v1/messages` call with a test key on `kruzer-fast` answers; the provider key is in no rendered manifest, ConfigMap or pod log (`grep -c sk-ant` = 0, seen = 1 on a planted fake value first); gitleaks clean (criterion 1).
 
-- [ ] **T4 — One virtual key per agent, budgets** (spec §1, D2)
+- [x] **T4 — One virtual key per agent, budgets** (spec §1, D2)
   - Per-agent keys (create-pr, review-pr, create-service) generated once and written to LiteLLM's path and the runtime's path together; a PostSync key-sync Job that creates or updates each key with its alias, budget, rate limits and allowed models; the global monthly cap; values in `platform/litellm/values.yaml`.
   - Verify: `/key/info` for each key (by alias) shows the budget and models; a test key with a tiny budget gets "budget exceeded" on the second call (criterion 2); running the sync twice changes nothing; `make verify` compares both copies of each key by hash and fails when one is altered (seen once).
 
-- [ ] **T5 — Metrics and the "Kruzer agents" dashboard** (spec §1, criterion 3)
+- [x] **T5 — Metrics and the "Kruzer agents" dashboard** (spec §1, criterion 3)
   - ServiceMonitor (or the PostgreSQL-datasource fallback decided in T2), the dashboard ConfigMap: requests, tokens, latency, errors, spend and budget used per agent; `make verify` checks for LiteLLM.
   - Verify: after one call per test key, Prometheus (or the datasource query) returns spend > 0 labelled by agent; the dashboard is listed by Grafana's API with its panels; the new `make verify` checks fail with LiteLLM scaled to 0 and pass after (seen once). 👤 Juank looks at the dashboard.
 
