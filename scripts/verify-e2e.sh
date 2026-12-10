@@ -20,7 +20,7 @@
 # their images by hand. gh needs no delete_repo scope.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
-require_tools kubectl jq yq curl gh
+require_tools kubectl jq yq curl gh openssl
 
 export KUBECONFIG="$KUBECONFIG_FILE"
 DOMAIN="$(cluster_cfg '.domain')"
@@ -61,7 +61,7 @@ resolve=()
 # The portal's API and MCP with the static token, through stdin (plan D8).
 portal() {
   kubectl -n backstage get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
-    | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+    | bearer_config \
     | curl -sf --max-time 300 -K - ${resolve[@]+"${resolve[@]}"} "$@"
 }
 mcp_tool() {
@@ -89,21 +89,25 @@ agents_token() {
   payload="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$AGENTS_APP_ID" | b64url)"
   sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$AGENTS_APP_KEY" -binary | b64url)"
   jwt="$header.$payload.$sig"
-  printf 'header = "Authorization: Bearer %s"\n' "$jwt" \
+  printf '%s' "$jwt" | bearer_config \
     | curl -sf --max-time 30 -K - -X POST -H 'Accept: application/vnd.github+json' \
         -d "$(jq -nc --arg r "$NAME" '{repositories: [$r], permissions: {contents: "write", pull_requests: "write"}}')" \
         "https://api.github.com/app/installations/$AGENTS_APP_INSTALLATION/access_tokens" \
     | jq -r '.token // empty'
 }
-# as_agents <method> <api path> [json body]: prints the HTTP status, then the body.
+# as_agents <method> <api path> [json body]: prints the response body, then the HTTP
+# status on its own last line (000 when there was no answer). Never fails: the caller
+# reports, so a timeout is a ✘ and not an abort under set -e.
 as_agents() {
   local tok
-  tok="$(agents_token)"
-  [ -n "$tok" ] || { echo 000; return; }
-  printf 'header = "Authorization: Bearer %s"\n' "$tok" \
+  tok="$(agents_token)" || tok=""
+  [ -n "$tok" ] || { printf '\n000\n'; return 0; }
+  printf '%s' "$tok" | bearer_config \
     | curl -s --max-time 30 -K - -X "$1" -H 'Accept: application/vnd.github+json' \
-        ${3:+-d "$3"} -w '\n%{http_code}' "https://api.github.com$2" | tail -1
+        ${3:+-d "$3"} -w '\n%{http_code}\n' "https://api.github.com$2" || printf '\n000\n'
+  return 0
 }
+status_of() { tail -1 <<<"$1"; }
 bump_pr() { gh pr list --repo "$REPO" --label deploy-bump --state open --json number,url,headRefOid --jq '.[0] // empty'; }
 
 # --- Cleanup: reversible steps only, and only on the repo this run created ----------
@@ -160,7 +164,8 @@ if [ -n "$rs_id" ] && gh api "repos/$REPO/rulesets/$rs_id" | jq -e '.enforcement
 else
   bad "main lacks the services ruleset"
 fi
-if gh api "repos/$REPO/contents/.github/CODEOWNERS" -q .content | base64 -d | grep -qE '^\* @[A-Za-z0-9-]+$'; then ok "CODEOWNERS names the approver"; else bad "no CODEOWNERS"; fi
+codeowners="$(gh api "repos/$REPO/contents/.github/CODEOWNERS" -q .content | base64 -d)" || codeowners=""
+if grep -qE '^\* @[A-Za-z0-9-]+$' <<<"$codeowners"; then ok "CODEOWNERS names the approver"; else bad "no CODEOWNERS"; fi
 tasks="$(portal "http://portal.$DOMAIN/api/scaffolder/v2/tasks?limit=50" | jq '[.tasks[] | select(.spec.templateInfo.entityRef == "template:default/go-service")] | length')"
 if [ "${tasks:-0}" -ge 1 ]; then ok "scaffolder task list has $tasks go-service tasks (UI and MCP share it, criterion 9)"; else bad "no go-service task in the scaffolder list"; fi
 absent=""
@@ -181,7 +186,8 @@ wait_for 180 "the CI opened a bump PR (label deploy-bump)" has_bump_pr || exit 1
 pr="$(bump_pr)"; pr_num="$(jq -r .number <<<"$pr")"; pr_url="$(jq -r .url <<<"$pr")"; pr_head="$(jq -r .headRefOid <<<"$pr")"
 files="$(gh pr view "$pr_num" --repo "$REPO" --json files --jq '[.files[].path] | join(" ")')"
 if [ "$files" = "deploy/overlays/$ENV_NAME/kustomization.yaml" ]; then ok "the bump changes only the overlay"; else bad "the bump changes: $files"; fi
-if gh api "repos/$REPO/contents/deploy/overlays/$ENV_NAME/kustomization.yaml?ref=$pr_head" -q .content | base64 -d | grep -qE "newTag:[[:space:]]*$first\$"; then ok "it sets newTag to ${first:0:7}"; else bad "the bump does not set newTag to $first"; fi
+overlay="$(gh api "repos/$REPO/contents/deploy/overlays/$ENV_NAME/kustomization.yaml?ref=$pr_head" -q .content | base64 -d)" || overlay=""
+if grep -qE "newTag:[[:space:]]*$first\$" <<<"$overlay"; then ok "it sets newTag to ${first:0:7}"; else bad "the bump does not set newTag to $first"; fi
 if [ "$(gh api "repos/$REPO/commits/$pr_head/status" --jq '[.statuses[] | select(.context == "ci")][0].state')" = success ]; then ok "the CI posted ci = success on it"; else bad "no green ci status on the bump"; fi
 if [ "$(gh pr view "$pr_num" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then ok "auto-merge is on"; else bad "auto-merge is off"; fi
 
@@ -189,9 +195,11 @@ if [ "$(gh pr view "$pr_num" --repo "$REPO" --json autoMergeRequest --jq '.autoM
 step "The services rule against the agents' App (kruzer-agents)"
 readme_sha="$(gh api "repos/$REPO/contents/README.md" -q .sha)"
 push_body="$(jq -nc --arg s "$readme_sha" --arg c "$(printf 'pushed by the agents App\n' | base64)" '{message: "docs: direct push (make verify-e2e, must be refused)", content: $c, sha: $s}')"
-code="$(as_agents PUT "/repos/$REPO/contents/README.md" "$push_body")"
-case "$code" in 409|422|403) ok "a direct push to main is refused (HTTP $code)" ;; *) bad "a direct push to main answered HTTP $code" ;; esac
-code="$(as_agents POST "/repos/$REPO/pulls/$pr_num/reviews" '{"event":"APPROVE","body":"Approved by the agents App only (make verify-e2e): this must not merge."}')"
+# Refused by the ruleset itself: a 403 would only show a missing permission.
+resp="$(as_agents PUT "/repos/$REPO/contents/README.md" "$push_body")"; code="$(status_of "$resp")"
+if [[ "$code" =~ ^(409|422)$ ]] && grep -qi 'rule' <<<"$resp"; then ok "a direct push to main is refused by the ruleset (HTTP $code)"
+else bad "a direct push to main answered HTTP $code: $(head -c 200 <<<"$resp" | tr '\n' ' ')"; fi
+resp="$(as_agents POST "/repos/$REPO/pulls/$pr_num/reviews" '{"event":"APPROVE","body":"Approved by the agents App only (make verify-e2e): this must not merge."}')"; code="$(status_of "$resp")"
 if [ "$code" = 200 ]; then ok "the App approved the bump PR"; else bad "the App could not approve (HTTP $code)"; fi
 sleep 20
 state="$(gh pr view "$pr_num" --repo "$REPO" --json state,reviewDecision --jq '.state + "/" + .reviewDecision')"
@@ -234,7 +242,7 @@ wait_for 360 "catalog entity with the Argo CD and Kubernetes annotations" entity
 deploy_ok() { mcp_tool get_deploy_status "$(jq -nc --arg n "$NAME" '{name: $n}')" | jq -e '.environments[0] | .sync == "Synced" and .health == "Healthy"'; }
 wait_for 120 "MCP get_deploy_status: Synced and Healthy" deploy_ok
 
-step "Deployed $((SECONDS - APPROVED_AT))s after the approval (ADR 0018: ~3 min)"
+step "Deployed $((SECONDS - APPROVED_AT))s after the merge was seen (informational; ADR 0018 says ~3 min)"
 
 echo
 step "done in $((SECONDS - T0))s"

@@ -364,7 +364,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     local method=$1 path=$2 resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:80:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.ARGOCD_TOKEN}' | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | bearer_config \
       | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -K - -X "$method" ${resolve[@]+"${resolve[@]}"} \
           -H 'Content-Type: application/json' ${3:+-d "$3"} "http://argocd.$DOMAIN/api/v1$path"
   }
@@ -402,7 +402,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | bearer_config \
       | curl -sf --max-time 60 -K - ${resolve[@]+"${resolve[@]}"} "http://portal.$DOMAIN/api$1"
   }
   bs_components() {
@@ -433,7 +433,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | bearer_config \
       | curl -sf --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
           -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
           -d "$1" "http://portal.$DOMAIN/api/mcp-actions/v1" \
@@ -457,7 +457,19 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # (no scaffolder: even the dry run is refused); the runtime's can.
   create_dry() { mcp_tool create_service '{"name":"verify-token-check","description":"make verify: token check"}' | jq -e '.dryRun == true'; }
   mcp_agents_read()     { MCP_KEY=MCP_AGENTS_TOKEN mcp_find; }
-  mcp_agents_no_create() { ! MCP_KEY=MCP_AGENTS_TOKEN create_dry && MCP_KEY=MCP_AGENTS_TOKEN mcp_rpc '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_service","arguments":{"name":"verify-token-check","description":"x"}}}' | jq -e '.result.isError == true or .error != null'; }
+  # The same call as create_dry, without -f: the refusal must be an authorization error,
+  # not any failure (a portal down or bad input would not prove the token's scope).
+  create_denied() {
+    local resolve=() out
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    out="$(kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d | bearer_config \
+      | curl -s --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
+          -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_service","arguments":{"name":"verify-token-check","description":"make verify: token check"}}}' \
+          "http://portal.$DOMAIN/api/mcp-actions/v1")" || return 1
+    grep -qiE 'not ?allowed|unauthori[sz]ed|forbidden|denied|permission' <<<"$out"
+  }
+  mcp_agents_no_create() { MCP_KEY=MCP_AGENTS_TOKEN create_denied; }
   mcp_runtime_create()  { MCP_KEY=MCP_RUNTIME_TOKEN create_dry; }
   # The sandboxes' copy of mcp-agents is the portal's (compared by hash, never printed).
   mcp_agents_copy() {

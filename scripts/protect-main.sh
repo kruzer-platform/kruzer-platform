@@ -10,15 +10,16 @@
 #     applies it when the template creates a service; this repairs an existing one;
 #   neither topic: refused (set the topic first; only an org admin can).
 #   - no deletion, no force push;
-#   - changes only through a pull request (0 approvals: Juank merges his own PRs);
+#   - changes only through a pull request (platform: 0 approvals, Juank merges his own
+#     PRs; service: the code owner's review above);
 #   - the given CI checks must pass, plus risk-tier when the repo has that workflow
 #     (ADR 0017: auto-merge only waits for required checks);
 #   - squash merge only, auto-merge allowed, and the branch is deleted on merge.
 # Rulesets are free on public repos (the org is on the Free plan).
 # Usage: protect-main.sh <owner/repo> ["<check name>" ...]
-#   Without check names, a service requires "ci"; a platform repo every job of the latest
-#   successful "ci" run of a pull request (so the list follows the repo's CI, and jobs that only run on main, such
-#   as publishing an image, are not required to merge).
+#   Without check names, a service requires "ci"; a platform repo, every job of the
+#   latest successful "ci" run of a pull request (so the list follows the repo's CI, and
+#   jobs that only run on main, such as publishing an image, are not required to merge).
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 require_tools gh jq

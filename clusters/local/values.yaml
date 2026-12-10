@@ -21,8 +21,9 @@ github:
     installationId: 188055280
     # Public, like the OAuth client ID; the App's config schema in Backstage requires it.
     clientId: Iv23li5y3YTRpcA5bkWm  # gitleaks:allow
-  agentsApp:                     # GitHub App "kruzer-agents": the agents' identity (phase 2 S4)
-    name: kruzer-agents
+  # GitHub App "kruzer-agents", the agents' identity (phase 2 S4, ADR 0019). The single
+  # source of its IDs: verify-e2e reads them here, and so will the runtime (T10).
+  agentsApp:
     id: 6141292
     installationId: 191044699
   # OAuth App "Kruzer Portal (local)", portal sign-in. A client ID is public (it is in the

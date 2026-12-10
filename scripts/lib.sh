@@ -80,6 +80,9 @@ bao_path_exists() { bao_root "bao kv metadata get -mount=secret $1" </dev/null >
 # replaces the whole secret, so two names never share a path. Identifiers that are not secret
 # (App ID, installation ID, OAuth client ID) live in clusters/<env>/values.yaml.
 SECRETS_DIR="$KRUZER_HOME/secrets"
+# stdin: a token; stdout: a curl config line with its Authorization header. The builtin
+# printf keeps the token off every command line (an external printf would show it in ps).
+bearer_config() { local t; IFS= read -r -d '' t || true; printf 'header = "Authorization: Bearer %s"\n' "$t"; }
 PROVIDED_SECRETS="github-app-key platform/backstage/github-app,platform/argocd/github-app private-key
 github-oauth-client-secret platform/backstage/github-oauth client-secret
 ghcr-pull-token platform/registry/ghcr-pull,services/shared/ghcr-pull token
