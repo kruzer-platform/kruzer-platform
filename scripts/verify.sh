@@ -364,7 +364,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     local method=$1 path=$2 resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:80:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.ARGOCD_TOKEN}' | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | bearer_config \
       | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -K - -X "$method" ${resolve[@]+"${resolve[@]}"} \
           -H 'Content-Type: application/json' ${3:+-d "$3"} "http://argocd.$DOMAIN/api/v1$path"
   }
@@ -402,7 +402,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+      | bearer_config \
       | curl -sf --max-time 60 -K - ${resolve[@]+"${resolve[@]}"} "http://portal.$DOMAIN/api$1"
   }
   bs_components() {
@@ -426,13 +426,14 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
       | jq -e --arg u "http://argocd.$DOMAIN/applications/argocd/backstage" '[.metadata.links[]?.url] | index($u) != null'
   }
 
-  # The platform MCP (plan §8, §12): JSON-RPC over HTTP with the same token, through
-  # stdin. Stateless calls: the server answers tools/* without a session.
+  # The platform MCP (plan §8, §12): JSON-RPC over HTTP with a static token, through
+  # stdin. Stateless calls: the server answers tools/* without a session. MCP_KEY picks
+  # the token (ADR 0011): MCP_TOKEN (Claude Code), MCP_AGENTS_TOKEN, MCP_RUNTIME_TOKEN.
   mcp_rpc() {
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
-    kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
-      | xargs -0 printf 'header = "Authorization: Bearer %s"\n' \
+    kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d \
+      | bearer_config \
       | curl -sf --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
           -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
           -d "$1" "http://portal.$DOMAIN/api/mcp-actions/v1" \
@@ -445,7 +446,36 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   }
   mcp_tools() {
     [ "$(mcp_rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '[.result.tools[].name] | sort | join(" ")')" \
-      = "create_service find_service get_deploy_status get_service_docs list_templates" ]
+      = "create_service find_service get_deploy_status get_service_docs list_templates search_knowledge" ]
+  }
+  # search_knowledge (phase 2 D11, criterion 13): the platform's lessons and ADRs.
+  mcp_knowledge() {
+    mcp_tool search_knowledge '{"query":"yq -i"}' | jq -e '.results[0].path | startswith("docs/lessons/0004-")' &&
+      mcp_tool search_knowledge '{"query":"secrets","limit":10}' | jq -e '[.results[].path | select(startswith("docs/decisions/0006-"))] | length == 1'
+  }
+  # The three tokens (ADR 0011, plan D8): the agents' reads but cannot create a service
+  # (no scaffolder: even the dry run is refused); the runtime's can.
+  create_dry() { mcp_tool create_service '{"name":"verify-token-check","description":"make verify: token check"}' | jq -e '.dryRun == true'; }
+  mcp_agents_read()     { MCP_KEY=MCP_AGENTS_TOKEN mcp_find; }
+  # The same call as create_dry, without -f: the refusal must be an authorization error,
+  # not any failure (a portal down or bad input would not prove the token's scope).
+  create_denied() {
+    local resolve=() out
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    out="$(kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d | bearer_config \
+      | curl -s --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
+          -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_service","arguments":{"name":"verify-token-check","description":"make verify: token check"}}}' \
+          "http://portal.$DOMAIN/api/mcp-actions/v1")" || return 1
+    grep -qiE 'not ?allowed|unauthori[sz]ed|forbidden|denied|permission' <<<"$out"
+  }
+  mcp_agents_no_create() { MCP_KEY=MCP_AGENTS_TOKEN create_denied; }
+  mcp_runtime_create()  { MCP_KEY=MCP_RUNTIME_TOKEN create_dry; }
+  # The sandboxes' copy of mcp-agents is the portal's (compared by hash, never printed).
+  mcp_agents_copy() {
+    [ "$(kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_AGENTS_TOKEN}' | base64 -d | shasum -a 256)" \
+      = "$(kubectl -n agent-runs get secret mcp-agents -o jsonpath='{.data.token}' | base64 -d | shasum -a 256)" ] &&
+      [ -n "$(kubectl -n agent-runs get secret mcp-agents -o jsonpath='{.data.token}')" ]
   }
   mcp_find() {
     mcp_tool find_service '{"query":"kruzer-portal"}' \
@@ -469,10 +499,15 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "Argo CD token of the portal can read applications" bs_token_reads 6
   check "Argo CD token of the portal cannot sync (read-only)" bs_token_no_sync 6
   check "Postgres data survives a restart of the Backstage pod (criterion 11)" bs_persist
-  check "platform MCP lists exactly its 5 tools" mcp_tools 12
+  check "platform MCP lists exactly its 6 tools" mcp_tools 12
+  check "MCP search_knowledge: \"yq -i\" finds lesson 0004 first, \"secrets\" finds ADR 0006 (criterion 13)" mcp_knowledge 12
   check "MCP find_service finds kruzer-portal's repo" mcp_find 6
   check "MCP get_deploy_status: the portal is Synced and Healthy" mcp_deploy 6
   check "MCP headersHelper for Claude Code (scripts/mcp-headers.sh) produces the header" mcp_helper
+  check "MCP with the agents' token (mcp-agents): find_service works" mcp_agents_read 6
+  check "MCP with the agents' token: create_service is refused, even as a dry run (plan D8)" mcp_agents_no_create 6
+  check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
+  check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
   check "sign-in redirects to GitHub with the OAuth App and this portal's callback (criterion 2)" bs_signin 12
   check "catalog has kruzer-platform and kruzer-portal (GitHub discovery; criterion 3)" bs_components 60
   check "catalog has the user devjuank (catalog/org.yaml)" bs_user 12
@@ -725,7 +760,7 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
         *,kruzer-platform-component,*)
           jq -e '.enforcement == "active" and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("risk-tier"))' <<<"$rs" >/dev/null || bad="$bad $repo(platform)" ;;
         *,kruzer-service,*)
-          jq -e '.enforcement == "active" and (.bypass_actors | length == 0) and ([.rules[] | select(.type == "pull_request") | .parameters | select(.required_approving_review_count >= 1 and .require_code_owner_review)] | length == 1)' <<<"$rs" >/dev/null || bad="$bad $repo(service)" ;;
+          jq -e '.enforcement == "active" and (.bypass_actors | length == 0) and ([.rules[] | select(.type == "pull_request") | .parameters | select(.required_approving_review_count >= 1 and .require_code_owner_review)] | length == 1) and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "ci" and .integration_id == 15368)] | length == 1)' <<<"$rs" >/dev/null || bad="$bad $repo(service)" ;;
         *) bad="$bad $repo(no-kind)" ;;
       esac
     done
