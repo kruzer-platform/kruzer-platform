@@ -6,11 +6,11 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
 
 ## PR 1 — `kruzer-platform` · `phase-2/foundations`
 
-- [ ] **T0 — Re-plan in the docs** (spec, Task 0)
+- [x] **T0 — Re-plan in the docs** (spec, Task 0)
   - `docs/architecture.md`: "Plan by phases" with the re-plan (phase 2 absorbs the review agent; Temporal, Langfuse, Loki, Tempo and evals in phase 3, where the cloud environment is decided); phase 1 "Done"; remove the stale "Pending" items. ADR 0016: the agents' App split happens in phase 2; the portal's App split stays in phase 4.
   - Verify: `make lint` OK; `docs/architecture.md` shows phase 1 "Done", phase 2 = "First agents (MVP)" with the three agents, phase 3 = Langfuse/evals/Loki/Tempo/Temporal; ADR 0016 mentions `kruzer-agents`; no "Phase 0 spec.md" pending item.
 
-- [ ] **T1 — Setup docs, the Slack manifest and the secret names** (plan §6)
+- [x] **T1 — Setup docs, the Slack manifest and the secret names** (plan §6)
   - `docs/agents/setup.md` (S1–S4 step by step), `docs/agents/slack-app-manifest.yaml`, the new names in `PROVIDED_SECRETS` (`anthropic-api-key`, `slack-bot-token`, `slack-app-token`, `smee-url`, `agents-webhook-secret`, `agents-app-key`) with their OpenBao paths.
   - Verify: `make secret-load` accepts the six names and refuses an unknown one; `make lint` OK; the manifest is valid YAML with `socket_mode_enabled: true` and the `message.channels` event. 👤 Juank completed S1–S4 (the values exist in OpenBao: checked by path, never printed).
 
@@ -34,25 +34,25 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
 
 ## PR 3 — `kruzer-platform` · `phase-2/agent-sandbox-platform`
 
-- [ ] **T6 — Per-service secret scoping, service-repo rulesets, reserved namespaces** (plan D13, D14, D15)
-  - The `service-secrets` OpenBao policy templated by namespace (`services/<namespace>/*` + `services/shared/*`), service ExternalSecrets authenticating with their namespace's ServiceAccount; a platform job (with `kruzer-platform-app`) that keeps a ruleset on every `kruzer-service` repo (PR required, no direct push, bypass GitHub Actions); `agent-runs` in `reservedNamespaces`. ADR amending 0006 (secret scoping).
-  - Verify: from a test service namespace, an ExternalSecret for `services/kruzer-agent-runtime/github-app` **fails** and one for its own path and for `services/shared/ghcr-pull` works (before/after shown); every `kruzer-service` repo has the ruleset, and a direct push to `main` with a non-bypass token is refused; a service manifest targeting `agent-runs` is refused by the AppProject; `make verify` covers the three (each seen failing once).
+- [ ] **T6 — Per-service secret scoping, rulesets by kind of repo, reserved namespaces** (plan D13, D14, D15)
+  - The `service-secrets` OpenBao policy templated by namespace (`services/<namespace>/*` + `services/shared/*`), service ExternalSecrets authenticating with their namespace's ServiceAccount; `agent-runs` in `reservedNamespaces`. **Rulesets by kind** (D14): the topic `kruzer-platform-component` on kruzer-platform and kruzer-portal; `make protect-main` reads each repo's topics and applies the platform ruleset (PR + CI + `risk-tier`) or the **services ruleset** (PR + green CI + 1 code-owner review, `CODEOWNERS` `* @devjuank`, no bypass); a platform job keeps the services ruleset on every service repo. `make verify-e2e` waits at the service's bump PR, prints its link and continues after Juank's approval (its "second commit to `main`" step goes). ADRs: amendment of 0006 (secret scoping) and **0018** (who merges by kind of repo, the strict services rule and its cost, the long-term `kruzer-deployments` fix; supersedes part of 0012).
+  - Verify: from a test service namespace, an ExternalSecret for `services/kruzer-agent-runtime/github-app` **fails** and one for its own path and for `services/shared/ghcr-pull` works (before/after shown); `make verify` checks that **every repo of the org has the ruleset of its kind** and fails on a repo with the wrong one or with no kind (seen once); on a service repo, a direct push to `main` is refused and a PR approved only by the agents' App does not merge; a service manifest targeting `agent-runs` is refused by the AppProject.
 
 - [ ] **T7 — The agents' App, `agent-runs`, RBAC and Cilium policies** (spec §2, §5, plan Q2, Q3, Q4, D9, D10)
-  - `clusters/local/values.yaml`: App ID, installation ID, approvers' Slack IDs. `platform/agents/` (wave 3): namespace with PSA `restricted` and the `kruzer.io/service` and `kruzer.io/registry-pull` labels, the runtime's `Role`/`RoleBinding`, ExternalSecrets (per-agent LiteLLM keys, `mcp-agents` token), the base `CiliumNetworkPolicy` and the per-agent ones from `values.yaml`. ADR 0018 "The agents' own GitHub App" (permissions, per-run narrowed tokens, the sandbox never holds a write credential, the residual risk of D14).
+  - `clusters/local/values.yaml`: App ID `6141292`, installation ID `191044699`, approver's Slack ID `U0CR7E090MS`. `platform/agents/` (wave 3): namespace with PSA `restricted` and the `kruzer.io/service` and `kruzer.io/registry-pull` labels, the runtime's `Role`/`RoleBinding`, ExternalSecrets (per-agent LiteLLM keys, `mcp-agents` token), the base `CiliumNetworkPolicy` (FQDNs from T2 d, `storage.googleapis.com` included and its risk documented) and the per-agent ones from `values.yaml`.
   - Verify: the App's installation permissions (via its JWT) have no `administration` and no `workflows`; a run-style token narrowed to one service repo **cannot merge** a PR and **cannot push to `main`** (criterion 6); a test pod with the agent label (hardened like D9, pulling a private GHCR image) reaches LiteLLM, the `backstage` Service, `api.github.com` and `proxy.golang.org`, and **cannot** reach `api.anthropic.com`, `example.com` or `portal.<ip>.nip.io` (criterion 4); a non-hardened pod is rejected by PSA; the runtime's ServiceAccount can create a Job in `agent-runs` and cannot in `default` (`kubectl auth can-i`).
 
 ## PR 4 — `kruzer-portal` · `phase-2/agents-support`
 
-- [ ] **T8 — `search_knowledge`, the agents' and the runtime's MCP tokens, template notes** (spec §8, plan D8, D11, Q5)
-  - `search_knowledge` action in `plugins/kruzer-backend` with unit tests; two more static tokens: `mcp-agents` (no scaffolder) and `mcp-runtime` (with scaffolder, the runtime's own); in the Go template's `AGENTS.md`, a section for agents (how to verify, commit style, "end a fix with a lesson"). ADR 0011 amended (three tokens). Then the portal image bump PR in kruzer-platform.
-  - Verify: through the MCP, `search_knowledge "yq -i"` returns lesson 0004 first and a query on secrets returns ADR 0006 (criterion 13); with `mcp-agents`, `create_service` (dry run) fails with an authorization error and `find_service` works; with `mcp-runtime`, the dry run works; tests and the template test green.
+- [ ] **T8 — `search_knowledge`, the agents' and the runtime's MCP tokens, the template's bump PR** (spec §8, plan D8, D11, Q5, D14)
+  - `search_knowledge` action in `plugins/kruzer-backend` with unit tests; two more static tokens: `mcp-agents` (no scaffolder) and `mcp-runtime` (with scaffolder, the runtime's own). In the Go template: `CODEOWNERS` (`* @devjuank`); the CI no longer pushes to `main` but opens the **bump PR** (only `newTag` changed, label `deploy-bump`, required statuses posted by the CI, auto-merge enabled); `AGENTS.md` gets a section for agents (how to verify, commit style, "end a fix with a lesson") and says that `main` needs Juank's approval; docs: phase 1's "commit → deployed in ~3 min" becomes "deployed ~3 min after approval". ADR 0011 amended (three tokens). Then the portal image bump PR in kruzer-platform.
+  - Verify: through the MCP, `search_knowledge "yq -i"` returns lesson 0004 first and a query on secrets returns ADR 0006 (criterion 13); with `mcp-agents`, `create_service` (dry run) fails with an authorization error and `find_service` works; with `mcp-runtime`, the dry run works; the template test checks that the generated CI never pushes to `main` and that a bump PR changing anything but `newTag` is refused (seen failing); tests green.
 
-## PR 5–9 — `kruzer-agent-runtime` (new repo; Juank merges every PR, plan D12)
+## PR 5–9 — `kruzer-agent-runtime` (new repo; a platform component, plan D12)
 
-- [ ] **T9 — Create the runtime's repo through the platform MCP** (spec §3, criterion 7)
-  - `create_service` (dry run, then real) for `kruzer-agent-runtime` from the Go template, from Claude Code; deployed by the `services` ApplicationSet as a hello service at first.
-  - Verify: the scaffolder task for `kruzer-agent-runtime` exists (an MCP task); the repo has the `kruzer-service` topic and the ruleset from T6; the Application `kruzer-agent-runtime` is `Synced`/`Healthy` (criterion 7).
+- [ ] **T9 — Create the runtime's repo through the platform MCP** (spec §3, criterion 7, plan D12)
+  - `create_service` (dry run, then real) for `kruzer-agent-runtime` from the Go template, from Claude Code; deployed by the `services` ApplicationSet as a hello service at first (its first deploy waits for Juank's approval of the bump PR). It is a **platform component**: the `kruzer-platform-component` topic, the platform ruleset (`make protect-main`), the `risk-tier` workflow with its own `.github/risk-tiers` and `.github/approvers`. 👤 Juank adds `kruzer-agent-runtime` to the org's Actions policy `allow-risk-tier-pull-request-target`.
+  - Verify: the scaffolder task for `kruzer-agent-runtime` exists (an MCP task); the repo has the `kruzer-service` and `kruzer-platform-component` topics and the platform ruleset (`make verify`'s per-kind check); a throwaway PR there gets `risk-tier`; the Application `kruzer-agent-runtime` is `Synced`/`Healthy` (criterion 7).
 
 - [ ] **T10 — Runtime core** (spec §3, plan Q1, Q2, Q5, D3, D4, D10)
   - Slack bot (Socket Mode, `message.channels` filtered to its own threads), the internal API (authenticated) for triggers and results, the run queue (max 2) and the run record (CNPG `runtime-db`), the agent definitions loader (`agents/*.yaml`, validated against the platform side), the Job builder (D9), token minting (only `kruzer-service` repos), the branch/PR writer (refuses `.github/workflows/` changes), the CI watcher (2 fix rounds, logs via `actions: read` as untrusted data), Slack notifications; unit tests; deploy manifests (ServiceAccount, ExternalSecrets, CNPG); CI that bumps `deploy/overlays/local` only after both images are pushed. ADR 0019 "Agent runtime design".
@@ -67,8 +67,8 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
   - Verify: from `#kruzer`, a request produces a dry-run summary with buttons; a press by a non-approver is refused; Juank's press creates exactly the shown parameters; the service ends `Synced`/`Healthy`; the thread has the repo, catalog and deploy links. 👤 Juank presses the button.
 
 - [ ] **T13 — create-pr agent** (spec §6, criteria 9–11)
-  - `agents/create-pr.yaml` and its prompt; clarifying question when ambiguous; patch upload; branch `agent/<run-id>`, PR by the App with request, summary, run id and cost (estimate); CI watch with 2 fix rounds.
-  - Verify: a Slack request on a test service ends in a PR authored by `kruzer-agents[bot]` with green CI and the run id and cost in its description, linked in the thread (criterion 9); an ambiguous request gets a question, and a plain thread reply continues the run (criterion 10); a request designed to break CI ends after 2 fix rounds with a report (criterion 11); the run's sandbox token could not push (checked on a real run).
+  - `agents/create-pr.yaml` and its prompt; clarifying question when ambiguous; patch upload; branch `agent/<run-id>`, PR by the App with request, summary, run id and cost (from LiteLLM by session id); CI watch with 2 fix rounds.
+  - Verify: a Slack request on a test service ends in a PR authored by `kruzer-agents[bot]` with green CI and the run id and real cost (LiteLLM, by session id) in its description, linked in the thread, which only merges after Juank's approval (criterion 9); an ambiguous request gets a question, and a plain thread reply continues the run (criterion 10); a request designed to break CI ends after 2 fix rounds with a report (criterion 11); the run's sandbox token could not push (checked on a real run).
 
 - [ ] **T14 — review-pr agent and the webhook relay** (spec §6, §7, plan D5, D6, criterion 12)
   - smee SSE client in the runtime with signature verification, the reconciliation loop, `agents/review-pr.yaml` with its own prompt and alias, the review poster (COMMENT only, agent name and run id in the body). ADR 0020 "Webhook relay for the local cluster".
@@ -78,7 +78,7 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
 
 - [ ] **T15 — `make verify-agents`, capacity and docs** (spec §9, criteria 14–15)
   - `scripts/verify-agents.sh` (plan §8), `make verify` with every component's checks, capacity measured with 2 concurrent runs, `docs/architecture.md` (components, capacity), `docs/operations.md`.
-  - Verify: `make verify` OK; `make verify-agents` OK, archives what it created, and fails when review-pr is disabled (seen once); capacity (memory, CPU pressure) with 2 concurrent runs recorded in `docs/architecture.md`.
+  - Verify: `make verify` OK; `make verify-agents` OK (it waits at the agent's PR and the bump PR, prints their links and continues after Juank's approvals), archives what it created, and fails when review-pr is disabled (seen once); capacity (memory, CPU pressure) with 2 concurrent runs recorded in `docs/architecture.md`.
 
 ## PR 11 — `kruzer-platform` · `phase-2/acceptance`
 
