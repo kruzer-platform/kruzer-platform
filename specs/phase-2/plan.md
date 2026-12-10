@@ -177,6 +177,14 @@ Today 4.9 GB of 10 GB, CPU pressure 5–8% (6 vCPUs). Estimate added: LiteLLM ~5
 
 ## 12. Implementation results: deviations and findings
 
+**T3–T5 — LiteLLM in the cluster** (2026-12-10, PR #39; checked by `qa`: 12 ✅, 0 ❌, 4 👤 for Juank, confirmed by merging the PR that records this):
+- **Memory**: LiteLLM uses ~1.1 GiB steady with one worker (the estimate was ~500 MiB). The VM went from 4.9 to 5.8 GB of 10.
+- **CPU and the restart loop again**: the first pull of LiteLLM's image took 8 min 38 s (~1.5 GB), and together with its first start it pushed the VM into the RKE2 restart loop of lesson 0029 (9 fatals, qemu delivering ~2.5 of 6 cores while the Mac was not busy). `multipass stop kruzer && make up` cleared it. With LiteLLM running, **CPU pressure at rest is ~20%** (it was 3–8%). **Capacity decision before T10** (the runtime and the sandboxes add load): lighten the cluster (fewer scrapes and reconciliations, pre-pulled images) or bring the cloud environment forward.
+- **Review blockers caught before merge**: the first key sync put each agent key in a URL (`/key/info?key=…`), and uvicorn logs URLs with their query string, so every sync would have leaked them; and `litellm_key` was used before being defined, which would have seeded an empty master key for good. Both fixed; the key sync was tested against a real LiteLLM (create, unchanged, update one field, replace).
+- **A negative test went wrong**: `verify.sh`'s OpenBao helper passes the root token through stdin, so a value piped into it is lost: the test wrote an empty value to one copy of the create-pr key. Restored from LiteLLM's copy (the three copies equal again, checked by hash). Read-only use is fine; never pipe a value into it.
+- **CI on `main` failed once** downloading the CloudNativePG chart from GitHub Releases (network); a re-run passed.
+- **Criteria**: 2 (a tiny-budget key gets "Budget has been exceeded" on the second call) and 3 (spend, requests, tokens, latency, errors and remaining budget per agent in Prometheus and the "Kruzer agents" dashboard) met.
+
 **T2 — assumption checks** (2026-12-09/10; throwaway LiteLLM and Claude Code in Docker, a throwaway namespace `t2-checks` and repo `t2-guard`, all removed or archived afterwards):
 
 | # | Check | Command (summary) | Result | Consequence |
