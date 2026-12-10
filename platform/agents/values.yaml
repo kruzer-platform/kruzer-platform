@@ -1,0 +1,31 @@
+# The agents' sandboxes: one Kubernetes Job per run, launched by kruzer-agent-runtime in
+# the namespace agent-runs (phase 2 plan Q3, D9, D10). What an agent may reach and spend
+# is decided here, in Git; how it behaves is in the runtime's agents/<name>.yaml.
+
+# Must match platform/litellm/values.yaml (make lint checks it): each gets its LiteLLM key
+# in agent-runs, from services/agent-runs/litellm-<name>.
+agents:
+  - name: create-pr
+    egress: []          # extra FQDNs this agent may reach, beyond the base policy
+  - name: review-pr
+    egress: []
+  # create-service has no sandbox: it runs inside the runtime (plan Q5).
+
+# The runtime's ServiceAccount, the only identity allowed to launch Jobs here (plan D10).
+runtime:
+  namespace: kruzer-agent-runtime
+  serviceAccount: kruzer-agent-runtime
+  podLabels:            # the runtime's pods, which receive the sandboxes' results
+    app.kubernetes.io/name: kruzer-agent-runtime
+  port: 8080
+
+# Outside hosts every sandbox may reach (phase 2 plan §12, T2 d). storage.googleapis.com is
+# required by the Go module proxy (it redirects to signed GCS URLs); it also opens every
+# GCS bucket, an accepted risk for phase 2 (an internal module proxy is the later fix).
+# codeload.github.com is not needed: git clone uses github.com, Go modules the proxy (T2 d).
+baseEgressFQDNs:
+  - github.com
+  - api.github.com
+  - proxy.golang.org
+  - sum.golang.org
+  - storage.googleapis.com

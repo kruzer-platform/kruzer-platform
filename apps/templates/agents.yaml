@@ -1,0 +1,27 @@
+{{- with .Values.components.agents }}
+{{- if .enabled }}
+# Where the agents' sandboxes run (phase 2, T7): namespace agent-runs with Pod Security
+# "restricted", the runtime's Role, the agents' LiteLLM keys and the Cilium egress policies.
+# After LiteLLM (wave 2), like the services.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agents
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/agents
+      helm:
+        releaseName: agents
+  {{- include "apps.common" (dict "namespace" "agent-runs" "nsLabels" (dict
+        "kruzer.io/service" "agent-runs"
+        "kruzer.io/registry-pull" "true"
+        "pod-security.kubernetes.io/enforce" "restricted"
+        "pod-security.kubernetes.io/warn" "restricted")) | nindent 2 }}
+{{- end }}
+{{- end }}

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Protects the default branch of a repo with a GitHub ruleset (plan §10, D1). Idempotent:
 # it creates the ruleset "main" or updates it in place, and sets the merge options.
+# The rule depends on the repo's kind, read from its topics (phase 2 plan D14, ADR 0018):
+#   platform component (topic kruzer-platform-component): the platform rule below, with
+#     the risk-tier check (human-approved for high, ADR 0017);
+#   service (topic kruzer-service, without the platform one): a PR, its CI and 1 approving
+#     review from a code owner (CODEOWNERS: Juank), no bypass for anyone;
+#   neither topic: refused (set the topic first; only an org admin can).
 #   - no deletion, no force push;
 #   - changes only through a pull request (0 approvals: Juank merges his own PRs);
 #   - the given CI checks must pass, plus risk-tier when the repo has that workflow
@@ -19,6 +25,16 @@ require_tools gh jq
 SLUG=$1; shift
 RULESET_NAME=main
 
+topics="$(gh api "repos/$SLUG/topics" --jq '.names[]')"
+if grep -qx kruzer-platform-component <<<"$topics"; then
+  KIND=platform
+elif grep -qx kruzer-service <<<"$topics"; then
+  KIND=service
+else
+  die "$SLUG has neither the kruzer-platform-component nor the kruzer-service topic: set its kind first"
+fi
+log "$SLUG is a $KIND repo"
+
 if [ $# -eq 0 ]; then
   run="$(gh run list --repo "$SLUG" --workflow ci --event pull_request --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
   [ -n "$run" ] || die "no successful 'ci' run of a pull request on $SLUG: pass the check names explicitly"
@@ -27,8 +43,9 @@ if [ $# -eq 0 ]; then
   [ $# -gt 0 ] || die "the latest 'ci' run on $SLUG has no jobs"
 fi
 
-# The risk-tier workflow (ADR 0017) is its own check: required as soon as the repo has it.
-if gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" >/dev/null 2>&1; then
+# The risk-tier workflow (ADR 0017) is its own check, on platform repos: required as soon
+# as the repo has it. Services are gated by the code owner's review instead.
+if [ "$KIND" = platform ] && gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" >/dev/null 2>&1; then
   has=false
   for c in "$@"; do [ "$c" = risk-tier ] && has=true; done
   [ "$has" = true ] || set -- "$@" risk-tier
@@ -40,7 +57,7 @@ fi
 # risk-tier is a commit status set by the risk-tier workflow: only the GitHub Actions app
 # (integration 15368) may satisfy it, not a token posting a status by hand (ADR 0017).
 checks="$(printf '%s\n' "$@" | jq -R 'if . == "risk-tier" then {context: ., integration_id: 15368} else {context: .} end' | jq -s .)"
-body="$(jq -n --arg name "$RULESET_NAME" --argjson checks "$checks" '{
+body="$(jq -n --arg name "$RULESET_NAME" --arg kind "$KIND" --argjson checks "$checks" '{
   name: $name,
   target: "branch",
   enforcement: "active",
@@ -49,13 +66,19 @@ body="$(jq -n --arg name "$RULESET_NAME" --argjson checks "$checks" '{
   rules: [
     { type: "deletion" },
     { type: "non_fast_forward" },
-    { type: "pull_request", parameters: {
+    { type: "pull_request", parameters: (if $kind == "service" then {
+        required_approving_review_count: 1,
+        dismiss_stale_reviews_on_push: true,
+        require_code_owner_review: true,
+        require_last_push_approval: true,
+        required_review_thread_resolution: false,
+        allowed_merge_methods: ["squash"] } else {
         required_approving_review_count: 0,
         dismiss_stale_reviews_on_push: false,
         require_code_owner_review: false,
         require_last_push_approval: false,
         required_review_thread_resolution: false,
-        allowed_merge_methods: ["squash"] } },
+        allowed_merge_methods: ["squash"] } end) },
     { type: "required_status_checks", parameters: {
         strict_required_status_checks_policy: false,
         required_status_checks: $checks } }
@@ -78,4 +101,4 @@ gh api -X PATCH "repos/$SLUG" \
   -F delete_branch_on_merge=true \
   -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=COMMIT_MESSAGES >/dev/null
 
-log "$SLUG: main protected (required checks: $*)"
+log "$SLUG: main protected as a $KIND repo (required checks: $*)"

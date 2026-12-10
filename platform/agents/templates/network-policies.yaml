@@ -1,0 +1,57 @@
+{{- /*
+Egress closed by default for EVERY pod of agent-runs, labelled or not (a Job built without
+the label must not escape the policy), and no ingress at all (plan Q4; checked in T2 d). The DNS rule is required by toFQDNs: without
+it, every FQDN rule denies silently. In-cluster destinations are Services by label, never
+<name>.<ip>.nip.io, which resolves to the node's IP (every ingress host). The Anthropic API
+is not on the list: model calls go through LiteLLM only.
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-run-base
+spec:
+  endpointSelector: {}
+  enableDefaultDeny: { egress: true, ingress: true }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules: { dns: [{ matchPattern: "*" }] }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: litellm, app.kubernetes.io/name: litellm }
+      toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: backstage, app.kubernetes.io/component: backstage }
+      toPorts: [{ ports: [{ port: "7007", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}
+            {{- range $k, $v := .Values.runtime.podLabels }}
+            {{ $k }}: {{ $v | quote }}
+            {{- end }}
+      toPorts: [{ ports: [{ port: {{ .Values.runtime.port | int64 | quote }}, protocol: TCP }] }]
+    - toFQDNs:
+        {{- range .Values.baseEgressFQDNs }}
+        - matchName: {{ . }}
+        {{- end }}
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
+{{- range .Values.agents }}
+{{- if .egress }}
+---
+# Extra hosts declared for {{ .name }} only.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-run-{{ .name }}
+spec:
+  endpointSelector:
+    matchLabels: { kruzer.io/agent-run: "true", kruzer.io/agent: {{ .name }} }
+  egress:
+    - toFQDNs:
+        {{- range .egress }}
+        - matchName: {{ . }}
+        {{- end }}
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
+{{- end }}
+{{- end }}

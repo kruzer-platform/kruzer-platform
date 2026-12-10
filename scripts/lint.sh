@@ -206,6 +206,21 @@ else
   pass "PROVIDED_SECRETS: every OpenBao path holds one value"
 fi
 
+# --- 9c. Agents: every sandbox agent has a LiteLLM key (phase 2, T7) -------------------
+if [ -f platform/agents/values.yaml ] && [ -f platform/litellm/values.yaml ]; then
+  # Lists read first: a failing yq inside <(...) would pass silently.
+  sandbox_agents="$(yq -r '.agents[].name' platform/agents/values.yaml | sort)"
+  keyed_agents="$(yq -r '.agents[].name' platform/litellm/values.yaml | sort)"
+  no_key="$(comm -23 <(printf '%s\n' "$sandbox_agents") <(printf '%s\n' "$keyed_agents"))"
+  if [ -z "$sandbox_agents" ] || [ -z "$keyed_agents" ]; then
+    fail "could not read the agents of platform/agents or platform/litellm"
+  elif [ -n "$no_key" ]; then
+    fail "agents without a LiteLLM key (add them to platform/litellm/values.yaml): $(tr '\n' ' ' <<<"$no_key")"
+  else
+    pass "every sandbox agent has a LiteLLM key"
+  fi
+fi
+
 # --- 10. Risk tiers (ADR 0017): fixed cases keep their tier, no tracked file unlisted --
 if [ -f .github/risk-tiers ]; then
   rt_ok=1

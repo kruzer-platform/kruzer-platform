@@ -14,6 +14,14 @@ requeueAfterSeconds: 120
 serviceLabel: kruzer.io/service
 registryPullLabel: kruzer.io/registry-pull
 
+# Platform components created from a template and deployed by this ApplicationSet (topic
+# below, set only by an org admin or the portal's App): they get their own AppProject, and their namespaces
+# are reserved for services, so no service repo can deploy into them (for example an
+# ExternalSecret that would read the runtime's secrets; phase 2 plan D13, ADR 0006).
+platformComponentTopic: kruzer-platform-component
+platformComponents:
+  - kruzer-agent-runtime
+
 # Platform namespaces a service may never deploy into, whatever its repo is called.
 reservedNamespaces:
   - argocd
@@ -26,6 +34,7 @@ reservedNamespaces:
   - kube-node-lease
   - kube-public
   - kube-system
+  - agent-runs
   - litellm
   - local-path-storage
   - monitoring

@@ -1,25 +1,43 @@
 {{- /*
-AppProject of the services (plan §6): only repos of the organization, never a platform
-namespace, and no cluster-scoped resources except the namespace Argo CD creates. RBAC
-is not allowed either: a generated service needs none, and a RoleBinding could grant a
-cluster role. Reading platform secrets is blocked by the stores (D7), not here.
+Two AppProjects for the repos this ApplicationSet deploys (plan §6; phase 2 plan D13):
+- services: never a platform namespace nor a platform component's namespace;
+- platform-components (repos with the platformComponentTopic): only their own namespaces.
+Both: only repos of the organization, and no cluster-scoped resources except the
+namespace Argo CD creates. RBAC is not allowed either: a generated service needs none, and
+a RoleBinding could grant a cluster role (the runtime's Role is created by the platform,
+platform/agents). Reading platform secrets is blocked by the stores (D7), and each service
+reads only its own secrets (D13).
 */}}
+{{- $owner := required "owner is required" .Values.owner }}
+{{- range $project := list "services" "platform-components" }}
+---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: services
+  name: {{ $project }}
   namespace: argocd
 spec:
-  description: Services created from Kruzer templates (repos with the {{ .Values.topic }} topic)
+  {{- if eq $project "services" }}
+  description: Services created from Kruzer templates (repos with the {{ $.Values.topic }} topic)
+  {{- else }}
+  description: Platform components deployed like services (repos with the {{ $.Values.platformComponentTopic }} topic)
+  {{- end }}
   sourceRepos:
-    - https://github.com/{{ required "owner is required" .Values.owner }}/*
+    - https://github.com/{{ $owner }}/*
   destinations:
-    {{- range .Values.reservedNamespaces }}
+    {{- if eq $project "services" }}
+    {{- range concat $.Values.reservedNamespaces $.Values.platformComponents }}
     - server: https://kubernetes.default.svc
       namespace: "!{{ . }}"
     {{- end }}
     - server: https://kubernetes.default.svc
       namespace: "*"
+    {{- else }}
+    {{- range $.Values.platformComponents }}
+    - server: https://kubernetes.default.svc
+      namespace: {{ . }}
+    {{- end }}
+    {{- end }}
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
@@ -32,3 +50,4 @@ spec:
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
+{{- end }}

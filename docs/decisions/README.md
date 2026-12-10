@@ -54,3 +54,5 @@ What becomes easier or harder; what it commits us to.
 | [0015](0015-litellm-gateway.md) | LiteLLM as the only gateway to models | Accepted | Architecture (phase 2) |
 | [0016](0016-service-decommission.md) | Decommissioning services: archive first, an admin deletes | Proposed | 2026-12-09 |
 | [0017](0017-risk-based-pr-approval.md) | Risk-based PR approval | Accepted | 2026-12-09 |
+| [0018](0018-merge-rules-by-kind-of-repo.md) | Who merges, by kind of repo | Accepted | 2026-12-10 |
+| [0019](0019-agents-github-app.md) | The agents' own GitHub App | Accepted | 2026-12-10 |

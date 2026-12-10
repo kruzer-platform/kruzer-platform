@@ -84,6 +84,8 @@ components:
     enabled: true
     image:
       tag: v1.112.3   # normal release: the -stable track stopped in May 2026 (phase 2 plan §12)
+  agents:            # where the agents' sandboxes run (phase 2, T7)
+    enabled: true
   backstage:
     enabled: true
     repo: https://backstage.github.io/charts

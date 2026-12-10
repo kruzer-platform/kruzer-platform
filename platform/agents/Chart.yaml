@@ -1,0 +1,5 @@
+apiVersion: v2
+name: agents
+description: Where the agents' sandboxes run, and what they may reach (phase 2 plan T7)
+type: application
+version: 0.1.0

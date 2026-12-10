@@ -23,6 +23,11 @@ openbao:
   authMountPath: kubernetes
   # One role per store: each role carries only the policy of its paths.
   roles: {}
-  serviceAccount:
-    name: external-secrets
-    namespace: external-secrets
+  # The account ESO authenticates with, per store. Without a namespace, ESO uses the
+  # namespace of the ExternalSecret (phase 2 plan D13: each service reads only its own).
+  serviceAccounts:
+    platform-secrets:
+      name: external-secrets
+      namespace: external-secrets
+    service-secrets:
+      name: default
