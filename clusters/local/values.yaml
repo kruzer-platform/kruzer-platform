@@ -80,6 +80,10 @@ components:
     enabled: true
   services:          # ApplicationSet of the services created from templates (plan §6)
     enabled: true
+  litellm:           # the only gateway to models (phase 2, ADR 0015)
+    enabled: true
+    image:
+      tag: v1.112.3   # normal release: the -stable track stopped in May 2026 (phase 2 plan §12)
   backstage:
     enabled: true
     repo: https://backstage.github.io/charts

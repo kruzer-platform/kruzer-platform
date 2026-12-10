@@ -1,0 +1,5 @@
+apiVersion: v2
+name: litellm
+description: LiteLLM, the only gateway to models (ADR 0015, phase 2 plan T3-T5)
+type: application
+version: 0.1.0

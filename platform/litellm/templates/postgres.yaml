@@ -1,0 +1,20 @@
+# LiteLLM's Postgres (keys, budgets, spend logs), managed by CloudNativePG (wave -1).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: litellm-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageName: {{ required "postgresImage is required" .Values.postgresImage }}
+  storage:
+    size: {{ .Values.postgres.storage }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  bootstrap:
+    initdb:
+      database: litellm
+      owner: litellm
+      secret:
+        name: litellm-db-credentials

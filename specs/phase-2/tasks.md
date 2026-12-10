@@ -21,7 +21,7 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
 ## PR 2 — `kruzer-platform` · `phase-2/litellm`
 
 - [ ] **T3 — LiteLLM deployed** (spec §1, ADR 0015)
-  - Local chart `platform/litellm/` (Deployment with the pinned `-stable` image, one worker, hardened, **no Ingress**; Service; config with the aliases `kruzer-default`, `kruzer-review`, `kruzer-fast`), CNPG `litellm-db`, ExternalSecrets (provider key, master key), app `litellm` in wave 2; `litellm` added to `reservedNamespaces` (D15). Master key seeded by `openbao-init.sh` if missing.
+  - Local chart `platform/litellm/` (Deployment with a pinned normal release, since the `-stable` track stopped in May 2026 (T2 a1), one worker, hardened, **no Ingress**; Service; config with the aliases `kruzer-default`, `kruzer-review`, `kruzer-fast`), CNPG `litellm-db`, ExternalSecrets (provider key, master key), app `litellm` in wave 2; `litellm` added to `reservedNamespaces` (D15). Master key seeded by `openbao-init.sh` if missing.
   - Verify: app `Synced`/`Healthy`; `/health/liveliness` 200 from inside the cluster and no Ingress exists; a one-token `/v1/messages` call with a test key on `kruzer-fast` answers; the provider key is in no rendered manifest, ConfigMap or pod log (`grep -c sk-ant` = 0, seen = 1 on a planted fake value first); gitleaks clean (criterion 1).
 
 - [ ] **T4 — One virtual key per agent, budgets** (spec §1, D2)

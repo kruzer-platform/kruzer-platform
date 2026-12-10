@@ -1,0 +1,10 @@
+# "Kruzer agents" dashboard (T5), loaded by Grafana's sidecar (label grafana_dashboard).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kruzer-agents-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  kruzer-agents.json: |
+{{ .Files.Get "files/dashboard.json" | indent 4 }}
