@@ -227,7 +227,10 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   #     data from provider", so the status alone cannot tell this apart from other errors).
   # The namespace and the throwaway value are deleted afterwards.
   ISO_NS=kruzer-verify-isolation
-  ISO_PATH=services/verify/example
+  # Its own path: service-secrets reads only services/<namespace>/* (phase 2 plan D13).
+  ISO_PATH=services/$ISO_NS/example
+  # Another namespace's secret it must never read (the sandboxes' LiteLLM key).
+  ISO_OTHER=services/agent-runs/litellm-create-pr
   iso_value_put() {
     [ "$(values_cfg '.components.openbao.enabled')" = true ] || return 0
     printf 'verify-%s' "$(openssl rand -hex 4)" | bao_root "bao kv put -mount=secret $ISO_PATH message=- >/dev/null"
@@ -240,18 +243,24 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
     iso_value_put
     kubectl create namespace "$ISO_NS" --dry-run=client -o yaml \
       | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - >/dev/null
-    for store in platform-secrets service-secrets; do
+    for store in platform-secrets service-secrets other shared; do
+      case "$store" in
+        platform-secrets) ref="platform/demo/example"; prop=message; via=platform-secrets ;;
+        service-secrets)  ref="$ISO_PATH"; prop=message; via=service-secrets ;;
+        other)            ref="$ISO_OTHER"; prop=key; via=service-secrets ;;
+        shared)           ref="services/shared/ghcr-pull"; prop=token; via=service-secrets ;;
+      esac
       kubectl apply -f - >/dev/null <<EOF
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata: { name: via-$store, namespace: $ISO_NS }
 spec:
   refreshInterval: 1h
-  secretStoreRef: { kind: ClusterSecretStore, name: $store }
+  secretStoreRef: { kind: ClusterSecretStore, name: $via }
   target: { name: via-$store }
   data:
     - secretKey: value
-      remoteRef: { key: $( [ "$store" = platform-secrets ] && echo platform/demo/example || echo "$ISO_PATH" ), property: message }
+      remoteRef: { key: $ref, property: $prop }
 EOF
     done
   }
@@ -263,6 +272,14 @@ EOF
       | grep 'platform-secrets' | grep 'not allowed from namespace' | grep "$ISO_NS" >/dev/null
   }
   iso_services_allowed() { [ -n "$(kubectl -n "$ISO_NS" get secret via-service-secrets -o jsonpath='{.data.value}')" ]; }
+  iso_shared_allowed()   { [ -n "$(kubectl -n "$ISO_NS" get secret via-shared -o jsonpath='{.data.value}')" ]; }
+  # Another service's secret: no Secret, and the backend itself said no (403), not a typo.
+  iso_other_denied() {
+    es_not_ready other || return 1
+    ! kubectl -n "$ISO_NS" get secret via-other >/dev/null 2>&1 || return 1
+    kubectl -n external-secrets logs deploy/external-secrets --since=5m \
+      | grep "via-other" | grep "permission denied" >/dev/null
+  }
 
   echo "ClusterSecretStores (platform-secrets, service-secrets)"
   check "platform-secrets Ready (ESO authenticates to $backend)" platform_ready 12
@@ -272,6 +289,8 @@ EOF
   iso_setup
   check "a service namespace can use service-secrets (a value at $ISO_PATH reaches a Secret)" iso_services_allowed 24
   check "a service namespace cannot use platform-secrets (no Secret; ESO: denied by the store's condition)" iso_platform_denied 12
+  check "a service namespace reads services/shared/* (ghcr-pull)" iso_shared_allowed 24
+  check "a service namespace cannot read another's secrets ($ISO_OTHER: no Secret, OpenBao 403)" iso_other_denied 12
   kubectl delete namespace "$ISO_NS" --wait=false >/dev/null 2>&1 || true
   iso_value_delete
 fi
@@ -651,6 +670,92 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     done
   }
   check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
+fi
+
+# --- Agents' sandboxes (phase 2, T7) --------------------------------------------------
+if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
+  echo "Agents' sandboxes"
+  AG_VALUES="$REPO_ROOT/platform/agents/values.yaml"
+  ag_ns() {
+    kubectl get ns agent-runs -o json | jq -e '.metadata.labels | ."pod-security.kubernetes.io/enforce" == "restricted" and ."kruzer.io/service" == "agent-runs" and ."kruzer.io/registry-pull" == "true"'
+  }
+  ag_keys() {
+    kubectl -n agent-runs get externalsecret litellm-keys -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"' &&
+      [ "$(kubectl -n agent-runs get secret litellm-keys -o json | jq '.data | length')" = "$(yq '.agents | length' "$AG_VALUES")" ]
+  }
+  # The policy's shape: it covers every pod of the namespace, both directions closed by
+  # default, no provider host. Real traffic (an allowed and a denied host from a sandbox)
+  # is tested by make verify-agents and was checked by hand when T7 closed: make verify
+  # does not start pods in agent-runs.
+  ag_policy() {
+    kubectl -n agent-runs get ciliumnetworkpolicy agent-run-base -o json \
+      | jq -e '.spec.endpointSelector == {} and .spec.enableDefaultDeny == {"egress": true, "ingress": true} and ([.spec.egress[].toFQDNs[]?.matchName] | index("api.anthropic.com") | not)'
+  }
+  # Only the runtime's ServiceAccount launches Jobs, and only in agent-runs.
+  ag_rbac() {
+    local sa
+    sa="system:serviceaccount:$(yq -r '.runtime.namespace' "$AG_VALUES"):$(yq -r '.runtime.serviceAccount' "$AG_VALUES")"
+    [ "$(kubectl auth can-i create jobs -n agent-runs --as "$sa")" = yes ] &&
+      [ "$(kubectl auth can-i create jobs -n default --as "$sa")" = no ] &&
+      [ "$(kubectl auth can-i create pods -n agent-runs --as "$sa")" = no ]
+  }
+  check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
+  check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
+  check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
+  check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
+fi
+
+# --- Repos by kind and per-service secrets (phase 2 plan D13, D14; T6) -------------------
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  echo "Repos by kind and secret scoping"
+  OWNER="$(values_cfg '.github.owner')"
+  # Every repo of the org that is not archived has a kind (topic) and the ruleset of its
+  # kind: platform components need risk-tier; services need 1 code-owner review and no bypass.
+  repos_by_kind() {
+    local repo repos topics id rs bad=""
+    # Read the list first: a failing or empty listing must fail the check, not skip it.
+    repos="$(gh repo list "$OWNER" --no-archived --limit 200 --json name --jq '.[].name')" || return 1
+    [ -n "$repos" ] || return 1
+    for repo in $repos; do
+      topics="$(gh api "repos/$OWNER/$repo/topics" --jq '.names | join(",")')" || return 1
+      id="$(gh api "repos/$OWNER/$repo/rulesets" --jq '.[] | select(.name == "main") | .id')"
+      rs="$( [ -n "$id" ] && gh api "repos/$OWNER/$repo/rulesets/$id")"
+      [ -n "$rs" ] || rs='{}'
+      case ",$topics," in
+        *,kruzer-platform-component,*)
+          jq -e '.enforcement == "active" and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("risk-tier"))' <<<"$rs" >/dev/null || bad="$bad $repo(platform)" ;;
+        *,kruzer-service,*)
+          jq -e '.enforcement == "active" and (.bypass_actors | length == 0) and ([.rules[] | select(.type == "pull_request") | .parameters | select(.required_approving_review_count >= 1 and .require_code_owner_review)] | length == 1)' <<<"$rs" >/dev/null || bad="$bad $repo(service)" ;;
+        *) bad="$bad $repo(no-kind)" ;;
+      esac
+    done
+    [ -z "$bad" ] || { echo "wrong or missing ruleset:$bad" >&2; return 1; }
+  }
+  # The platform components the services ApplicationSet deploys are exactly the repos with
+  # both topics (their namespaces are reserved for services).
+  components_listed() {
+    local want have
+    want="$(gh repo list "$OWNER" --no-archived --limit 200 --json name,repositoryTopics \
+      --jq '.[] | select([.repositoryTopics[]?.name] | (index("kruzer-service") and index("kruzer-platform-component"))) | .name' | sort)"
+    have="$(yq -r '.platformComponents[]' "$REPO_ROOT/platform/services/values.yaml" | sort)"
+    # A listed component may not exist yet (created later); every existing one must be listed.
+    [ -n "$want" ] || return 0
+    [ -z "$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))" ]
+  }
+  # service-secrets authenticates with the requesting namespace's own account, and the
+  # OpenBao policy is templated by that namespace (each service reads only its own secrets).
+  secrets_scoped() {
+    kubectl get clustersecretstore service-secrets -o json \
+      | jq -e '.spec.provider.vault.auth.kubernetes.serviceAccountRef | .name == "default" and (has("namespace") | not)' >/dev/null &&
+    bao_root_q 'bao read -format=json auth/kubernetes/role/external-secrets-services' \
+      | jq -e '.data.bound_service_account_names == ["default"] and .data.bound_service_account_namespaces == ["*"]' >/dev/null &&
+    bao_root_q 'bao policy read external-secrets-services' | grep 'metadata.service_account_namespace' >/dev/null
+  }
+  check "every repo of the org has a kind and the ruleset of its kind" repos_by_kind
+  check "the platform components deployed as services are all listed (reserved namespaces)" components_listed
+  check "service-secrets is scoped per namespace (each service reads only its own secrets)" secrets_scoped
+else
+  warn_check "repos by kind not checked (gh not authenticated)"
 fi
 
 # --- Repository and security (criteria 9, 10, 11) ----------------------------------

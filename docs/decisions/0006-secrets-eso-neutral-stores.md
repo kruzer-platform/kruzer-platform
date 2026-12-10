@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: Phase 0; split on 2026-12-01
-- **Current state**: [`docs/architecture.md`, "Architecture decisions taken in phase 1"](../architecture.md#architecture-decisions-taken-in-phase-1)
+- **Current state** (amended 2026-12-10, see the update below): [`docs/architecture.md`, "Architecture decisions taken in phase 1"](../architecture.md#architecture-decisions-taken-in-phase-1)
 
 ## Context
 
@@ -18,6 +18,15 @@ Services must read secrets the same way locally (OpenBao) and on AWS (Secrets Ma
 
 ESO reads the backend and keeps normal Kubernetes Secrets up to date. Backend: OpenBao locally, AWS Secrets Manager in production, same paths in both. Two stores on the same backend with separate roles and policies: `platform-secrets` (`platform/*`, platform namespaces) and `service-secrets` (`services/*`, namespaces labelled `kruzer.io/service`). No `ExternalSecret` names the backend.
 
+## Update (2026-12-10, phase 2): each service reads only its own secrets
+
+Until phase 2, `service-secrets` let any service namespace read all of `services/*`, so a service could read another's secrets, including the agent runtime's (the agents' GitHub App key, the Slack tokens). Now (phase 2 plan D13, T6):
+
+- `service-secrets` authenticates with the **requesting namespace's own `default` ServiceAccount**, and OpenBao's policy is **templated by that namespace**: `services/<namespace>/*` plus `services/shared/*` (values every service may read, such as `ghcr-pull`). Checked in T6: a namespace reads its own path and `shared/`, and gets 403 on another's.
+- This OpenBao has no namespace selector for Kubernetes auth roles, so any namespace may authenticate with that role; the templated policy is what limits each one to its own path, and the store only serves namespaces labelled `kruzer.io/service`.
+- A service could still deploy a resource into **another** namespace (the `services` AppProject allows any namespace that is not reserved) and read that namespace's secrets there. So **platform components** deployed by the `services` ApplicationSet (topic `kruzer-platform-component`, such as `kruzer-agent-runtime`) get their own AppProject, and their namespaces are reserved for services. Between ordinary services the path remains until phase 4 (Kyverno: resources must stay in their app's namespace); today no service holds a secret of its own.
+
 ## Consequences
+
 
 Migrating to AWS changes the stores, not the services. ESO's backoff after a seal needs a forced resync (lesson 0005). `make verify` tests the isolation for real (lesson 0006).

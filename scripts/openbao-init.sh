@@ -91,23 +91,32 @@ fi
 # In-cluster: OpenBao validates tokens with its own service account (authDelegator).
 bao_root 'bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443' </dev/null >/dev/null
 
-# Policies: every platform/openbao/policies/<name>.hcl becomes policy <name>.
+# Policies: every platform/openbao/policies/<name>.hcl becomes policy <name>. Templated
+# policies name the kubernetes auth mount by its accessor (KUBERNETES_ACCESSOR).
+k8s_accessor="$(bao_root 'bao auth list -format=json' </dev/null | jq -r '."kubernetes/".accessor')"
+[ -n "$k8s_accessor" ] && [ "$k8s_accessor" != null ] || die "no accessor for the kubernetes auth mount"
 for policy in "$REPO_ROOT"/platform/openbao/policies/*.hcl; do
   name="$(basename "$policy" .hcl)"
-  bao_root "bao policy write $name -" < "$policy" >/dev/null
+  sed "s/KUBERNETES_ACCESSOR/$k8s_accessor/g" "$policy" | bao_root "bao policy write $name -" >/dev/null
 done
 
-# ESO authenticates with its own service account (external-secrets/external-secrets).
-# One role per ClusterSecretStore (plan D7), each with only its own policy:
-#   external-secrets          → store platform-secrets → platform/*
-#   external-secrets-services → store service-secrets  → services/*
-for role in external-secrets external-secrets-services; do
-  bao_root "bao write auth/kubernetes/role/$role \
-    bound_service_account_names=external-secrets \
-    bound_service_account_namespaces=external-secrets \
-    policies=$role \
-    token_ttl=15m token_max_ttl=1h" </dev/null >/dev/null
-done
+# One role per ClusterSecretStore (phase 1 plan D7), each with only its own policy:
+#   external-secrets          → store platform-secrets → platform/*: ESO's own account.
+#   external-secrets-services → store service-secrets  → services/<namespace>/* and
+#     services/shared/*: the `default` account of the namespace asking (phase 2 plan D13).
+#     Any namespace may authenticate (this OpenBao has no namespace selector), and the
+#     templated policy limits each one to its own path; the store itself only serves
+#     namespaces labelled kruzer.io/service.
+bao_root "bao write auth/kubernetes/role/external-secrets \
+  bound_service_account_names=external-secrets \
+  bound_service_account_namespaces=external-secrets \
+  policies=external-secrets \
+  token_ttl=15m token_max_ttl=1h" </dev/null >/dev/null
+bao_root "bao write auth/kubernetes/role/external-secrets-services \
+  bound_service_account_names=default \
+  bound_service_account_namespaces='*' \
+  policies=external-secrets-services \
+  token_ttl=15m token_max_ttl=1h" </dev/null >/dev/null
 
 # --- Seed (only missing paths; values never printed) ----------------------------------------
 seed() {   # seed <path> <key> <value-generator>; extra fixed fields via SEED_EXTRA

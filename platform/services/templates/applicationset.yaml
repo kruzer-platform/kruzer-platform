@@ -33,7 +33,9 @@ spec:
       labels:
         {{ .Values.serviceLabel }}: {{`'{{ .repository }}'`}}
     spec:
-      project: services
+      # Platform components (their topic, set by an org admin or the portal's App) get their own
+      # project; a component without its topic lands in services, which excludes its namespace.
+      project: {{`'{{ if has "`}}{{ .Values.platformComponentTopic }}{{`" (splitList "," .labels) }}platform-components{{ else }}services{{ end }}'`}}
       source:
         repoURL: https://github.com/{{ $owner }}/{{`{{ .repository }}`}}.git
         targetRevision: {{`'{{ .branch }}'`}}
