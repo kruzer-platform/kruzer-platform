@@ -12,7 +12,7 @@
 # Seed values are generated with openssl and piped the same way.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
-require_tools kubectl jq openssl
+require_tools kubectl jq yq openssl
 
 export KUBECONFIG="$KUBECONFIG_FILE"
 INIT_FILE="$OPENBAO_INIT_FILE"
@@ -122,6 +122,7 @@ seed() {   # seed <path> <key> <value-generator>; extra fixed fields via SEED_EX
 random_password() { openssl rand -base64 24 | tr -d '\n'; }
 demo_message()    { printf 'hello-from-openbao-%s' "$(openssl rand -hex 4)"; }
 random_token()    { openssl rand -hex 32 | tr -d '\n'; }
+litellm_key()     { printf 'sk-%s' "$(openssl rand -hex 24)"; }   # LiteLLM keys start with sk-
 
 SEED_EXTRA="admin-user=admin" seed platform/monitoring/grafana-admin admin-password random_password
 seed platform/demo/example message demo_message
@@ -129,6 +130,40 @@ seed platform/demo/example message demo_message
 # them) and the static token MCP clients use (plan D8).
 SEED_EXTRA="username=backstage" seed platform/backstage/postgres password random_password
 seed platform/backstage/mcp-token token random_token
+# LiteLLM (phase 2): its Postgres credentials (hex: the password goes inside a URL) and
+# the master key (LiteLLM keys must start with sk-).
+SEED_EXTRA="username=litellm" seed platform/litellm/postgres password random_token
+seed platform/litellm/master-key key litellm_key
+
+# Each agent's virtual key, at every path that needs it (phase 2 plan Q8): LiteLLM's (the
+# key-sync Job), the sandboxes' namespace and the runtime's. Generated once and written to
+# all of them; a path that is missing later gets a copy, never a new value, so the copies
+# never diverge (make verify compares them by hash).
+seed_shared() {   # seed_shared <key> <value-generator> <path>...
+  local key=$1 gen=$2 path have="" todo=""
+  shift 2
+  # Plain strings, not arrays: an empty array fails under set -u in bash 3.2 (lesson 0001).
+  for path in "$@"; do
+    if bao_path_exists "$path"; then [ -n "$have" ] || have=$path; else todo="$todo $path"; fi
+  done
+  if [ -z "$todo" ]; then log "Seed: secret/$1 and its copies already exist (kept)"; return; fi
+  for path in $todo; do
+    if [ -n "$have" ]; then
+      log "Seed: copying secret/$have to secret/$path"
+      bao_root "bao kv get -mount=secret -field=$key $have" </dev/null | bao_root "bao kv put -mount=secret $path $key=-" >/dev/null
+    else
+      log "Seed: creating secret/$path"
+      have=$path
+      "$gen" | bao_root "bao kv put -mount=secret $path $key=-" >/dev/null
+    fi
+  done
+}
+# Read the list first: a failing yq inside a process substitution would not stop set -e.
+agents="$(yq -r '.agents[].name' "$REPO_ROOT/platform/litellm/values.yaml")"
+[ -n "$agents" ] || die "no agents in platform/litellm/values.yaml"
+for agent in $agents; do
+  seed_shared key litellm_key "platform/litellm/keys/$agent" "services/agent-runs/litellm-$agent" "services/kruzer-agent-runtime/litellm-$agent"
+done
 
 # --- Provided values (plan §7): re-seed from ~/.kruzer/secrets/ when missing -------------
 # OpenBao is recreated with the VM; the local copies made by `make secret-load` survive.

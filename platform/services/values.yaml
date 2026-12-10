@@ -26,6 +26,7 @@ reservedNamespaces:
   - kube-node-lease
   - kube-public
   - kube-system
+  - litellm
   - local-path-storage
   - monitoring
   - openbao

@@ -540,6 +540,74 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "Alertmanager ready (http://alertmanager.$DOMAIN/)" am_ready 12
 fi
 
+# --- LiteLLM, the model gateway (phase 2, T3-T5) ----------------------------------
+if [ "$(values_cfg '.components.litellm.enabled')" = true ]; then
+  echo "LiteLLM (model gateway)"
+  LL_VALUES="$REPO_ROOT/platform/litellm/values.yaml"
+  ll_secrets() {
+    local es
+    for es in litellm-db-credentials litellm-secrets litellm-agent-keys; do
+      kubectl -n litellm get externalsecret "$es" -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"' || return 1
+    done
+  }
+  ll_db()     { [ "$(kubectl -n litellm get cluster litellm-db -o jsonpath='{.status.phase}')" = "Cluster in healthy state" ]; }
+  # Through the API server's service proxy: LiteLLM has no Ingress.
+  ll_live()   { kubectl get --raw /api/v1/namespaces/litellm/services/litellm:http/proxy/health/liveliness | grep alive; }
+  ll_closed() {
+    local ingresses
+    ingresses="$(kubectl -n litellm get ingress -o name)" || return 1
+    [ -z "$ingresses" ] &&
+      kubectl -n litellm get deploy litellm -o json | jq -e '.spec.template.spec | .automountServiceAccountToken == false and (.containers[0].securityContext | .readOnlyRootFilesystem == true and .allowPrivilegeEscalation == false)'
+  }
+  # Each agent's key is in LiteLLM with its alias, budget and models (asked from the proxy's
+  # own pod, with its master key from its environment: nothing secret leaves the pod).
+  ll_keys() {
+    kubectl -n litellm exec deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
+import json, os, sys, urllib.request
+want = json.loads(sys.argv[1])
+req = urllib.request.Request("http://127.0.0.1:4000/key/list?return_full_object=true&size=100",
+    headers={"Authorization": "Bearer " + os.environ["LITELLM_MASTER_KEY"]})
+keys = json.load(urllib.request.urlopen(req, timeout=20)).get("keys", [])
+have = {k.get("key_alias"): k for k in keys if isinstance(k, dict)}
+bad = [a["name"] for a in want if a["name"] not in have
+       or float(have[a["name"]].get("max_budget") or 0) != float(a["maxBudget"])
+       or sorted(have[a["name"]].get("models") or []) != sorted(a["models"])]
+sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
+  }
+  # The three copies of each agent key are the same value (compared by hash, never shown).
+  ll_key_copies() {
+    local agent path h first empty
+    empty="$(printf '' | openssl dgst -sha256 -r | cut -d' ' -f1)"
+    for agent in $(yq -r '.agents[].name' "$LL_VALUES"); do
+      first=""
+      for path in "platform/litellm/keys/$agent" "services/agent-runs/litellm-$agent" "services/kruzer-agent-runtime/litellm-$agent"; do
+        h="$(bao_root_q "bao kv get -mount=secret -field=key $path" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+        [ "$h" != "$empty" ] || return 1
+        [ -n "$first" ] || first=$h
+        [ "$h" = "$first" ] || return 1
+      done
+    done
+  }
+  # No provider, master or agent key in the proxy's log. The log is read first, so a failing
+  # kubectl fails the check instead of counting zero matches.
+  ll_no_key_in_logs() {
+    local logs
+    logs="$(kubectl -n litellm logs deploy/litellm -c litellm --tail=-1)" || return 1
+    [ "$(grep -cE 'sk-ant-|sk-[0-9a-f]{48}|key=sk-' <<<"$logs")" -eq 0 ]
+  }
+  ll_scraped()   { grafana_api '/api/datasources/proxy/uid/prometheus/api/v1/query?query=up%7Bnamespace%3D%22litellm%22%7D' | jq -e '.data.result | length > 0 and all(.value[1] == "1")'; }
+  ll_dashboard() { grafana_api '/api/dashboards/uid/kruzer-agents' | jq -e '.dashboard.panels | length >= 10'; }
+  check "secrets synced from the backend (provider key, master key, agent keys)" ll_secrets 12
+  check "Postgres litellm-db healthy (CloudNativePG)" ll_db 24
+  check "LiteLLM answers (liveliness)" ll_live 24
+  check "LiteLLM has no Ingress and runs hardened (read-only root, no SA token)" ll_closed
+  check "every agent has its key in LiteLLM with its alias, budget and models" ll_keys 12
+  check "the copies of each agent key are equal (LiteLLM, sandboxes, runtime)" ll_key_copies
+  check "no provider, master or agent key appears in LiteLLM's log" ll_no_key_in_logs
+  check "Prometheus scrapes LiteLLM" ll_scraped 24
+  check "the \"Kruzer agents\" dashboard is in Grafana" ll_dashboard 12
+fi
+
 # --- Service delivery (plan §6, §7, T20-T21) --------------------------------------
 if [ "$(values_cfg '.components.argocdGithub.enabled')" = true ]; then
   echo "Service delivery"

@@ -1,0 +1,53 @@
+# LiteLLM: every model call of the agents goes through it (ADR 0015, phase 2 plan).
+# The image tag and the Postgres image are injected from clusters/<env>/values.yaml.
+image:
+  repository: ghcr.io/berriai/litellm
+  tag: ""
+postgresImage: ""
+
+# Model aliases: clients never name a provider model (phase 2 plan D1). Changing a model
+# or a provider is a change here, not in the agents.
+models:
+  - alias: kruzer-default        # create-pr
+    model: anthropic/claude-sonnet-5-5
+  - alias: kruzer-review         # review-pr (its own alias, so it can change alone)
+    model: anthropic/claude-sonnet-5-5
+  - alias: kruzer-fast           # create-service, routing
+    model: anthropic/claude-haiku-5-5
+
+# One virtual key per agent, with its own budget (plan D2). The key values are generated
+# by scripts/openbao-init.sh (this list is its source) and synced into LiteLLM by the
+# key-sync Job. Budgets in USD; budgetDuration resets them.
+agents:
+  - name: create-pr
+    maxBudget: 5
+    budgetDuration: 1d
+    rpmLimit: 60
+    models: [kruzer-default]
+  - name: review-pr
+    maxBudget: 3
+    budgetDuration: 1d
+    rpmLimit: 60
+    models: [kruzer-review]
+  - name: create-service
+    maxBudget: 1
+    budgetDuration: 1d
+    rpmLimit: 30
+    models: [kruzer-fast]
+
+# Global cap for the whole proxy (plan D2). The Anthropic console's spend limit is the
+# last line of defence.
+globalBudget:
+  maxBudget: 40
+  budgetDuration: 30d
+
+resources:   # measured: ~1.1 GiB steady with one worker (phase 2 plan §12)
+  requests: { cpu: 100m, memory: 1Gi }
+  limits: { memory: 1536Mi }
+
+postgres:
+  instances: 1
+  storage: 2Gi
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }

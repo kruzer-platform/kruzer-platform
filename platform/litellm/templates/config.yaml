@@ -1,0 +1,32 @@
+# LiteLLM's config: aliases, metrics, the guardrail and the global cap (phase 2 plan).
+# Secrets are read from the environment (os.environ/...), never written here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-config
+data:
+  config.yaml: |
+    model_list:
+      {{- range .Values.models }}
+      - model_name: {{ .alias }}
+        litellm_params:
+          model: {{ .model }}
+          api_key: os.environ/ANTHROPIC_API_KEY
+      {{- end }}
+    litellm_settings:
+      callbacks: ["prometheus"]
+      # /metrics without auth: LiteLLM has no Ingress, so only the cluster reaches it, and
+      # it holds no key or prompt (checked in T2 a4). Otherwise only the master key reads it.
+      require_auth_for_metrics_endpoint: false
+      max_budget: {{ .Values.globalBudget.maxBudget }}
+      budget_duration: {{ .Values.globalBudget.budgetDuration }}
+    guardrails:
+      # Open source (T2 a5): redacts secrets (API keys, tokens) from prompts before the model.
+      - guardrail_name: hide-secrets
+        litellm_params:
+          guardrail: hide-secrets
+          mode: pre_call
+          default_on: true
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      database_url: os.environ/DATABASE_URL

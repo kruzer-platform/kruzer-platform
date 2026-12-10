@@ -1,0 +1,27 @@
+{{- with .Values.components.litellm }}
+{{- if .enabled }}
+# LiteLLM, the only gateway to models (phase 2, T3-T5; ADR 0015). Inside: ExternalSecrets
+# (wave -2), its CloudNativePG Cluster (-1), the proxy (1), the key-sync PostSync hook.
+# After CloudNativePG (wave -1) and the stores (wave 0), like the portal.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: litellm
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/litellm
+      helm:
+        releaseName: litellm
+        valuesObject:
+          image:
+            tag: {{ required "components.litellm.image.tag is required" .image.tag | quote }}
+          postgresImage: {{ required "components.backstage.postgresImage is required" $.Values.components.backstage.postgresImage }}
+  {{- include "apps.common" (dict "namespace" "litellm") | nindent 2 }}
+{{- end }}
+{{- end }}
