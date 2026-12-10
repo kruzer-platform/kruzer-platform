@@ -7,7 +7,7 @@
 | `make up` | Creates or starts everything: `infra-up` + `platform-up`. Idempotent. From scratch it takes ~10 min: run it as `caffeinate -i make up` so the Mac does not sleep (lesson [0033](lessons/0033-mac-sleep-during-bootstrap.md)) |
 | `make down` | Destroys the environment |
 | `make verify` | Acceptance checks against the running environment |
-| `make verify-e2e [VISIBILITY=private] [KEEP=1]` | End to end (~11 min): creates a service through the platform MCP, follows it to production, deploys a second commit, then undeploys and **archives** it (ADR 0016; an admin deletes archived `e2e-*` repos and images by hand) |
+| `make verify-e2e [WITH_MCP=false] [KEEP=1]` | End to end (~10 min plus your approval): creates a service through the platform MCP, checks its merge rule (ADR 0018: the agents' App can neither push to `main` nor merge with its own approval), **prints the CI's bump PR and waits for you to approve it**, follows it to production, then undeploys and **archives** it (ADR 0016; an admin deletes archived `e2e-*` repos and images by hand) |
 | `make infra-up` / `make infra-down` | Only the infra layer (VM + cluster) |
 | `make platform-up` | Only the platform layer (Argo CD bootstrap, OpenBao, wait) |
 | `make unseal` | Unseals OpenBao after a restart |

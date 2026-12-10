@@ -31,7 +31,7 @@ down: infra-down ## Destroy the whole environment of ENV
 verify: ## Run the acceptance checks against the running environment of ENV (✔/✘)
 	@./scripts/verify.sh
 
-verify-e2e: ## Create a real service through the MCP, follow it to production, deploy a commit, archive it (~10 min; VISIBILITY=private, KEEP=1)
+verify-e2e: ## Create a real service through the MCP, wait at its bump PR for approval, follow it to production, archive it (~10 min + approval; WITH_MCP=false, KEEP=1)
 	@./scripts/verify-e2e.sh
 
 # ---- Tools and repo hygiene ------------------------------------------------------

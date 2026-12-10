@@ -173,6 +173,11 @@ agents="$(yq -r '.agents[].name' "$REPO_ROOT/platform/litellm/values.yaml")"
 for agent in $agents; do
   seed_shared key litellm_key "platform/litellm/keys/$agent" "services/agent-runs/litellm-$agent" "services/kruzer-agent-runtime/litellm-$agent"
 done
+# The platform MCP's other two static tokens (ADR 0011, phase 2 T8): the portal reads them
+# from platform/backstage/*, and each holder from its own namespace's path (plan D13).
+# mcp-agents: the sandboxes, read-only (no scaffolder). mcp-runtime: the agent runtime.
+seed_shared token random_token platform/backstage/mcp-agents-token services/agent-runs/mcp-token
+seed_shared token random_token platform/backstage/mcp-runtime-token services/kruzer-agent-runtime/mcp-token
 
 # --- Provided values (plan §7): re-seed from ~/.kruzer/secrets/ when missing -------------
 # OpenBao is recreated with the VM; the local copies made by `make secret-load` survive.

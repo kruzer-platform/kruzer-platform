@@ -21,6 +21,10 @@ github:
     installationId: 188055280
     # Public, like the OAuth client ID; the App's config schema in Backstage requires it.
     clientId: Iv23li5y3YTRpcA5bkWm  # gitleaks:allow
+  agentsApp:                     # GitHub App "kruzer-agents": the agents' identity (phase 2 S4)
+    name: kruzer-agents
+    id: 6141292
+    installationId: 191044699
   # OAuth App "Kruzer Portal (local)", portal sign-in. A client ID is public (it is in the
   # sign-in URL); the client secret is in OpenBao. Hence the gitleaks:allow on this line only.
   oauthClientId: Ov23liQ5j9edsQ6GpbZ9  # gitleaks:allow
@@ -95,6 +99,6 @@ components:
     # kruzer-portal's CI. A new version reaches the cluster by bumping the tag (D10).
     image:
       repository: kruzer-portal
-      tag: cbba82a3e23b175c222da84f8399d902e6a3b25e
+      tag: 66c5eed7ba8354c08506e08e6764018b63b28aee
     # Postgres of the portal, managed by CloudNativePG (dated tag: immutable).
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie

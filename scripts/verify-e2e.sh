@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# End-to-end test of the factory (plan §12, D9, T24): creates a real service through the
-# platform MCP, follows it to production in this environment, deploys a second commit,
-# and cleans up. Slow (~10 min) and with side effects on GitHub, so it is separate from
+# End-to-end test of the factory (plan §12, D9, T24; phase 2 T8): creates a real service
+# through the platform MCP, checks its merge rule (ADR 0018), waits at the CI's bump PR
+# for Juank's approval, follows it to production in this environment, and cleans up.
+# Slow (~10 min plus the approval) and with side effects on GitHub, so it is separate from
 # `make verify`. Never prints secrets.
 #
-#   make verify-e2e                       public service with /mcp
-#   make verify-e2e VISIBILITY=private    private service without /mcp
+#   make verify-e2e                       service with /mcp
+#   make verify-e2e WITH_MCP=false        service without /mcp
 #   KEEP=1 make verify-e2e                skip the cleanup (to look at the service)
+#   APPROVAL_WAIT=1800                    seconds to wait for the bump PR's approval
+#
+# While it waits, it checks the services rule with the agents' App (kruzer-agents): a
+# direct push to main is refused, and the App's approval alone does not merge. The App's
+# key is read from the local copy that make secret-load keeps (~/.kruzer/secrets).
 #
 # Cleanup follows ADR 0016: only reversible steps. The kruzer-service topic is removed
 # (Argo CD prunes the service), the repo is archived, its namespace and catalog entry
@@ -22,8 +28,13 @@ INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
 OWNER="$(values_cfg '.github.owner')"
 REGISTRY="$(values_cfg '.registry')"
 ENV_NAME="$(values_cfg '.env')"
-VISIBILITY="${VISIBILITY:-public}"
-case "$VISIBILITY" in public) WITH_MCP=true ;; private) WITH_MCP=false ;; *) die "VISIBILITY must be public or private" ;; esac
+WITH_MCP="${WITH_MCP:-true}"
+case "$WITH_MCP" in true|false) ;; *) die "WITH_MCP must be true or false" ;; esac
+APPROVAL_WAIT="${APPROVAL_WAIT:-1800}"
+AGENTS_APP_ID="$(values_cfg '.github.agentsApp.id')"
+AGENTS_APP_INSTALLATION="$(values_cfg '.github.agentsApp.installationId')"
+AGENTS_APP_KEY="$SECRETS_DIR/agents-app-key"
+[ -s "$AGENTS_APP_KEY" ] || die "no local copy of the agents' App key: make secret-load NAME=agents-app-key FILE=<pem>"
 
 NAME="e2e-$(date +%s)"
 REPO="$OWNER/$NAME"
@@ -67,6 +78,34 @@ running_image_is() {
 ci_success() { [ "$(gh run list --repo "$REPO" --commit "$1" --json conclusion -q '.[0].conclusion')" = success ]; }
 ci_finished() { [ "$(gh run list --repo "$REPO" --commit "$1" --json status -q '.[0].status')" = completed ]; }
 
+# The agents' App: a JWT signed with its key, then an installation token narrowed to this
+# repo. The token stays in a variable and reaches curl through stdin (never printed, never
+# on a command line).
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+agents_token() {
+  local now header payload sig jwt
+  now="$(date +%s)"
+  header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+  payload="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$AGENTS_APP_ID" | b64url)"
+  sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$AGENTS_APP_KEY" -binary | b64url)"
+  jwt="$header.$payload.$sig"
+  printf 'header = "Authorization: Bearer %s"\n' "$jwt" \
+    | curl -sf --max-time 30 -K - -X POST -H 'Accept: application/vnd.github+json' \
+        -d "$(jq -nc --arg r "$NAME" '{repositories: [$r], permissions: {contents: "write", pull_requests: "write"}}')" \
+        "https://api.github.com/app/installations/$AGENTS_APP_INSTALLATION/access_tokens" \
+    | jq -r '.token // empty'
+}
+# as_agents <method> <api path> [json body]: prints the HTTP status, then the body.
+as_agents() {
+  local tok
+  tok="$(agents_token)"
+  [ -n "$tok" ] || { echo 000; return; }
+  printf 'header = "Authorization: Bearer %s"\n' "$tok" \
+    | curl -s --max-time 30 -K - -X "$1" -H 'Accept: application/vnd.github+json' \
+        ${3:+-d "$3"} -w '\n%{http_code}' "https://api.github.com$2" | tail -1
+}
+bump_pr() { gh pr list --repo "$REPO" --label deploy-bump --state open --json number,url,headRefOid --jq '.[0] // empty'; }
+
 # --- Cleanup: reversible steps only, and only on the repo this run created ----------
 cleanup() {
   [ "${KEEP:-}" = 1 ] && { log "KEEP=1: $REPO left as is"; return; }
@@ -90,11 +129,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "verify-e2e: $REPO ($VISIBILITY, withMcp=$WITH_MCP), environment $ENV_NAME"
+log "verify-e2e: $REPO (withMcp=$WITH_MCP), environment $ENV_NAME"
 
 # --- 1. Dry run through the MCP: nothing is created ---------------------------------
 step "create_service dry run (MCP)"
-params="$(jq -nc --arg v "$VISIBILITY" --argjson m "$WITH_MCP" '{visibility: $v, withMcp: $m}')"
+params="$(jq -nc --argjson m "$WITH_MCP" '{withMcp: $m}')"
 dry="$(mcp_tool create_service "$(jq -nc --arg n "$NAME" --argjson p "$params" '{name: $n, description: "End-to-end test service (make verify-e2e)", parameters: $p}')")"
 if jq -e '.dryRun == true and (.files | index("deploy/base/kustomization.yaml")) and (.files | index("deploy/overlays/local/kustomization.yaml"))' <<<"$dry" >/dev/null; then
   ok "dry run renders $(jq '.files | length' <<<"$dry") files, deploy/base and deploy/overlays/local included"
@@ -110,26 +149,62 @@ real="$(mcp_tool create_service "$(jq -nc --arg n "$NAME" --argjson p "$params" 
 [ "$(jq -r .status <<<"$real")" = completed ] || { bad "create_service: $(jq -c '.error // .' <<<"$real" | cut -c1-200)"; exit 1; }
 ok "scaffolder task $(jq -r .taskId <<<"$real") completed"
 repo_json="$(gh repo view "$REPO" --json visibility,repositoryTopics,defaultBranchRef)"
-if [ "$(jq -r .visibility <<<"$repo_json")" = "$(tr '[:lower:]' '[:upper:]' <<<"$VISIBILITY")" ]; then ok "repo is $VISIBILITY"; else bad "repo visibility: $(jq -r .visibility <<<"$repo_json")"; fi
+if [ "$(jq -r .visibility <<<"$repo_json")" = PUBLIC ]; then ok "repo is public"; else bad "repo visibility: $(jq -r .visibility <<<"$repo_json")"; fi
 if jq -e '[.repositoryTopics[]?.name] | index("kruzer-service")' <<<"$repo_json" >/dev/null; then ok "topic kruzer-service"; else bad "no kruzer-service topic"; fi
+# The services rule (ADR 0018), set by the template's kruzer:protect-repo step.
+rs_id="$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name == "main") | .id')"
+if [ -n "$rs_id" ] && gh api "repos/$REPO/rulesets/$rs_id" | jq -e '.enforcement == "active" and (.bypass_actors | length == 0)
+     and ([.rules[] | select(.type == "pull_request") | .parameters | select(.required_approving_review_count == 1 and .require_code_owner_review and .require_last_push_approval)] | length == 1)
+     and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "ci" and .integration_id == 15368)] | length == 1)' >/dev/null; then
+  ok "main has the services ruleset (PR, ci, a code owner's review, no bypass)"
+else
+  bad "main lacks the services ruleset"
+fi
+if gh api "repos/$REPO/contents/.github/CODEOWNERS" -q .content | base64 -d | grep -qE '^\* @[A-Za-z0-9-]+$'; then ok "CODEOWNERS names the approver"; else bad "no CODEOWNERS"; fi
 tasks="$(portal "http://portal.$DOMAIN/api/scaffolder/v2/tasks?limit=50" | jq '[.tasks[] | select(.spec.templateInfo.entityRef == "template:default/go-service")] | length')"
 if [ "${tasks:-0}" -ge 1 ]; then ok "scaffolder task list has $tasks go-service tasks (UI and MCP share it, criterion 9)"; else bad "no go-service task in the scaffolder list"; fi
 absent=""
-for f in AGENTS.md Makefile Dockerfile catalog-info.yaml .github/workflows/ci.yml deploy/base/kustomization.yaml "deploy/overlays/$ENV_NAME/kustomization.yaml"; do
+for f in AGENTS.md Makefile Dockerfile catalog-info.yaml .github/workflows/ci.yml .github/CODEOWNERS scripts/check-bump.sh deploy/base/kustomization.yaml "deploy/overlays/$ENV_NAME/kustomization.yaml"; do
   gh api "repos/$REPO/contents/$f" >/dev/null 2>&1 || absent="$absent $f"
 done
 if [ -z "$absent" ]; then ok "repo has the files every service needs"; else bad "missing in the repo:$absent"; fi
 first="$(gh api "repos/$REPO/commits?per_page=1" -q '.[0].sha')"
 
-# --- 3. CI builds the image and bumps the tag ---------------------------------------
+# --- 3. CI builds the image and opens the bump PR (ADR 0018) -----------------------
 step "CI of the first commit (${first:0:7})"
 if wait_for 600 "CI finished" ci_finished "$first"; then
   if ci_success "$first"; then ok "CI green"; else bad "CI failed: gh run list --repo $REPO"; fi
 fi
-wait_for 180 "CI bumped deploy/overlays/$ENV_NAME to ${first:0:7}" bash -c "[ \"\$(gh api 'repos/$REPO/contents/deploy/overlays/$ENV_NAME/kustomization.yaml' -q .content | base64 -d | awk '/newTag:/ {print \$2}')\" = '$first' ]"
 if [ "$(registry_manifest_code "$REGISTRY" "$REPO" "$first")" = 200 ]; then ok "image $REGISTRY/$REPO:${first:0:7} in the registry"; else bad "image not in the registry"; fi
+has_bump_pr() { [ -n "$(bump_pr)" ]; }
+wait_for 180 "the CI opened a bump PR (label deploy-bump)" has_bump_pr || exit 1
+pr="$(bump_pr)"; pr_num="$(jq -r .number <<<"$pr")"; pr_url="$(jq -r .url <<<"$pr")"; pr_head="$(jq -r .headRefOid <<<"$pr")"
+files="$(gh pr view "$pr_num" --repo "$REPO" --json files --jq '[.files[].path] | join(" ")')"
+if [ "$files" = "deploy/overlays/$ENV_NAME/kustomization.yaml" ]; then ok "the bump changes only the overlay"; else bad "the bump changes: $files"; fi
+if gh api "repos/$REPO/contents/deploy/overlays/$ENV_NAME/kustomization.yaml?ref=$pr_head" -q .content | base64 -d | grep -qE "newTag:[[:space:]]*$first\$"; then ok "it sets newTag to ${first:0:7}"; else bad "the bump does not set newTag to $first"; fi
+if [ "$(gh api "repos/$REPO/commits/$pr_head/status" --jq '[.statuses[] | select(.context == "ci")][0].state')" = success ]; then ok "the CI posted ci = success on it"; else bad "no green ci status on the bump"; fi
+if [ "$(gh pr view "$pr_num" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then ok "auto-merge is on"; else bad "auto-merge is off"; fi
 
-# --- 4. Argo CD deploys it -----------------------------------------------------------
+# --- 4. The services rule holds against the agents' App (T6/T7 carried over) ---------
+step "The services rule against the agents' App (kruzer-agents)"
+readme_sha="$(gh api "repos/$REPO/contents/README.md" -q .sha)"
+push_body="$(jq -nc --arg s "$readme_sha" --arg c "$(printf 'pushed by the agents App\n' | base64)" '{message: "docs: direct push (make verify-e2e, must be refused)", content: $c, sha: $s}')"
+code="$(as_agents PUT "/repos/$REPO/contents/README.md" "$push_body")"
+case "$code" in 409|422|403) ok "a direct push to main is refused (HTTP $code)" ;; *) bad "a direct push to main answered HTTP $code" ;; esac
+code="$(as_agents POST "/repos/$REPO/pulls/$pr_num/reviews" '{"event":"APPROVE","body":"Approved by the agents App only (make verify-e2e): this must not merge."}')"
+if [ "$code" = 200 ]; then ok "the App approved the bump PR"; else bad "the App could not approve (HTTP $code)"; fi
+sleep 20
+state="$(gh pr view "$pr_num" --repo "$REPO" --json state,reviewDecision --jq '.state + "/" + .reviewDecision')"
+if [ "$state" = OPEN/REVIEW_REQUIRED ]; then ok "the App's approval alone does not merge (still $state)"; else bad "after the App's approval the PR is $state"; fi
+
+# --- 5. Juank approves; the bump merges itself --------------------------------------
+step "Waiting for the code owner's approval (up to ${APPROVAL_WAIT}s)"
+printf '\n  \033[1mApprove the bump PR to deploy: %s\033[0m\n\n' "$pr_url"
+pr_merged() { [ "$(gh pr view "$pr_num" --repo "$REPO" --json state -q .state)" = MERGED ]; }
+wait_for "$APPROVAL_WAIT" "bump PR approved and merged by auto-merge" pr_merged || exit 1
+APPROVED_AT=$SECONDS
+
+# --- 6. Argo CD deploys it -----------------------------------------------------------
 step "Argo CD deploys it"
 kubectl -n argocd annotate applicationset services argocd.applicationset.argoproj.io/refresh=true --overwrite >/dev/null 2>&1
 wait_for 300 "Application $NAME created" kubectl -n argocd get application "$NAME"
@@ -138,7 +213,7 @@ if [ "$path" = "deploy/overlays/$ENV_NAME" ]; then ok "Application path is $path
 wait_for 420 "Synced and Healthy" bash -c "[ \"\$(kubectl -n argocd get application '$NAME' -o jsonpath='{.status.sync.status}/{.status.health.status}')\" = Synced/Healthy ]"
 wait_for 120 "running ${first:0:7}" running_image_is "$first"
 
-# --- 5. It works and is observable ---------------------------------------------------
+# --- 7. It works and is observable ---------------------------------------------------
 step "The service answers, is scraped and is in the catalog"
 hello_ok() { [ "$(curl -s --max-time 10 ${resolve[@]+"${resolve[@]}"} "http://$NAME.$DOMAIN/hello" | jq -r .message)" = "hello, world" ]; }
 wait_for 120 "/hello through http://$NAME.$DOMAIN" hello_ok
@@ -159,18 +234,7 @@ wait_for 360 "catalog entity with the Argo CD and Kubernetes annotations" entity
 deploy_ok() { mcp_tool get_deploy_status "$(jq -nc --arg n "$NAME" '{name: $n}')" | jq -e '.environments[0] | .sync == "Synced" and .health == "Healthy"'; }
 wait_for 120 "MCP get_deploy_status: Synced and Healthy" deploy_ok
 
-# --- 6. A commit to main deploys the new SHA (criterion 6) ---------------------------
-step "A commit to main is deployed"
-readme="$(gh api "repos/$REPO/contents/README.md")"
-content="$( (jq -r .content <<<"$readme" | base64 -d; printf '\nDeployed by make verify-e2e.\n') | base64 | tr -d '\n')"
-second="$(gh api -X PUT "repos/$REPO/contents/README.md" -f message="docs: second commit (make verify-e2e)" \
-  -f content="$content" -f sha="$(jq -r .sha <<<"$readme")" -q .commit.sha)"
-ok "commit ${second:0:7}"
-if wait_for 600 "CI finished" ci_finished "$second"; then
-  if ci_success "$second"; then ok "CI green"; else bad "CI failed"; fi
-fi
-wait_for 180 "tag bumped to ${second:0:7}" bash -c "[ \"\$(gh api 'repos/$REPO/contents/deploy/overlays/$ENV_NAME/kustomization.yaml' -q .content | base64 -d | awk '/newTag:/ {print \$2}')\" = '$second' ]"
-wait_for 420 "running ${second:0:7}, with no manual step" running_image_is "$second"
+step "Deployed $((SECONDS - APPROVED_AT))s after the approval (ADR 0018: ~3 min)"
 
 echo
 step "done in $((SECONDS - T0))s"
