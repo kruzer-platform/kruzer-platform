@@ -453,8 +453,9 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     mcp_tool search_knowledge '{"query":"yq -i"}' | jq -e '.results[0].path | startswith("docs/lessons/0004-")' &&
       mcp_tool search_knowledge '{"query":"secrets","limit":10}' | jq -e '[.results[].path | select(startswith("docs/decisions/0006-"))] | length == 1'
   }
-  # The three tokens (ADR 0011, plan D8): the agents' reads but cannot create a service
-  # (no scaffolder: even the dry run is refused); the runtime's can.
+  # The three tokens (ADR 0011, plan D8): the agents' reads; the runtime's can dry-run a
+  # creation. The agents' token is meant to be refused create_service, but that is
+  # deferred to the MCP gateway (plan D8, amended 2026-12-11): see the known gap below.
   create_dry() { mcp_tool create_service '{"name":"verify-token-check","description":"make verify: token check"}' | jq -e '.dryRun == true'; }
   mcp_agents_read()     { MCP_KEY=MCP_AGENTS_TOKEN mcp_find; }
   # The same call as create_dry, without -f: the refusal must be an authorization error,
@@ -507,10 +508,14 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "MCP with the agents' token (mcp-agents): find_service works" mcp_agents_read 6
   # Known gap (plan D8, amended 2026-12-11): deferred to the MCP gateway. A warning, not a
   # failure, until the gateway refuses it; then this turns into a ✔ on its own.
-  if mcp_agents_no_create; then
+  # The warning needs evidence: the dry run must really work with the agents' token. Any
+  # other failure (portal down, a timeout) is a ✘.
+  if mcp_agents_no_create >/dev/null 2>&1; then
     check "MCP with the agents' token: create_service is refused, even as a dry run (plan D8)" mcp_agents_no_create
-  else
+  elif MCP_KEY=MCP_AGENTS_TOKEN create_dry >/dev/null 2>&1; then
     warn_check "KNOWN GAP (plan D8, deferred to the MCP gateway): the agents' token can call create_service"
+  else
+    check "MCP with the agents' token: create_service answers (refused or the known gap)" false
   fi
   check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
   check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
