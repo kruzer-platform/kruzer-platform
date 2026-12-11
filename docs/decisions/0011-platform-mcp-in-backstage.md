@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-01
-- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`)
+- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`) and 2026-12-11 (the tokens do not limit `create_service`; hidden template parameters refused)
 
 ## Context
 
@@ -28,7 +28,11 @@ Phase 2 adds agents that call the MCP, so one token for everyone would give ever
 | Token (subject) | OpenBao path | Holder | Access |
 |---|---|---|---|
 | `mcp-static` (`MCP_TOKEN`) | `platform/backstage/mcp-token` | Juank's Claude Code (`make mcp-setup`) | every tool |
-| `mcp-agents` (`MCP_AGENTS_TOKEN`) | `platform/backstage/mcp-agents-token`, copy in `services/agent-runs/mcp-token` | the agents' sandboxes | catalog, TechDocs, `kruzer`: no `scaffolder`, so `create_service` is refused even as a dry run (phase 2 plan D8) |
+| `mcp-agents` (`MCP_AGENTS_TOKEN`) | `platform/backstage/mcp-agents-token`, copy in `services/agent-runs/mcp-token` | the agents' sandboxes | catalog, TechDocs, `kruzer`, no `scaffolder` (see below) |
 | `mcp-runtime` (`MCP_RUNTIME_TOKEN`) | `platform/backstage/mcp-runtime-token`, copy in `services/kruzer-agent-runtime/mcp-token` | the agent runtime, for a creation Juank approved in Slack | every tool |
 
 The holders read their copy from their own namespace's path (per-namespace scoping, ADR 0006); `make verify` checks each token's access and the sandboxes' copy by hash (the runtime's copy from T10, when its ExternalSecret exists). A sixth tool, `search_knowledge` (plain text search over the platform repos' ADRs, lessons and docs; phase 2 D11), joins the v1 tools; a RAG may replace its implementation later without changing the interface.
+
+## Amendment (2026-12-11, phase 2 T8)
+
+**The tokens do not limit `create_service`**: over MCP, every static token reaches the `kruzer` action as `plugin:mcp-actions`, and the action calls the scaffolder as `kruzer`. A token's plugin restrictions apply only to the hop from `mcp-actions` to `kruzer`, so leaving out `scaffolder` does nothing, and the action cannot tell the tokens apart. Per-caller tool limits come with the MCP gateway (phase 2 plan D8, as amended 2026-12-11); until then the agents' token can call every tool, `create_service` included. The tokens still matter: each is revocable alone, and the gateway will tell callers apart by them. `create_service` also refuses the template's hidden parameters (`org`, `approver`), which any caller could set before.
