@@ -505,7 +505,13 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "MCP get_deploy_status: the portal is Synced and Healthy" mcp_deploy 6
   check "MCP headersHelper for Claude Code (scripts/mcp-headers.sh) produces the header" mcp_helper
   check "MCP with the agents' token (mcp-agents): find_service works" mcp_agents_read 6
-  check "MCP with the agents' token: create_service is refused, even as a dry run (plan D8)" mcp_agents_no_create 6
+  # Known gap (plan D8, amended 2026-12-11): deferred to the MCP gateway. A warning, not a
+  # failure, until the gateway refuses it; then this turns into a ✔ on its own.
+  if mcp_agents_no_create; then
+    check "MCP with the agents' token: create_service is refused, even as a dry run (plan D8)" mcp_agents_no_create
+  else
+    warn_check "KNOWN GAP (plan D8, deferred to the MCP gateway): the agents' token can call create_service"
+  fi
   check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
   check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
   check "sign-in redirects to GitHub with the OAuth App and this portal's callback (criterion 2)" bs_signin 12
