@@ -1,7 +1,8 @@
 #cloud-config
 # Single-node RKE2 server, bootstrapped at first boot (plan §6, infra layer).
 # Template: infra/rke2-local/up.sh replaces __RKE2_VERSION__, __CNI__ and __VM_NAME__
-# with the values of clusters/<env>/infra.yaml before launching the VM.
+# with the values of clusters/<env>/infra.yaml, and the __*_B64__ placeholders with the
+# files listed below, before launching the VM.
 
 write_files:
   # RKE2 server config, read by rke2-server on start.
@@ -18,21 +19,16 @@ write_files:
       tls-san:
         - __VM_NAME__
 
-  # Overrides for RKE2's bundled Cilium chart (only used when cni is cilium).
-  # Single node: one operator replica (the default 2 leaves one Pending forever).
-  # The chart keeps cni.chainingMode=portmap, so hostPort works (Traefik, plan D9).
+  # Tuning drop-in and Cilium overrides: their source is infra/rke2-local/rke2-tuning.yaml
+  # and rke2-cilium-config.yaml (up.sh inlines them here and keeps them in sync later).
+  - path: /etc/rancher/rke2/config.yaml.d/50-kruzer-tuning.yaml
+    permissions: "0600"
+    encoding: b64
+    content: __RKE2_TUNING_B64__
   - path: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
     permissions: "0600"
-    content: |
-      apiVersion: helm.cattle.io/v1
-      kind: HelmChartConfig
-      metadata:
-        name: rke2-cilium
-        namespace: kube-system
-      spec:
-        valuesContent: |-
-          operator:
-            replicas: 1
+    encoding: b64
+    content: __RKE2_CILIUM_CONFIG_B64__
 
   # RKE2 binaries (kubectl, crictl) and admin kubeconfig for interactive shells in the VM.
   - path: /etc/profile.d/rke2.sh

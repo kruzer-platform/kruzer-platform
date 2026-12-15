@@ -23,6 +23,8 @@ The VM had 4 vCPUs, and `qemu` delivered only ~1.8 host cores to them (each vCPU
 
 `clusters/local/infra.yaml` sets 6 vCPUs. To recognise it: high load and CPU pressure in the VM while the Mac is idle, and `ps -M -p $(pgrep -f qemu-system)` showing the vCPU threads well below 100%. Phase 2 adds load (LiteLLM, agent pods): measure CPU pressure, not only memory, in the capacity check before phase 2 (`docs/architecture.md`, capacity). Not yet: a `make verify` check that warns when the VM's CPU pressure stays high (proposed). Running on battery still makes it worse: keep the Mac plugged in while the cluster runs.
 
+Phase 2 brought the loop back with 6 vCPUs (LiteLLM; phase 2 plan §12, T8). Mitigation on the Mac, until the cluster moves to a host with dedicated cores: leader-election leases 4x the defaults for the control plane, Cilium's operator and CloudNativePG; RKE2's unused snapshot-controller disabled; scraping every 60 s ([`infra/rke2-local/rke2-tuning.yaml`](../../infra/rke2-local/rke2-tuning.yaml), [`rke2-cilium-config.yaml`](../../infra/rke2-local/rke2-cilium-config.yaml), `clusters/local/overrides/`). `make up` syncs those files into an existing VM. It makes restarts rarer; it does not make the VM faster.
+
 ## References
 
 - [`docs/troubleshooting.md`](../troubleshooting.md), "The VM does not start or RKE2 does not answer"

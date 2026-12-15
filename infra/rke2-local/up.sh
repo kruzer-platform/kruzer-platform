@@ -16,6 +16,15 @@ VM_MEMORY="${VM_MEMORY:-$(infra_cfg '.vm.memory')}"
 VM_DISK="${VM_DISK:-$(infra_cfg '.vm.disk')}"
 RKE2_VERSION="$(infra_cfg '.rke2.version')"
 RKE2_CNI="$(infra_cfg '.rke2.cni')"
+HERE="$(dirname "$0")"
+
+# Files this layer owns inside the VM: source in Git → path in the VM. They go into
+# cloud-init when the VM is created and are synced on every run (sync_vm_file below).
+RKE2_TUNING_SRC="$HERE/rke2-tuning.yaml"
+RKE2_TUNING_DST=/etc/rancher/rke2/config.yaml.d/50-kruzer-tuning.yaml
+CILIUM_CONFIG_SRC="$HERE/rke2-cilium-config.yaml"
+CILIUM_CONFIG_DST=/var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+b64() { base64 < "$1" | tr -d '\n'; }
 
 vm_state() {
   multipass info "$VM_NAME" --format json 2>/dev/null | jq -r --arg n "$VM_NAME" '.info[$n].state' || echo Absent
@@ -31,7 +40,9 @@ case "$state" in
     rendered="$(mktemp "${TMPDIR:-/tmp}/kruzer-cloud-init.XXXXXX")"
     trap 'rm -f "$rendered"' EXIT
     sed -e "s|__RKE2_VERSION__|$RKE2_VERSION|g" -e "s|__CNI__|$RKE2_CNI|g" -e "s|__VM_NAME__|$VM_NAME|g" \
-      "$(dirname "$0")/cloud-init.yaml" > "$rendered"
+      -e "s|__RKE2_TUNING_B64__|$(b64 "$RKE2_TUNING_SRC")|" \
+      -e "s|__RKE2_CILIUM_CONFIG_B64__|$(b64 "$CILIUM_CONFIG_SRC")|" \
+      "$HERE/cloud-init.yaml" > "$rendered"
     multipass launch "$VM_IMAGE" --name "$VM_NAME" --cpus "$VM_CPUS" --memory "$VM_MEMORY" \
       --disk "$VM_DISK" --timeout 1200 --cloud-init "$rendered"
     ;;
@@ -49,6 +60,23 @@ esac
 
 ip="$(vm_ip)"
 [ -n "$ip" ] || die "VM '$VM_NAME' has no IPv4 address"
+
+# Keep the VM's copy of a file this layer owns equal to Git's, so a change reaches an
+# existing VM too (cloud-init only runs once). Returns 0 when it had to write it.
+sync_vm_file() {
+  local src="$1" dst="$2" want have
+  want="$(shasum -a 256 < "$src" | awk '{print $1}')"
+  have="$(multipass exec "$VM_NAME" -- sudo sh -c "sha256sum < '$dst' 2>/dev/null" | awk '{print $1}' || true)"
+  [ "$want" != "$have" ] || return 1
+  multipass exec "$VM_NAME" -- sudo sh -c "umask 077 && mkdir -p '$(dirname "$dst")' && cat > '$dst'" < "$src"
+  log "Updated $dst in the VM"
+}
+# RKE2 reads its config only on start; a changed manifest is applied on its own.
+if sync_vm_file "$RKE2_TUNING_SRC" "$RKE2_TUNING_DST"; then
+  log "Restarting rke2-server to apply its new config"
+  multipass exec "$VM_NAME" -- sudo systemctl restart rke2-server
+fi
+sync_vm_file "$CILIUM_CONFIG_SRC" "$CILIUM_CONFIG_DST" || true
 
 # Wait for rke2-server to write its kubeconfig (first boot or after a restart).
 for _ in $(seq 60); do
