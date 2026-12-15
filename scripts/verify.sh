@@ -471,6 +471,19 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     grep -qiE 'not ?allowed|unauthori[sz]ed|forbidden|denied|permission' <<<"$out"
   }
   mcp_agents_no_create() { MCP_KEY=MCP_AGENTS_TOKEN create_denied; }
+  # The limits D8's known gap relies on (kruzer-portal #13): create_service refuses the
+  # template's hidden parameters (org, approver) and line breaks, here with the agents'
+  # token. The error must be that refusal, not any failure. Dry runs: nothing is created.
+  create_refused() {  # <arguments JSON> <expected error, regex>
+    MCP_KEY=MCP_AGENTS_TOKEN mcp_rpc "$(jq -nc --argjson a "$1" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "create_service", arguments: $a}}')" \
+      | jq -e --arg re "$2" '(.result.isError == true or .error != null)
+          and ((.result.content[0].text // .error.message // "") | test($re; "i"))' >/dev/null
+  }
+  mcp_hidden_refused() {
+    create_refused '{"name":"verify-token-check","description":"make verify: hidden","parameters":{"org":"someone-else"}}' 'not by the caller' &&
+      create_refused '{"name":"verify-token-check","description":"make verify: hidden","parameters":{"approver":"someone-else"}}' 'not by the caller' &&
+      create_refused '{"name":"verify-token-check","description":"make verify:\nline break"}' 'line breaks'
+  }
   mcp_runtime_create()  { MCP_KEY=MCP_RUNTIME_TOKEN create_dry; }
   # The sandboxes' copy of mcp-agents is the portal's (compared by hash, never printed).
   mcp_agents_copy() {
@@ -517,6 +530,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   else
     check "MCP with the agents' token: create_service answers (refused or the known gap)" false
   fi
+  check "MCP create_service refuses the template's hidden parameters (org, approver) and line breaks" mcp_hidden_refused 6
   check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
   check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
   check "sign-in redirects to GitHub with the OAuth App and this portal's callback (criterion 2)" bs_signin 12
