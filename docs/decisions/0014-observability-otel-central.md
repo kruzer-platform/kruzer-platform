@@ -1,6 +1,7 @@
 # 0014. Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs
 
 - **Status**: Accepted
+- **Open**: the location of the central stack ("on AWS", shared by `staging` and `prod`) is reopened by [ADR 0022](0022-environments-local-staging-prod.md): `staging` runs on GKE. Decided when `prod` exists; until then `staging` keeps its own full stack.
 - **Date**: Architecture; topology on 2026-12-01
 - **Current state**: [`docs/architecture.md`, "Observability topology"](../architecture.md#observability-topology)
 

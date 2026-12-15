@@ -37,7 +37,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 - **Ingress: upstream Traefik (official chart, through Argo CD) in every environment** ([ADR 0002](decisions/0002-upstream-traefik.md)). On RKE2 the bundled ingress is disabled (`ingress-controller: none`), because it is configured with RKE2-specific resources that do not exist on EKS. Locally it uses hostPort; on EKS, a LoadBalancer Service behind an NLB. Only the values change.
 - **CNI: Cilium** ([ADR 0003](decisions/0003-cilium-cni.md)), locally (`rke2-cilium`) and on EKS. It supports per-domain (FQDN) network policies natively, which is what agent isolation needs, and ships Hubble.
 - **Storage**: local-path-provisioner locally (per-environment toggle); EBS CSI as an addon on EKS.
-- **Kubernetes version aligned with EKS** (1.36) and **arm64 everywhere**: Apple Silicon locally and Graviton on EKS. Our own images are built multi-arch.
+- **Kubernetes version aligned with EKS** (1.36) and **arm64 locally** (Apple Silicon), **amd64 on `staging`** (GKE E2 nodes, ADR 0022), Graviton planned on EKS. Our own images are built multi-arch.
 
 - **Harness for the background agents: agnostic, with Claude Code by default.**
   - The harness runs inside the pod and the runtime is everything outside it. The runtime does not know which harness runs.
@@ -124,7 +124,7 @@ Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/READM
 - Still out of scope: TLS, metrics persistence and backups.
 
 ## Environments
-Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)). **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
+Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)), changed on 2026-12-15 by [ADR 0022](decisions/0022-environments-local-staging-prod.md): `staging` on GKE, planned in [`specs/gke-migration/`](../specs/gke-migration/plan.md) and not created yet. **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
 
 ### Platform environments
 Each environment is its own cluster with its own Argo CD.
@@ -133,7 +133,7 @@ Each environment is its own cluster with its own Argo CD.
 |---|---|---|---|
 | **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local` | Phase 0 |
 | **`prod`** | EKS | Real services | Next environment, when there is something productive to run |
-| **`staging`** | EKS | Testing changes in production conditions before promoting | Optional: only if Kruzer becomes a commercial product |
+| **`staging`** | GKE (`infra/gke/`, `cluster=kruzer-gke`), amd64 Spot nodes | Until `local` gets a lightweight profile, also the **main dev environment**: it may run unfinished work and is not a stable version. Later, the step before `prod` | The GKE migration (out of phase, before phase 2's T10) |
 
 - **The repo is designed for several environments from phase 0**: a common base and per-environment overlays or values (`clusters/<env>/`). What changes between environments is isolated there and the base assumes nothing about RKE2.
 - **Expected differences between local and EKS**, which every phase has to take into account:
@@ -144,7 +144,7 @@ Each environment is its own cluster with its own Argo CD.
   - **Databases** (from phase 1): Postgres in the cluster locally; RDS or Postgres with an operator on EKS (to be decided).
   - **Object storage** (Loki, Langfuse, agent conversations): to be decided locally; S3 on EKS.
   - **Agent isolation** (phases 2 and 4): gVisor needs node configuration (on EKS, with AMIs or dedicated node groups), and network policies are handled by Cilium, chosen as the CNI in both environments (it includes per-domain policies). Kata with Firecracker on AWS requires bare metal instances.
-- **Risk**: local and EKS are never identical. If `staging` ever exists, it lives on EKS, not locally.
+- **Risk**: local and EKS are never identical, and neither are GKE and EKS. `staging` lives on GKE (ADR 0022); the differences above are listed for EKS and get their GKE column with the migration's cutover.
 - **Cost**: EKS charges for the control plane per cluster plus the nodes; each extra environment adds that cost. Environments are created only when needed.
 
 ### One Argo CD per cluster (pull-based)
@@ -155,7 +155,7 @@ Each environment is its own cluster with its own Argo CD.
 
 ### Observability topology
 - [ADR 0014](decisions/0014-observability-otel-central.md). **`local`** keeps its own full stack, as today (Prometheus, Grafana, Alertmanager; Loki and Tempo from phase 3).
-- **On AWS, one central stack shared by `staging` and `prod`**: each cluster runs a lightweight collector (Prometheus in agent mode or the OpenTelemetry Collector) that ships metrics, logs and traces to a central store (Grafana with Mimir, Loki and Tempo). At first the central stack can live in the `prod` cluster; if it grows, it moves to a dedicated operations cluster.
+- **Open since [ADR 0022](decisions/0022-environments-local-staging-prod.md)** (`staging` is on GKE): where the central stack lives is decided when `prod` exists; until then `staging` keeps its own full stack, like `local`. The plan was: **on AWS, one central stack shared by `staging` and `prod`**: each cluster runs a lightweight collector (Prometheus in agent mode or the OpenTelemetry Collector) that ships metrics, logs and traces to a central store (Grafana with Mimir, Loki and Tempo). At first the central stack can live in the `prod` cluster; if it grows, it moves to a dedicated operations cluster.
 - **Benefits**: observability survives a cluster failure, there is one place to look and one place for alerts, and it is cheaper than a full stack per environment.
 - **Access control**: who can see `staging` is not necessarily who can see `prod` (Grafana permissions with Keycloak, phase 4).
 

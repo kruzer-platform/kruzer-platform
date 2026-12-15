@@ -49,10 +49,11 @@ What becomes easier or harder; what it commits us to.
 | [0010](0010-backstage-portal.md) | Backstage as the portal, with Postgres through CloudNativePG | Accepted | Architecture; implemented in phase 1 |
 | [0011](0011-platform-mcp-in-backstage.md) | The platform MCP lives in Backstage; one action for UI and MCP | Accepted | 2026-12-01 |
 | [0012](0012-service-deploy-applicationset.md) | Service deployment: an ApplicationSet by topic, manifests in the service repo | Accepted | 2026-12-01 |
-| [0013](0013-environments-and-labels.md) | Environments local → prod, and env/cluster labels | Accepted | 2026-12-01 |
-| [0014](0014-observability-otel-central.md) | Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs | Accepted | Architecture; topology on 2026-12-01 |
+| [0013](0013-environments-and-labels.md) | Environments local → prod, and env/cluster labels | Superseded by 0022 | 2026-12-01 |
+| [0014](0014-observability-otel-central.md) | Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs | Accepted (location open, see 0022) | Architecture; topology on 2026-12-01 |
 | [0015](0015-litellm-gateway.md) | LiteLLM as the only gateway to models | Accepted | Architecture (phase 2) |
 | [0016](0016-service-decommission.md) | Decommissioning services: archive first, an admin deletes | Proposed | 2026-12-09 |
 | [0017](0017-risk-based-pr-approval.md) | Risk-based PR approval | Accepted | 2026-12-09 |
 | [0018](0018-merge-rules-by-kind-of-repo.md) | Who merges, by kind of repo | Accepted | 2026-12-10 |
 | [0019](0019-agents-github-app.md) | The agents' own GitHub App | Accepted | 2026-12-10 |
+| [0022](0022-environments-local-staging-prod.md) | Environments: local, staging on GKE, prod later (0020 and 0021 are reserved by phase 2) | Accepted | 2026-12-15 |

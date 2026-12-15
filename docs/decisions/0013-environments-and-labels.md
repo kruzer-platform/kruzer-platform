@@ -1,6 +1,6 @@
 # 0013. Environments local → prod, and env/cluster labels
 
-- **Status**: Accepted
+- **Status**: Superseded by [0022](0022-environments-local-staging-prod.md)
 - **Date**: 2026-12-01
 - **Current state**: [`docs/architecture.md`, "Environments"](../architecture.md#environments)
 
