@@ -20,7 +20,7 @@ Read before writing it: `docs/architecture.md`, ADRs 0001, 0003, 0005, 0006, 001
  └──────────────────────────────────────────────┘  gke/      └──────────────────────────────────┘
 ```
 
-The design of the platform does not change. Only three things are new, and they are generic: TLS (cert-manager), DNS records (external-dns) and a private network for the UIs (Tailscale). Each is a component with an `enabled` toggle, off on `local`.
+The design of the platform does not change. Only four things are new, and they are generic: TLS (cert-manager), DNS records (external-dns), a private network for the UIs (Tailscale) and Postgres backups to object storage (CloudNativePG's Barman Cloud plugin, which needs cert-manager). Each is a component with an `enabled` toggle, off on `local`, where there is no object storage yet.
 
 PRs (few and large; risk tier in brackets):
 
@@ -31,7 +31,7 @@ PRs (few and large; risk tier in brackets):
 | 3 | kruzer-platform | `infra/gke-platform` | T4 overlay, ingress, TLS, DNS, Tailscale; T5 OpenBao KMS + resync; T6 Prometheus + capacity dashboard; T7 `make up`/`verify` green on GKE | high (`clusters/`, `platform/openbao`) |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `gke` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
-| 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | low/medium (docs, tasks) |
+| 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
 
 **When**: the spec says "after phase 2's T8 and T9, before T10". T8's code is merged (#43), but its box in `specs/phase-2/tasks.md` is not ticked yet; T9 has not started. PR 1 (docs) does not depend on them. PRs 2–6 start once T8 and T9 are closed, unless Juank says otherwise.
 
@@ -64,6 +64,8 @@ From [gcloud-compute.com](https://gcloud-compute.com/c4a-standard-8.html) (third
 | e2-standard-4 (4 / 16, amd64; vCPUs are hyperthreads under E2's dynamic resource management) | 0.0804 | 0.0441 | 0.1112 |
 | e2-standard-8 (8 / 32, amd64) | 0.1608 | 0.0881 | 0.2223 |
 | t2a-standard-8 (8 / 32, arm64, Ampere) | not offered (only us-central1, europe-west4, asia-southeast1) | not offered | not offered |
+
+On-demand, for comparison: `c4a-standard-4` costs $0.2852/h in São Paulo (same source).
 
 Other costs: the GKE management fee is $0.10/h, and the free tier credit of **$74.40/month per billing account covers one zonal cluster**, so the control plane is free. Other prices, all from Google's pages:
 
@@ -106,24 +108,35 @@ Two OpenTofu root modules, with state in a GCS bucket:
   - The KMS key ring and key (`openbao-unseal`).
   - The backup bucket (`<project>-kruzer-backups`: versioning, uniform access, public access prevention, a lifecycle rule deleting objects after 30 days).
   - The billing budget with alerts at 50%, 90% and 100%, and on the forecast.
-  - The Workload Identity grants (§7).
   - The enabled APIs.
+  - The key ring's name carries a generation (`kms.generation` in `clusters/gke/infra.yaml`, for example `kruzer-g1`). After `infra-destroy` the old ring cannot be reused (below), so the next `infra-up` needs the generation bumped; `up.sh` says so if it finds the old ring with no enabled key version.
 - **`infra/gke/cluster/`**:
   - VPC and subnet.
   - The zonal GKE Standard cluster. Release channel `regular`, Kubernetes 1.36 pinned as the minimum. No Dataplane V2, Workload Identity on. Cloud Logging for system components only. Managed Prometheus off: ours runs in the cluster.
   - The Spot node pool: 2 × `c4a-standard-4`, `hyperdisk-balanced` boot disks, the Cilium taint, `max_surge=1`. `node_count` is in `ignore_changes`, so `make sleep` does not fight Tofu.
   - The reserved static IP for the public load balancer.
+  - The **Workload Identity grants** (§7). They are created after the cluster: the project's pool (`<project>.svc.id.goog`) only exists once the first cluster with Workload Identity exists, so on a fresh project grants made before it can be refused. They are recreated with every cluster.
+  - A **maintenance exclusion with scope "no minor upgrades"**, until the end of 1.36's support. The `regular` channel would otherwise move Kubernetes to 1.37 under a pinned Cilium. Patch versions still arrive on their own. A minor upgrade is a PR that changes `kubernetesVersion` in `clusters/gke/infra.yaml`, after checking Cilium's compatibility matrix.
 
 **Why two modules (D3, a deviation from spec criterion 1)**: criterion 1 says `make infra-down ENV=gke` destroys the KMS key and the bucket too. But **GCP never deletes a KMS key or key ring**: it only destroys key versions, and a new `infra-up` with the same name fails. And destroying the backup bucket with the cluster would destroy the backups the migration runbook needs. So:
 
-- `make infra-down ENV=gke` destroys the cluster module: cluster, nodes, disks, VPC and IP.
-- `make infra-destroy ENV=gke CONFIRM=gke` also destroys the foundation module: it empties and deletes the bucket, deletes the budget and the grants, and schedules the KMS key version for destruction (it disappears after 30 days).
+- `make infra-down ENV=gke` destroys the cluster module: cluster, nodes, disks, VPC, IP and Workload Identity grants.
+- `make infra-destroy ENV=gke CONFIRM=gke` also destroys the foundation module: it empties and deletes the bucket, deletes the budget, and schedules the KMS key version for destruction (it disappears after 30 days). The empty key ring stays forever, at no cost, hence the generation in its name. T2 runs this whole cycle once, before any data exists, so criterion 1 is tested for real.
 
 **The state bucket** (`<project>-kruzer-tfstate`, versioned, public access prevention) is created by `infra/gke/up.sh` with `gcloud storage buckets create` when it is missing: it must exist before `tofu init`. It is never destroyed by a make target, because it holds the state.
 
-**Cluster API access (D4)**: the cluster has no IP-based public endpoint (`enable_private_endpoint`, no authorized networks). `kubectl` uses GKE's **DNS-based endpoint**: access is decided by IAM (Juank's Google account), not by his home IP, which changes. The kubeconfig in the contract is written by `gcloud container clusters get-credentials --dns-endpoint`. It holds no static credential: an exec plugin, `gke-gcloud-auth-plugin`, asks gcloud for a short-lived token. `TOOLS` in the Makefile gains `gcloud`, `gke-gcloud-auth-plugin` and `tofu`, checked only when `ENV=gke`.
+**Cluster API access (D4)**: the cluster's IP-based endpoint is disabled and its DNS-based endpoint is enabled (`control_plane_endpoints_config`: `ip_endpoints_config.enabled = false`, `dns_endpoint_config.allow_external_traffic = true`). `kubectl` uses GKE's **DNS-based endpoint**: access is decided by IAM (Juank's Google account), not by his home IP, which changes. The kubeconfig in the contract is written by `gcloud container clusters get-credentials --dns-endpoint`. It holds no static credential: an exec plugin, `gke-gcloud-auth-plugin`, asks gcloud for a short-lived token. 
 
-**Configuration in one place**: `clusters/gke/infra.yaml` holds `provider: gke` and the project ID, region, zone, machine type, node count, Kubernetes minor version and Cilium chart version. A project ID is not a secret. The **billing account ID** is personal account data: it stays in `~/.kruzer/gke/billing-account`, written once at S1, and is never committed.
+**Nodes**: public nodes with an ephemeral external IP each (they pull from GHCR and call GitHub and Anthropic). No NAT is needed, and the IPs are in the cost table. Inbound, the VPC only has GKE's own firewall rules (control plane to nodes, and the load balancer's health checks and source ranges); there is no rule open to `0.0.0.0/0`. T1 (d) checks that disabling the IP endpoint does not require private nodes. If it does, the nodes become private behind Cloud NAT: about $2/month for two VMs, plus $0.045 per GiB processed, mostly image pulls.
+
+**Provider-specific steps live in `infra/<provider>/`** (criterion 3), and the Makefile only dispatches:
+- `make sleep` and `make wake` run `infra/<provider>/sleep.sh` and `wake.sh`. `rke2-local` maps them to `multipass stop` and `multipass start`.
+- `infra/<provider>/tools` lists the provider's tools: `multipass` for `rke2-local`, and `gcloud`, `gke-gcloud-auth-plugin` and `tofu` for `gke`. `check-tools` reads it, so the common list loses `multipass`.
+- `make verify` runs `infra/<provider>/verify.sh` at the end, if it exists. The checks that need `gcloud` live there: the load balancer's source ranges against `api.github.com/meta`, the backup bucket and the budget.
+
+The platform checks that need no cloud API (HTTPS, redirects, 404 on the public IP, PVCs, dashboards) stay in `scripts/verify.sh`, keyed by the contract (`tls`) and by the components that are enabled.
+
+**Configuration in one place**: `clusters/gke/infra.yaml` holds `provider: gke` and the project ID, region, zone, machine type, node count, Kubernetes minor version and Cilium chart version. A project ID is not a secret. The **billing account ID** is personal account data: it stays in `~/.kruzer/gke/billing-account`, written once at S1, and is never committed. Tofu reads it as a `sensitive` variable, so `plan` and `apply` do not print it, and no Verify line prints it either. The Google provider sets `user_project_override = true` and `billing_project = <project>`, because the Billing Budgets API refuses user credentials without a quota project (S1.5).
 
 **The contract** (ADR 0001) stays the same, with one new key: `~/.kruzer/gke/kubeconfig`, plus `cluster.yaml` with `provider: gke`, `env: gke`, `domain: gke.<domain>`, `ingressIP: ""` and **`tls: true`**. Scripts read `tls` to choose `https://` (`local` has no key, which means false). ADR 0001 gets an update for the new key.
 
@@ -131,7 +144,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 
 - **`values.yaml`**: `env: gke`, `cluster.name: kruzer-gke`, the same components and versions as `local`, with these changes:
   - `localPath` off.
-  - `certManager`, `externalDns` and `tailscale` on.
+  - `certManager`, `externalDns`, `tailscale` and `cnpgBarmanPlugin` on. The plugin's certificates come from cert-manager, as its docs require; on `local` both stay off.
   - Its own `oauthClientId`: a new OAuth App, "Kruzer Portal (gke)", with a stable callback.
 - **`manifests/`** is new, for GKE-only resources that are not Helm values: the `hyperdisk-balanced` default StorageClass (`WaitForFirstConsumer`, expansion allowed). A new app, `cluster-extras`, wave −4, syncs `clusters/<env>/manifests/` when that folder exists. It is generic, and `local` has none.
 - **`overrides/`**:
@@ -150,7 +163,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 
 | Host | Reachable from | Why |
 |---|---|---|
-| `hooks.gke.<domain>` (only the GitHub webhook path of `kruzer-agent-runtime`) | The internet, port 443 only, with the load balancer's source ranges limited to GitHub's `hooks` CIDRs (`api.github.com/meta`) | GitHub's servers must POST to it. The runtime also checks `X-Hub-Signature-256` |
+| `hooks.gke.<domain>` (only the GitHub webhook path of `kruzer-agent-runtime`) | The internet, port 443 only, with the load balancer's source ranges limited to GitHub's IPv4 `hooks` CIDRs (`api.github.com/meta`; the cluster is IPv4 only, so its IPv6 ranges are left out) | GitHub's servers must POST to it. The runtime also checks `X-Hub-Signature-256` |
 | Every UI: portal, Argo CD, Grafana, Prometheus, Alertmanager, OpenBao | **Only the tailnet** (Juank's devices on Tailscale), and each keeps its own login | They are operator UIs. Prometheus and Alertmanager have no login at all |
 | Platform MCP (`portal.gke.<domain>/api/mcp-actions/v1`) | The tailnet (Claude Code on Juank's Mac) and the cluster | Same as the portal |
 
@@ -178,7 +191,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 
 ## 7. Secrets, OpenBao and Workload Identity
 
-- **OpenBao auto-unseal**: `clusters/gke/overrides/openbao.yaml` replaces the standalone config with the same `listener` and `storage` stanzas plus `seal "gcpckms" { project, region, key_ring, crypto_key }`. The chart takes the config as one string, so the whole stanza is repeated in the override; T5 checks that only the seal differs, with a diff in the PR.
+- **OpenBao auto-unseal**: the `listener` and `storage` stanzas stay in `platform/openbao/values.yaml` only. `clusters/gke/overrides/openbao.yaml` adds just `seal "gcpckms" { project, region, key_ring, crypto_key }`. The chart (a fork of vault-helm) accepts `server.standalone.config` as a map, and Helm deep-merges maps across values files. The common config moves from a string to a map, which T1 (e) checks. If the chart only takes a string, the override repeats the config, and a `make lint` check renders both environments and fails unless gke's config equals local's plus the `seal` stanza.
 - `scripts/openbao-init.sh` detects the seal type: with auto-unseal it initializes with `-recovery-shares=1 -recovery-threshold=1`. The recovery key and root token go to `~/.kruzer/gke/openbao-init.json`, and `unseal` does nothing.
 - **ESO resync is forced, not waited for (lesson 0005)**: with auto-unseal no script runs after a pod or node restart, so the forced resync moves into the cluster.
   - A `secrets-resync` CronJob in `external-secrets`, every 2 min. If OpenBao is unsealed and any `ExternalSecret` is not `Ready`, it annotates them with `force-sync`, as `openbao-init.sh` does today.
@@ -186,7 +199,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 - **Workload Identity (no static cloud keys)**: GKE's Workload Identity Federation lets an IAM role be granted to a Kubernetes ServiceAccount directly (`principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<project>.svc.id.goog/subject/ns/<ns>/sa/<sa>`), with no Google service account.
   - `openbao/openbao` gets `roles/cloudkms.cryptoKeyEncrypterDecrypter` and `roles/cloudkms.viewer` on the one key.
   - The ServiceAccount of each CloudNativePG cluster (`litellm/litellm-db`, `backstage/portal-db`, and the runtime's later) gets `roles/storage.objectUser` on the backup bucket only.
-  - The grants are in `infra/gke/foundation`. The pool exists per project, not per cluster, so they survive a cluster rebuild.
+  - The grants are in `infra/gke/cluster`, created after the cluster, because the pool only exists once a cluster with Workload Identity exists (§4).
 - Unchanged: OpenBao stays the secrets backend (no GCP Secret Manager), with the same stores, paths and isolation (ADR 0006).
 
 ## 8. Monitoring: persistence and the capacity dashboard
@@ -212,7 +225,8 @@ Two OpenTofu root modules, with state in a GCS bucket:
   - An agent run on the lost node fails and is retried by the runtime, as phase 2 plans.
   - T11 simulates it with `gcloud compute instances delete` of one node, then `make verify`, and the Postgres data is checked (criterion 7).
 - **Sleep (criterion 11)**:
-  - `make sleep ENV=gke` resizes the node pool to 0. The control plane is free; the disks, the forwarding rule and the bucket keep costing ~$35/month.
+  - `make sleep ENV=gke` resizes the node pool to 0. The control plane is free. The boot disks go with the nodes; the PVC disks (~26 GiB), the forwarding rule and the bucket keep costing ~$26/month. The table in §3 counts boot disks as fixed, so its scheduled rows are ~$9 high.
+  - Draining must not hang: a single-instance CloudNativePG cluster creates a PodDisruptionBudget for its primary by default, which blocks the drain on `make sleep` and on surge upgrades (GKE waits up to an hour). On `gke`, the Postgres clusters set `enablePDB: false`: a short Postgres outage while the nodes go is expected in a dev environment.
   - `make wake ENV=gke` brings it back to `node_count` and waits for `make verify`'s first checks.
   - **No automatic schedule in this plan**: the budget alert is the guard. A nightly sleep with Cloud Scheduler is easy to add later if Juank forgets to sleep it.
 - **Budget**: a monthly budget on the billing account, with emails at 50%, 90% and 100% of actual spend and 100% of forecast. **Juank sets the value**; proposed **USD 100/month**. A budget alerts; it does not stop anything.
@@ -228,7 +242,7 @@ Service repos created before this get the overlay by hand, through a normal agen
 
 ## 11. Data, backups and the runbook
 
-- **CloudNativePG backups to GCS from day one** (spec §4), through the **Barman Cloud plugin** (`ObjectStore` CRD). CloudNativePG deprecates its in-tree `barmanObjectStore`; T1 checks what operator 1.30.2 still supports.
+- **CloudNativePG backups to GCS from day one** (spec §4), through the **Barman Cloud plugin** (`ObjectStore` CRD), a new component (`cnpgBarmanPlugin`, pinned, `gke` only, certificates from cert-manager). CloudNativePG deprecates its in-tree `barmanObjectStore`; T1 checks what operator 1.30.2 still supports.
   - GCS with Workload Identity (`googleCredentials.gkeEnvironment: true`): no HMAC keys, which would be static.
   - On DigitalOcean or AWS the same `ObjectStore` points at S3 with that provider's identity. Only the `ObjectStore` (in `clusters/<env>/`) changes.
   - Daily base backup plus WAL archiving, 7-day retention, for `litellm-db` and `portal-db`, and later the runtime's.
@@ -243,6 +257,8 @@ Service repos created before this get the overlay by hand, through a normal agen
   - "Exposure: UIs on the tailnet, only webhooks public".
   - "TLS and DNS: cert-manager and external-dns on Cloudflare".
   - Updates to ADR 0001 (the `tls` key, two providers) and ADR 0003 (our own Cilium on GKE).
+  - An update to **ADR 0013**: a third environment, `gke`, the platform's dev environment, with `local` kept as an optional target. `docs/architecture.md`'s "Environments" table follows at T11.
+  - The portability rule vs **ADR 0006** (D11): ADR 0006 and `docs/architecture.md` ("Expected differences") plan AWS Secrets Manager in production and "RDS or Postgres with an operator". The spec's rule says no cloud-managed databases, secret managers or caches. Proposed: the `CLAUDE.md` rule covers **state** (databases, object storage, caches: CNPG and S3-compatible only). The secrets backend stays behind ESO's neutral stores (ADR 0006), and which backend `prod` uses is decided when `prod` is planned. ADR 0006 gets an update saying so. The architecture's "RDS or Postgres with an operator" becomes "Postgres with CloudNativePG".
 
 ## 12. Architecture diagram (for `docs/architecture.md`)
 
@@ -306,7 +322,7 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 2. In the console, Billing → Account management → **"Upgrade" to a paid account**. The remaining credit is kept until day 90, and the free trial's 8-vCPU cap and quota-increase block go away (§3).
 3. Create a project: IAM & Admin → Create project, ID for example `kruzer-dev-<random>` (globally unique; write it down). Link it to the billing account.
 4. Install the tools on the Mac: `brew install --cask google-cloud-sdk`, `gcloud components install gke-gcloud-auth-plugin`, `brew install opentofu`.
-5. `gcloud auth login` and `gcloud auth application-default login` (OpenTofu uses the second). `gcloud config set project <project-id>`.
+5. `gcloud auth login` and `gcloud auth application-default login` (OpenTofu uses the second). `gcloud config set project <project-id>` and `gcloud auth application-default set-quota-project <project-id>` (the Billing Budgets API needs it).
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/gke/billing-account`, mode 600: `mkdir -p ~/.kruzer/gke && chmod 700 ~/.kruzer/gke`, then paste it with an editor.
 7. Check the C4A quota in `southamerica-east1`: IAM & Admin → Quotas, filter "C4A CPUs". It needs at least 12: 8 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
 8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `c4a-standard-4`, Spot, São Paulo. Write the number in the PR if it differs from §3.
@@ -317,19 +333,19 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 1. Create a Cloudflare account (free plan) at https://dash.cloudflare.com/sign-up.
 2. Domain Registration → Register Domains, and buy the domain (Cloudflare sells at cost, ~$10/year for a `.com`). It is added as a zone with Cloudflare DNS automatically.
 3. Create the API token: My Profile → API Tokens → Create Token → "Edit zone DNS" template. Permissions: Zone · DNS · Edit. Zone resources: Include · Specific zone · `<domain>`. Optionally, client IP filtering: none, because the cluster's egress IP changes. Create it and **keep the page open**.
-4. Once the cluster exists (T7), run `make secret-load NAME=cloudflare-api-token` and paste the token at the hidden prompt. Close the page; the token is never shown again.
+4. Once the cluster exists (T7), run `make secret-load ENV=gke NAME=cloudflare-api-token` and paste the token at the hidden prompt. Without `ENV=gke` the value goes to the local OpenBao (the Makefile's default). Close the page; the token is never shown again.
 5. Write the domain in the PR (it is not a secret); T4 puts it in `clusters/gke/values.yaml`.
 
 **S3 — Tailscale** (~10 min)
 
 1. Sign up at https://login.tailscale.com/start (Personal plan, free) and install Tailscale on the Mac (`brew install --cask tailscale`) and the phone, if wanted.
 2. Access controls: add the tags the operator needs. The operator's guide gives the exact policy snippet; T4 puts it in `docs/operations.md`: `tag:k8s-operator` owned by you, and `tag:k8s` owned by `tag:k8s-operator`.
-3. Settings → OAuth clients → Generate: scopes `Devices Core` and `Auth Keys` (write), tag `tag:k8s-operator`. Keep the page open until T7, then run `make secret-load NAME=tailscale-oauth-client-id` and `NAME=tailscale-oauth-client-secret`.
+3. Settings → OAuth clients → Generate: scopes `Devices Core` and `Auth Keys` (write), tag `tag:k8s-operator`. T1 (g) uses the client on the throwaway cluster. Keep the page open until T7, then run `make secret-load ENV=gke NAME=tailscale-oauth-client-id` and `make secret-load ENV=gke NAME=tailscale-oauth-client-secret`.
 
 **S4 — GitHub OAuth App for the portal on GKE** (~5 min, after the domain exists)
 
 1. github.com/organizations/kruzer-platform → Settings → Developer settings → OAuth Apps → New: name "Kruzer Portal (gke)", homepage `https://portal.gke.<domain>`, callback `https://portal.gke.<domain>/api/auth/github/handler/frame`.
-2. The client ID goes in the PR (public). Generate a client secret, then `make secret-load NAME=github-oauth-client-secret-gke`.
+2. The client ID goes in the PR (public). Generate a client secret, then `make secret-load ENV=gke NAME=github-oauth-client-secret-gke`.
 
 ## 14. Verification
 
@@ -343,12 +359,14 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - The last CNPG backup is less than 26 h old.
 - The `secrets-resync` CronJob's last run succeeded.
 
+- The sandbox FQDN policy, at runtime: from a pod in `agent-runs`, an allowed host answers, and `example.com` and `api.anthropic.com` fail (criterion 4 on the real cluster, not only on T1's).
+
 `make verify-e2e` must pass on `gke` once PR 4 is merged.
 
 ## 15. Risks
 
 - **Cilium on arm64 GKE does not work** → option B (amd64), decided in T1 before anything else is built.
-- **Spot capacity for C4A in São Paulo dries up** (nodes not recreated) → the node pool also allows `c4a-standard-4` on-demand as a fallback; Juank decides if it happens (+$0.18/h per node).
+- **Spot capacity for C4A in São Paulo dries up** (nodes not recreated) → the node pool also allows `c4a-standard-4` on-demand as a fallback; Juank decides if it happens (+$0.18/h per node: $0.2852 on-demand vs $0.1083 Spot, §3).
 - **The credit runs out early if the cluster is left on** → the budget alert, and `make sleep`.
 - **Tailscale outage** → the UIs are unreachable, but the platform keeps running. Emergency access: `kubectl port-forward` through the DNS endpoint.
 - **GitHub changes its hook IP ranges** → `make verify` compares the load balancer's source ranges with `api.github.com/meta` and fails if they differ.
@@ -368,6 +386,8 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D8 | Services on GKE | The template gets a `gke` overlay and the bump sets every dev overlay (§10, kruzer-portal) |
 | D9 | Budget | USD 100/month, alerts at 50/90/100% (§9) |
 | D10 | Billing account | Upgrade to paid at S1 (keeps the credit) |
+| D11 | Portability rule vs ADR 0006 | The `CLAUDE.md` rule covers state only; the `prod` secrets backend stays open behind ESO (§11) |
+| D12 | ADR 0013 | Updated: `gke` is the third environment, the platform's dev environment (§11) |
 
 ## 17. Implementation results: deviations and findings
 
