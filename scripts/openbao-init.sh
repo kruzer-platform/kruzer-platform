@@ -175,7 +175,7 @@ for agent in $agents; do
 done
 # The platform MCP's other two static tokens (ADR 0011, phase 2 T8): the portal reads them
 # from platform/backstage/*, and each holder from its own namespace's path (plan D13).
-# mcp-agents: the sandboxes, read-only (no scaffolder). mcp-runtime: the agent runtime.
+# mcp-agents: the sandboxes (meant read-only; plan D8). mcp-runtime: the agent runtime.
 seed_shared token random_token platform/backstage/mcp-agents-token services/agent-runs/mcp-token
 seed_shared token random_token platform/backstage/mcp-runtime-token services/kruzer-agent-runtime/mcp-token
 
