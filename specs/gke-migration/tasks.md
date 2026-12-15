@@ -7,16 +7,16 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
 ## PR 2 — `kruzer-platform` · `infra/gke-cluster`
 
 - [ ] **T1 — Assumption spike on a throwaway cluster** (plan §2, §3, §6, §11; created with `gcloud` by hand, deleted at the end, results in `plan.md` §17)
-  - On a zonal cluster without Dataplane V2, with the two Spot pools of plan §3 (1 × `e2-standard-4`, 1 × `e2-highmem-2`):
+  - On a zonal cluster without Dataplane V2, with the two Spot pools of plan §3 (1 × `e2-standard-4`, 1 × `e2-standard-2`):
     - (a) Cilium 1.20 with the GKE values and the node taint: nodes `Ready`, `cilium status` OK, and pods get IPs.
     - (b) Phase 2's `agent-run-base` policy, rendered from `platform/agents`: from a pod in `agent-runs`, `go mod download` of the template works, `curl https://example.com` fails, and `curl https://api.anthropic.com` fails.
     - (c) GKE's default `standard-rwo` StorageClass: a 1 Gi PVC like OpenBao's binds and its pod starts; record the disk size it gets (pd-balanced's minimum is 10 GiB).
-    - (h) Sizing inputs for plan §3: each node's allocatable CPU and memory (`kubectl describe node`), and the CPU and memory requested by kube-system with Cilium running. If they are worse than §3's estimates, §3 is recomputed before T2.
-    - (i) Every image running on `local` has an amd64 manifest (`kubectl get pods -A -o jsonpath` on `local` for the list, `docker manifest inspect` or `crane manifest` for each).
     - (d) `kubectl` works through the DNS endpoint, and nothing answers on a public IP endpoint. The IP endpoint can be disabled with public nodes; if it cannot, record it, and the plan switches to private nodes with Cloud NAT (plan §4).
     - (e) OpenBao 2.7.3 with a `gcpckms` seal through Workload Identity: init with recovery keys, then delete the pod, and it comes back unsealed. The chart accepts `server.standalone.config` as a map, deep-merged with the override's `seal` (plan §7).
     - (f) What CloudNativePG 1.30.2 supports for backups (Barman Cloud plugin vs in-tree), and one backup to a GCS bucket through Workload Identity.
     - (g) The Tailscale operator gives a Service a tailnet IP, and external-dns reads it.
+    - (h) Sizing inputs for plan §3: each node's allocatable CPU and memory (`kubectl describe node`), and the CPU and memory requested by kube-system with Cilium running. If they are worse than §3's estimates, §3 is recomputed before T2.
+    - (i) Every image running on `local` has an amd64 manifest (`kubectl get pods -A -o jsonpath` on `local` for the list, `docker manifest inspect` or `crane manifest` for each).
   - If (a) or (b) fails, stop for Juank's decision (plan §2).
   - Verify: `plan.md` §17 has one row per check (a)–(i) with the command and its result. Every ✘ has a decision (fallback taken, or the plan changed with Juank's OK). Nothing is left from the spike:
     - `gcloud container clusters list`, `compute disks list`, `compute forwarding-rules list`, `compute addresses list` and `compute firewall-rules list --filter='name~spike'` are empty.
@@ -45,7 +45,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
   - `infra/gke/up.sh` installs Cilium (pinned chart, GKE values) with `helm upgrade --install`, waits for the nodes and system pods like `rke2-local/up.sh`, then writes the contract: the kubeconfig via `get-credentials --dns-endpoint`, and `cluster.yaml` with `tls: true` and `domain: staging.<domain>`.
   - `infra/gke/down.sh` runs the cluster module's destroy.
   - New targets: `make infra-destroy ENV=staging CONFIRM=staging`, `make sleep` and `make wake`, dispatched to `infra/<provider>/` like `infra-up`. `rke2-local` gets `sleep.sh` and `wake.sh` too. `infra/<provider>/tools` lists the provider's tools, and `check-tools` reads it, so `multipass` leaves the common list. `make verify` runs `infra/<provider>/verify.sh` if it exists.
-  - Update to ADR 0001 (the `tls` key, a second provider).
+  - Update to ADR 0001 (the `tls` key, a second provider), next to its 2026-12-15 update (arm64).
   - Verify:
     - `make infra-up ENV=staging` from nothing ends with every node `Ready` and `cilium status` OK. `~/.kruzer/staging/kubeconfig` has mode 600 and holds no `token:` or `client-key-data` (exec plugin only). `cluster.yaml` has `tls: true`.
     - `make sleep ENV=staging` leaves 0 nodes, and `make wake ENV=staging` brings 2 back `Ready` (criterion 11).
@@ -69,7 +69,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make lint` passes. A `networking.gke.io` line planted in `platform/` fails the lint (seen once).
     - On `local`: `make up` and `make verify` still pass, and the new apps are absent.
     - On `staging`, Argo CD shows `cert-manager`, `external-dns`, `tailscale` `Synced`/`Healthy`.
-    - No Mac workaround in staging: `grep -rnE 'leader-lease|leader-renew|snapshot-controller|scrapeInterval: 60s|interval: 60s' clusters/staging/ infra/gke/` finds nothing, and the rendered Prometheus on `staging` has `scrapeInterval: 30s`.
+    - No Mac workaround in staging: `grep -rnE 'lease-duration|renew-deadline|retry-period|snapshot-controller|[iI]nterval: 60s' clusters/staging/ infra/gke/` finds nothing (seen failing once on a planted `--leader-election-lease-duration` line), and the rendered Prometheus on `staging` has `scrapeInterval: 30s`.
     - The certificate is `Ready` and issued by Let's Encrypt (`openssl s_client` on `argocd.staging.<domain>` from the Mac on the tailnet).
     - `dig +short argocd.staging.<domain>` returns a `100.x` address, and `dig hooks.staging.<domain>` returns the static IP.
     - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
@@ -105,7 +105,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
-    - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If not, the `highmem` pool becomes a second `e2-standard-4` (D2) and this check is run again.
+    - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
     - Each GKE-only check fails once on its own planted fault (lesson 0017):
       - HTTPS certificate valid: Traefik's default `TLSStore` pointed at a self-signed secret.
@@ -148,7 +148,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make lint` passes (every ADR and lesson indexed, nav pages exist).
     - The inventory has a row for every PVC on `staging`: `kubectl get pvc -A` names compared to the table.
     - `CLAUDE.md` has the three rules.
-    - `grep -l 'Update' docs/decisions/0001* docs/decisions/0003* docs/decisions/0006* docs/decisions/0013*` finds all four (D11, D12).
+    - `grep -l 'Update' docs/decisions/0001* docs/decisions/0003* docs/decisions/0006*` finds all three (D11), and ADR 0013's status is `Superseded by 0022` (D12).
     - `docs/architecture.md` no longer says "RDS or Postgres with an operator".
 
 ## PR 6 — `kruzer-platform` · `infra/gke-cutover`

@@ -1,7 +1,6 @@
 # 0014. Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs
 
 - **Status**: Accepted
-- **Open**: the location of the central stack ("on AWS", shared by `staging` and `prod`) is reopened by [ADR 0022](0022-environments-local-staging-prod.md): `staging` runs on GKE. Decided when `prod` exists; until then `staging` keeps its own full stack.
 - **Date**: Architecture; topology on 2026-12-01
 - **Current state**: [`docs/architecture.md`, "Observability topology"](../architecture.md#observability-topology)
 
@@ -18,6 +17,10 @@ Metrics, logs and traces of the platform, services and agents must be correlated
 ## Decision
 
 OpenTelemetry as the instrumentation standard. `local` keeps a full stack (Prometheus, Grafana; Loki and Tempo from phase 3). On AWS, one central stack (Grafana with Mimir, Loki, Tempo) shared by `staging` and `prod`. Logs in Loki.
+
+## Update (2026-12-15, ADR 0022): open
+
+The location of the central stack ("on AWS", shared by `staging` and `prod`) is open again: `staging` runs on GKE ([ADR 0022](0022-environments-local-staging-prod.md)). It is decided when `prod` exists; until then `staging` keeps its own full stack, like `local`.
 
 ## Consequences
 

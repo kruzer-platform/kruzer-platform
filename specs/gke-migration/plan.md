@@ -1,6 +1,6 @@
 # GKE migration — Plan
 
-Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until this plan is approved.
+Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until the amendment is approved.
 
 **Motivation**: the decision doc [Kruzer local cluster capacity: decision](https://claude.ai/artifact/MeQr4yMYEksVXyev63G19g) (2026-12-11; private to Juank). Its numbers, for readers without access: the Mac VM (6 vCPUs, 9.7 GiB) uses 5.6–6.3 GiB at rest. The guest asks for ~1.1 cores, but qemu burns ~3 host cores and CPU pressure is still 15%. etcd's slow requests take 230–280 ms (100 ms expected). The control plane loses its leases and restarts in a loop: in 35 h there were 103 snapshot-controller, 78 CloudNativePG, 63 Cilium operator and 57 controller-manager restarts, with no OOM kills. The rest of phase 2 needs ~9.6 GiB of 9.7 GiB. Only a different host fixes both the CPU and the memory limit (option D: a cloud host).
 
@@ -81,8 +81,9 @@ Prices from [gcloud-compute.com](https://gcloud-compute.com/e2-highmem-2.html) (
 | 2 × e2-highmem-2 (2 / 16) | 0.0594 | 3.86 | 26.6 | ✘ over 100% | 56% | Does not fit: CPU |
 | 1 × e2-highmem-4 (4 / 32) | 0.0594 | 3.92 | 28.3 | 94% (one node's system pods) | 51% | Does not fit: no CPU headroom, and one node, so a Spot reclaim takes everything |
 | 3 × e2-standard-2 (2 / 8) | 0.0660 | 5.79 | 18.3 | 81% (with a third node's system pods) | 85% | Does not fit: memory, and a sandbox's whole CPU barely fits on a 1.93-vCPU node |
-| 2 × e2-standard-2 + 1 × e2-highmem-2 | 0.0737 | 5.79 | 25.5 | 81% | 61% | Fits tightly; three nodes for the same price as the next row |
-| **1 × e2-standard-4 + 1 × e2-highmem-2** | **0.0738** | **5.85** | **26.6** | **72%** | **56%** | **Cheapest that fits with headroom** |
+| **1 × e2-standard-4 + 1 × e2-standard-2** | **0.0661** | **5.85** | **19.4** | **72%** | **77%** | **Cheapest that fits** (memory under the 80% line) |
+| 2 × e2-standard-2 + 1 × e2-highmem-2 | 0.0737 | 5.79 | 25.5 | 81% | 61% | Fits tightly; three nodes, dearer than the pick |
+| 1 × e2-standard-4 + 1 × e2-highmem-2 | 0.0738 | 5.85 | 26.6 | 72% | 56% | Fits with more memory headroom: the first fallback (+$5.5/month always on) |
 | 1 × e2-standard-8 (8 / 32) | 0.0881 | 7.91 | 28.3 | 47% | 51% | Fits; one node, so a Spot reclaim takes everything |
 | 2 × e2-standard-4 (4 / 16) | 0.0882 | 7.84 | 26.6 | 54% | 56% | Fits with the most CPU; +$10.5/month always on |
 | 2 × n2d-highmem-2 (AMD, 2 / 16) | 0.1068 | 3.86 | 26.6 | ✘ | 56% | Does not fit: CPU; dearer |
@@ -93,12 +94,12 @@ For reference, the first version's 2 × c4a-standard-4 (arm64) costs 0.2166. The
 
 ### Decision proposed (D2)
 
-**1 × `e2-standard-4` + 1 × `e2-highmem-2`, Spot, amd64, in one zone of `southamerica-east1`**: two node pools (one machine type per pool), both with the Cilium taint.
+**1 × `e2-standard-4` + 1 × `e2-standard-2`, Spot, amd64, in one zone of `southamerica-east1`**: two node pools (one machine type per pool), both with the Cilium taint. Memory at ~77% of the allocatable is close to the 80% line, but the estimate is conservative: the control plane's share of the Mac's 6.3 GiB and the double-counted sandboxes (3 GiB) are inside it.
 
 - **amd64**: the platform's and the portal's images are built for amd64 and arm64 already; the upstream charts' images are multi-arch. T1 checks that every image running on `local` has an amd64 manifest. ADR 0022 records that "arm64 everywhere" no longer holds.
-- **Two nodes, not one**: a Spot reclaim takes part of the cluster, not all of it, and Cilium's operator gets its two replicas (lesson 0013). If the `e2-standard-4` node is reclaimed, the cluster runs degraded (1.93 vCPU, sandboxes Pending) until GKE recreates it, usually in minutes.
-- **The measured fallback**: if T7 measures CPU requests above ~85% of the allocatable, or a sandbox stays Pending for CPU, the `highmem` pool becomes a second `e2-standard-4` (one line in `clusters/staging/infra.yaml`, +$0.0144/h).
-- **Not chosen, cheaper**: 2 × `e2-highmem-2` ($0.0594/h, −20%) would fit if a sandbox requested 0.5 CPU instead of 1. That changes phase 2's D9, so it is left to phase 2 to decide.
+- **Two nodes, not one**: a Spot reclaim takes part of the cluster, not all of it, and Cilium's operator gets its two replicas (lesson 0013). If the `e2-standard-4` node is reclaimed, the cluster runs degraded (1.93 vCPU and 6.1 GiB, sandboxes Pending) until GKE recreates it, usually in minutes.
+- **The measured fallbacks** (one line in `clusters/staging/infra.yaml` each): if T7 measures memory requests or use above 80% of the allocatable, the `small` pool becomes an `e2-highmem-2` (+$0.0077/h, ~$5.5/month always on). If CPU requests go above ~85%, or a sandbox stays Pending for CPU, it becomes an `e2-standard-4` (+$0.0221/h).
+- **Not chosen, cheaper**: 2 × `e2-highmem-2` ($0.0594/h, −10%) would fit if a sandbox requested 0.5 CPU instead of 1. That changes phase 2's D9, so it is left to phase 2 to decide.
 - **E2's vCPUs are hyperthreads** under dynamic resource management, but there is no nested hypervisor like the qemu one that caused the decision doc's restart loop.
 - **São Paulo**: about 30–40 ms from Buenos Aires, against ~140 ms for us-east1, and E2 Spot is cheaper there than in us-central1 or us-east1. It is a large region, so its Spot capacity pool is deep.
 - **Disks**: E2 takes Persistent Disk, so GKE's default `standard-rwo` StorageClass (pd-balanced, `WaitForFirstConsumer`, expansion allowed) is used as it is. pd-balanced's minimum size is 10 GiB, so a smaller PVC is billed as 10 GiB (T1 confirms).
@@ -117,12 +118,13 @@ The free trial credit expires **90 days after signup**, whatever is left. "Sched
 
 | | Nodes / month | Fixed / month | Total / month | USD 300 lasts |
 |---|---|---|---|---|
-| **e2-standard-4 + e2-highmem-2, always on (730 h)** | $54 | $41 | **~$95** | **the whole 90 days** (~$282 used) |
-| **e2-standard-4 + e2-highmem-2, scheduled (260 h)** | $19 | $39 | **~$58** | the whole 90 days (~$172 used) |
+| **e2-standard-4 + e2-standard-2, always on (730 h)** | $48 | $41 | **~$90** | **the whole 90 days** (~$265 used) |
+| **e2-standard-4 + e2-standard-2, scheduled (260 h)** | $17 | $39 | **~$56** | the whole 90 days (~$166 used) |
+| e2-standard-4 + e2-highmem-2 (first fallback), always on / scheduled | $54 / $19 | $41 / $39 | ~$95 / ~$58 | the whole 90 days |
 | 2 × e2-standard-4, always on | $64 | $41 | ~$106 | ~86 days |
 | 2 × e2-standard-4, scheduled | $23 | $39 | ~$62 | the whole 90 days |
 
-After the credit, it is Juank's money: **~$58/month scheduled, ~$95 always on**. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
+After the credit, it is Juank's money: **~$56/month scheduled, ~$90 always on**. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
 
 ## 4. Infra layer: `infra/gke/` (OpenTofu)
 
@@ -137,7 +139,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 - **`infra/gke/cluster/`**:
   - VPC and subnet.
   - The zonal GKE Standard cluster. Release channel `regular`, Kubernetes 1.36 pinned as the minimum. No Dataplane V2, Workload Identity on. Cloud Logging for system components only. Managed Prometheus off: ours runs in the cluster.
-  - Two Spot node pools, `general` (1 × `e2-standard-4`) and `highmem` (1 × `e2-highmem-2`), from a list in `clusters/staging/infra.yaml` (§3): pd-balanced 30 GiB boot disks, the Cilium taint, `max_surge=1`. `node_count` is in `ignore_changes`, so `make sleep` does not fight Tofu.
+  - Two Spot node pools, `general` (1 × `e2-standard-4`) and `small` (1 × `e2-standard-2`), from a list in `clusters/staging/infra.yaml` (§3): pd-balanced 30 GiB boot disks, the Cilium taint, `max_surge=1`. `node_count` is in `ignore_changes`, so `make sleep` does not fight Tofu.
   - The reserved static IP for the public load balancer.
   - The **Workload Identity grants** (§7). They are created after the cluster: the project's pool (`<project>.svc.id.goog`) only exists once the first cluster with Workload Identity exists, so on a fresh project grants made before it can be refused. They are recreated with every cluster.
   - A **maintenance exclusion with scope "no minor upgrades"**, until the end of 1.36's support. The `regular` channel would otherwise move Kubernetes to 1.37 under a pinned Cilium. Patch versions still arrive on their own. A minor upgrade is a PR that changes `kubernetesVersion` in `clusters/staging/infra.yaml`, after checking Cilium's compatibility matrix.
@@ -216,7 +218,7 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
 
 ## 7. Secrets, OpenBao and Workload Identity
 
-- **OpenBao auto-unseal**: the `listener` and `storage` stanzas stay in `platform/openbao/values.yaml` only. `clusters/staging/overrides/openbao.yaml` adds just `seal "gcpckms" { project, region, key_ring, crypto_key }`. The chart (a fork of vault-helm) accepts `server.standalone.config` as a map, and Helm deep-merges maps across values files. The common config moves from a string to a map, which T1 (e) checks. If the chart only takes a string, the override repeats the config, and a `make lint` check renders both environments and fails unless gke's config equals local's plus the `seal` stanza.
+- **OpenBao auto-unseal**: the `listener` and `storage` stanzas stay in `platform/openbao/values.yaml` only. `clusters/staging/overrides/openbao.yaml` adds just `seal "gcpckms" { project, region, key_ring, crypto_key }`. The chart (a fork of vault-helm) accepts `server.standalone.config` as a map, and Helm deep-merges maps across values files. The common config moves from a string to a map, which T1 (e) checks. If the chart only takes a string, the override repeats the config, and a `make lint` check renders both environments and fails unless staging's config equals local's plus the `seal` stanza.
 - `scripts/openbao-init.sh` detects the seal type: with auto-unseal it initializes with `-recovery-shares=1 -recovery-threshold=1`. The recovery key and root token go to `~/.kruzer/staging/openbao-init.json`, and `unseal` does nothing.
 - **ESO resync is forced, not waited for (lesson 0005)**: with auto-unseal no script runs after a pod or node restart, so the forced resync moves into the cluster.
   - A `secrets-resync` CronJob in `external-secrets`, every 2 min. If OpenBao is unsealed and any `ExternalSecret` is not `Ready`, it annotates them with `force-sync`, as `openbao-init.sh` does today.
@@ -281,7 +283,7 @@ Service repos created before this get the overlay by hand, through a normal agen
   - "Dev environment on GKE" (the decision doc's numbers; supersedes ADR 0001's "RKE2 locally" as the only host). The environment itself is already recorded by ADR 0022 (this amendment).
   - "Exposure: UIs on the tailnet, only webhooks public".
   - "TLS and DNS: cert-manager and external-dns on Cloudflare".
-  - Updates to ADR 0001 (the `tls` key, two providers) and ADR 0003 (our own Cilium on GKE).
+  - Updates to ADR 0001 (the `tls` key, two providers; its "arm64 everywhere" already has an update pointing to ADR 0022) and ADR 0003 (our own Cilium on GKE).
   - **ADR 0013 is superseded by ADR 0022**, written in the amendment PR (D12): `local`, `staging` on GKE (also the main dev environment until `local` gets a lightweight profile), `prod` later. ADR 0014's "central stack on AWS" is marked open until `prod` exists.
   - The portability rule vs **ADR 0006** (D11): ADR 0006 and `docs/architecture.md` ("Expected differences") plan AWS Secrets Manager in production and "RDS or Postgres with an operator". The spec's rule says no cloud-managed databases, secret managers or caches. Proposed: the `CLAUDE.md` rule covers **state** (databases, object storage, caches: CNPG and S3-compatible only). The secrets backend stays behind ESO's neutral stores (ADR 0006), and which backend `prod` uses is decided when `prod` is planned. ADR 0006 gets an update saying so. The architecture's "RDS or Postgres with an operator" becomes "Postgres with CloudNativePG".
 
@@ -350,7 +352,7 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 5. `gcloud auth login` and `gcloud auth application-default login` (OpenTofu uses the second). `gcloud config set project <project-id>` and `gcloud auth application-default set-quota-project <project-id>` (the Billing Budgets API needs it).
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/staging/billing-account`, mode 600: `mkdir -p ~/.kruzer/staging && chmod 700 ~/.kruzer/staging`, then paste it with an editor.
 7. Check the CPU quota in `southamerica-east1`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
-8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-highmem-2`, Spot, São Paulo. Write the numbers in the PR if they differ from §3 (São Paulo's E2 Spot looked unusually cheap).
+8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, São Paulo. Write the numbers in the PR if they differ from §3 (São Paulo's E2 Spot looked unusually cheap).
 9. Choose the budget value (§9); T2 creates it.
 
 **S2 — Domain and Cloudflare** (~20 min, plus DNS propagation)
@@ -391,7 +393,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 ## 15. Risks
 
 - **An image has no amd64 build** → T1 lists every image running on `local` and checks its manifest; a missing one is built multi-arch before PR 3.
-- **The estimates in §3 are low** (GKE's system pods, the staging-only components) → T1 measures allocatable and system requests, T7 the whole cluster; the fallback is 2 × `e2-standard-4` (+$10.5/month always on).
+- **The estimates in §3 are low** (GKE's system pods, the staging-only components) → T1 measures allocatable and system requests, T7 the whole cluster; the fallbacks are an `e2-highmem-2` for memory (+$5.5/month always on) or a second `e2-standard-4` for CPU (+$16/month) (§3).
 - **E2 Spot capacity in São Paulo dries up** (nodes not recreated) → the pools also allow on-demand as a fallback; Juank decides if it happens (`e2-standard-4` on-demand is $0.2127/h against $0.0441 Spot).
 - **The credit runs out early if the cluster is left on** → the budget alert, and `make sleep`.
 - **Tailscale outage** → the UIs are unreachable, but the platform keeps running. Emergency access: `kubectl port-forward` through the DNS endpoint.
@@ -403,7 +405,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | # | Decision | Proposed |
 |---|---|---|
 | D1 | CNI | Our own Cilium, no Dataplane V2 (§2) |
-| D2 | Nodes, architecture, region | Amended: 1 × `e2-standard-4` + 1 × `e2-highmem-2` Spot, amd64, `southamerica-east1`, the cheapest combination that fits (§3); 2 × `e2-standard-4` if T7's measurements say so |
+| D2 | Nodes, architecture, region | Amended: 1 × `e2-standard-4` + 1 × `e2-standard-2` Spot, amd64, `southamerica-east1`, the cheapest combination that fits (§3); the second node becomes an `e2-highmem-2` or an `e2-standard-4` if T7's measurements say so |
 | D3 | `infra-down` keeps the foundation (KMS, buckets) | Yes, and `infra-destroy CONFIRM=staging` removes it. A deviation from criterion 1 (§4) |
 | D4 | Cluster API access | DNS-based endpoint with IAM, no public IP endpoint (§4) |
 | D5 | Exposure | UIs on the tailnet only (Tailscale, free), only the webhook host public (§6) |
