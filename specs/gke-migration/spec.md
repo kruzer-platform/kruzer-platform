@@ -1,5 +1,7 @@
 # GKE migration — move the dev environment off the Mac
 
+> **Amended on 2026-12-15** (Juank): the environment is named `staging`, not `gke` ([plan](plan.md) D7, [ADR 0022](../../docs/decisions/0022-environments-local-staging-prod.md)). Read `ENV=gke` and `clusters/gke/` below as `ENV=staging` and `clusters/staging/`, and `~/.kruzer/gke/` as `~/.kruzer/staging/`. `infra/gke/` is unchanged.
+
 ## Goal
 
 Move Kruzer's development environment from RKE2 on a Multipass VM (the Mac) to **GKE Standard, zonal**, with no change to the platform's design. Leave behind a **data inventory** and a **cloud-to-cloud migration runbook**, so the next move (e.g. GCP → DigitalOcean → AWS) is the same recipe.

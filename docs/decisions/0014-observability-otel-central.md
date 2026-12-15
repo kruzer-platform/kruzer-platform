@@ -18,6 +18,10 @@ Metrics, logs and traces of the platform, services and agents must be correlated
 
 OpenTelemetry as the instrumentation standard. `local` keeps a full stack (Prometheus, Grafana; Loki and Tempo from phase 3). On AWS, one central stack (Grafana with Mimir, Loki, Tempo) shared by `staging` and `prod`. Logs in Loki.
 
+## Update (2026-12-15, ADR 0022): open
+
+The location of the central stack ("on AWS", shared by `staging` and `prod`) is open again: `staging` runs on GKE ([ADR 0022](0022-environments-local-staging-prod.md)). It is decided when `prod` exists; until then `staging` keeps its own full stack, like `local`.
+
 ## Consequences
 
 One place to look and alert; cheaper than a stack per environment. Access per environment through Grafana permissions (phase 4).
