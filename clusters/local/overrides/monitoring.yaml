@@ -3,3 +3,14 @@
 prometheus:
   prometheusSpec:
     retention: 1d
+    # Lighter scraping on the local VM, whose CPU is the bottleneck (lesson 0029;
+    # phase 2 plan §12, T8 capacity): every 60 s instead of 30 s, rules evaluated as often.
+    # Dashboards use [5m] or $__rate_interval windows; LiteLLM's is [5m].
+    scrapeInterval: 60s
+    evaluationInterval: 60s
+
+# The kubelet's cAdvisor and probes endpoints are scraped every 10 s by default, the
+# most expensive targets of the cluster: 60 s like the rest.
+kubelet:
+  serviceMonitor:
+    interval: 60s

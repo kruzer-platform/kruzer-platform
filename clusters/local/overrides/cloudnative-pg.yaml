@@ -1,0 +1,7 @@
+# Local: leader-election lease 4x the operator's defaults (15 s lease, 10 s renew), as
+# for the control plane (infra/rke2-local/rke2-tuning.yaml). On the local VM etcd
+# answers late and the operator kept losing its lease and restarting (78 restarts in
+# 35 h; lesson 0029, phase 2 plan §12). One replica: a long lease costs nothing.
+additionalArgs:
+  - --leader-lease-duration=60
+  - --leader-renew-deadline=40

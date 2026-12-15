@@ -1,0 +1,19 @@
+# Overrides for RKE2's bundled Cilium chart (only used when cni is cilium), written to
+# /var/lib/rancher/rke2/server/manifests/ by infra/rke2-local/up.sh (cloud-init when the
+# VM is created, synced on every run; RKE2 applies a changed manifest on its own).
+# Single node: one operator replica (the default 2 leaves one Pending forever), and
+# leader-election leases 4x the defaults, as for the control plane (rke2-tuning.yaml).
+# The chart keeps cni.chainingMode=portmap, so hostPort works (Traefik, plan D9).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-cilium
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    operator:
+      replicas: 1
+      extraArgs:
+        - --leader-election-lease-duration=60s
+        - --leader-election-renew-deadline=40s
+        - --leader-election-retry-period=10s

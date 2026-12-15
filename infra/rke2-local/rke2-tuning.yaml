@@ -1,0 +1,29 @@
+# RKE2 server config drop-in (/etc/rancher/rke2/config.yaml.d/50-kruzer-tuning.yaml).
+# Written into the VM by infra/rke2-local/up.sh: through cloud-init when the VM is
+# created, and synced on every run, restarting rke2-server when it changed.
+# Why: the Multipass VM does not get host CPU on time, so etcd answers late and every
+# component with a short lease loses it and restarts, which feeds the overload
+# (lesson 0029; phase 2 plan §12, T8 capacity).
+
+# Not used: no VolumeSnapshot anywhere in the platform. It was the component with the
+# most restarts (103 in 35 h). RKE2 deletes a disabled component that is already deployed.
+disable:
+  - rke2-snapshot-controller
+  - rke2-snapshot-controller-crd
+  - rke2-snapshot-validation-webhook
+
+# Leader-election leases 4x the defaults (15 s lease, 10 s renew, 2 s retry). Single
+# node: there is no other replica to fail over to, so a long lease costs nothing,
+# except up to 60 s without a leader after a component restarts.
+kube-scheduler-arg:
+  - leader-elect-lease-duration=60s
+  - leader-elect-renew-deadline=40s
+  - leader-elect-retry-period=10s
+kube-controller-manager-arg:
+  - leader-elect-lease-duration=60s
+  - leader-elect-renew-deadline=40s
+  - leader-elect-retry-period=10s
+kube-cloud-controller-manager-arg:
+  - leader-elect-lease-duration=60s
+  - leader-elect-renew-deadline=40s
+  - leader-elect-retry-period=10s
