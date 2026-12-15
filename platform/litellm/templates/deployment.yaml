@@ -85,4 +85,4 @@ spec:
   endpoints:
     - port: http
       path: /metrics/   # /metrics redirects here
-      interval: 30s
+      # No interval: Prometheus's global one (60 s on the local VM, clusters/local/overrides).

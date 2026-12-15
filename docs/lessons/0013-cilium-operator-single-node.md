@@ -17,7 +17,7 @@ The chart deploys 2 operator replicas with anti-affinity; a single-node cluster 
 
 ## Fix
 
-1 replica, set through RKE2's `HelmChartConfig` from cloud-init (infra layer).
+1 replica, set through RKE2's `HelmChartConfig` in [`infra/rke2-local/rke2-cilium-config.yaml`](../../infra/rke2-local/rke2-cilium-config.yaml) (infra layer; `make up` writes it into the VM).
 
 ## Prevention
 

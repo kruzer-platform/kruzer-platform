@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Infra layer, provider "rke2-local": creates or starts a Multipass VM with RKE2 and
-# writes the contract for the platform layer (plan §1):
+# Infra layer, provider "rke2-local": creates or starts a Multipass VM with RKE2, keeps
+# the RKE2 files this layer owns in sync with Git (restarting rke2-server when its config
+# changed), and writes the contract for the platform layer (plan §1):
 #   ~/.kruzer/<env>/kubeconfig    admin kubeconfig pointing at the VM IP (600)
 #   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, ingressIP)
 # Idempotent: running it again on a healthy VM changes nothing.
@@ -62,21 +63,37 @@ ip="$(vm_ip)"
 [ -n "$ip" ] || die "VM '$VM_NAME' has no IPv4 address"
 
 # Keep the VM's copy of a file this layer owns equal to Git's, so a change reaches an
-# existing VM too (cloud-init only runs once). Returns 0 when it had to write it.
+# existing VM too (cloud-init only runs once). Sets SYNC_CHANGED=1 when it wrote it.
+# Called as a plain command (not in an if, ||, or $(...)) so set -e applies inside it.
 sync_vm_file() {
   local src="$1" dst="$2" want have
+  SYNC_CHANGED=0
   want="$(shasum -a 256 < "$src" | awk '{print $1}')"
-  have="$(multipass exec "$VM_NAME" -- sudo sh -c "sha256sum < '$dst' 2>/dev/null" | awk '{print $1}' || true)"
-  [ "$want" != "$have" ] || return 1
-  multipass exec "$VM_NAME" -- sudo sh -c "umask 077 && mkdir -p '$(dirname "$dst")' && cat > '$dst'" < "$src"
+  have="$(multipass exec "$VM_NAME" -- sudo sh -c "if [ -f '$dst' ]; then sha256sum < '$dst'; fi" | awk '{print $1}')" \
+    || die "could not read $dst in the VM"
+  [ "$want" != "$have" ] || return 0
+  # Written next to it, then moved: RKE2 watches its manifests directory.
+  multipass exec "$VM_NAME" -- sudo sh -c "umask 077 && mkdir -p '$(dirname "$dst")' && cat > '$dst.tmp' && mv '$dst.tmp' '$dst'" < "$src" \
+    || die "could not write $dst in the VM"
   log "Updated $dst in the VM"
+  SYNC_CHANGED=1
 }
 # RKE2 reads its config only on start; a changed manifest is applied on its own.
-if sync_vm_file "$RKE2_TUNING_SRC" "$RKE2_TUNING_DST"; then
+sync_vm_file "$RKE2_TUNING_SRC" "$RKE2_TUNING_DST"
+if [ "$SYNC_CHANGED" = 1 ]; then
   log "Restarting rke2-server to apply its new config"
-  multipass exec "$VM_NAME" -- sudo systemctl restart rke2-server
+  # --no-block: a plain restart waits for RKE2 with no time limit; the bounded waits
+  # below cover readiness. First wait until the unit is active again, so they do not
+  # see the old API server before it stops.
+  multipass exec "$VM_NAME" -- sudo systemctl restart --no-block rke2-server
+  for _ in $(seq 120); do
+    [ "$(multipass exec "$VM_NAME" -- systemctl is-active rke2-server || true)" = active ] && break
+    sleep 5
+  done
+  [ "$(multipass exec "$VM_NAME" -- systemctl is-active rke2-server || true)" = active ] \
+    || die "rke2-server not active 10 min after its restart (see: multipass exec $VM_NAME -- sudo journalctl -u rke2-server)"
 fi
-sync_vm_file "$CILIUM_CONFIG_SRC" "$CILIUM_CONFIG_DST" || true
+sync_vm_file "$CILIUM_CONFIG_SRC" "$CILIUM_CONFIG_DST"
 
 # Wait for rke2-server to write its kubeconfig (first boot or after a restart).
 for _ in $(seq 60); do
