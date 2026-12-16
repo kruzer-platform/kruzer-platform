@@ -45,7 +45,7 @@ for env_dir in clusters/*/; do
   # One line per Application: its name.
   for app in $(yq ea -r '[select(.kind == "Application") | .metadata.name] | .[]' "$root"); do
     app_yaml="$work/app-$env-$app.yaml"
-    yq "select(.kind == \"Application\" and .metadata.name == \"$app\")" "$root" > "$app_yaml"
+    APP="$app" yq 'select(.kind == "Application" and .metadata.name == strenv(APP))' "$root" > "$app_yaml"
     ns="$(yq -r '.spec.destination.namespace' "$app_yaml")"
     count="$(yq '.spec.sources | length' "$app_yaml")"
 

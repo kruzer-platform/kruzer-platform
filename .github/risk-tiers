@@ -36,7 +36,7 @@ high scripts/argocd-backstage-token.sh
 high scripts/risk-tier.sh
 # What the verifier trusts to judge every other check, and what `make verify-pr` runs
 # without a permission prompt (.claude/settings.json, ADR 0023): the Makefile and every
-# script it calls (lib.sh and mcp-headers.sh are high above).
+# script it calls (lib.sh, mcp-headers.sh and risk-tier.sh are high above).
 high scripts/verify-pr.sh
 high Makefile
 high scripts/lint.sh
@@ -51,7 +51,6 @@ high docs/decisions/[0-9]*.md
 medium apps/*
 medium platform/*
 medium scripts/*
-medium Makefile
 medium mkdocs.yml
 medium catalog-info.yaml
 
