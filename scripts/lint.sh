@@ -12,6 +12,25 @@ fail() { printf '  \033[31m✘\033[0m %s\n' "$1"; failed=1; }
 # Files tracked by Git or new and not ignored (so the check also covers uncommitted work).
 repo_files() { git ls-files --cached --others --exclude-standard -- "$@" | sort -u; }
 
+# --- 0. What every later step reads (ADR 0023, lesson 0035) ---------------------
+# Later steps read the repo's files, following links, and print lines of them. So, before any
+# of them: no symlink (a link into ~/.kruzer would leak), and only the root .gitignore (high)
+# may un-ignore files (a nested !.env would bring a local secret in). Stops lint on failure.
+# The list is its own command, so a git failure stops lint too (lesson 0003).
+lint_files="$(mktemp "${TMPDIR:-/tmp}/kruzer-lint-files.XXXXXX")"
+git ls-files -z --cached --others --exclude-standard > "$lint_files" || { rm -f "$lint_files"; exit 1; }
+links="" negating=""
+while IFS= read -r -d '' f; do
+  if [ -L "$f" ]; then links="$links $f"
+  elif [ -f "$f" ] && [ "$f" != .gitignore ] && [ "${f##*/}" = .gitignore ] && grep -Eq '^[[:space:]]*!' "$f"; then
+    negating="$negating $f"
+  fi
+done < "$lint_files"
+rm -f "$lint_files"
+[ -z "$links" ] || { fail "symlinks are not allowed in the repo:$links"; exit 1; }
+[ -z "$negating" ] || { fail "only the root .gitignore may un-ignore files (!):$negating"; exit 1; }
+pass "no symlinks; no nested .gitignore un-ignores files"
+
 # --- 1. YAML parses ----------------------------------------------------------
 # Helm templates (*/templates/*) contain Go templating and are checked by rendering (step 4).
 yaml_ok=1
@@ -94,12 +113,20 @@ if [ -f scripts/render.sh ]; then
     pass "no number rendered in scientific notation"
   fi
 
+  # kubeconform puts kind and apiVersion into the schema URL and resolves the schema's $ref:
+  # only plain values, and both schema locations pinned to a commit (ADR 0023, lesson 0035).
+    # No *List kinds: kubeconform validates their items, whose kinds this does not check.
+  bad_gvk="$(yq ea -r 'select(.kind != null) | select((.kind | test("^[A-Za-z][A-Za-z0-9]*$") | not) or (.kind | test("List$")) or ((.apiVersion // "") | test("^(([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?/)?v[0-9a-z]+$") | not)) | (.kind | tostring) + " " + (.apiVersion // "" | tostring)' "$rendered")" ||
+    bad_gvk="(could not read the rendered kinds)"
+  [ -z "$bad_gvk" ] || fail "rendered kind or apiVersion is not plain: $(head -3 <<<"$bad_gvk" | tr '\n' ' ')"
+  k8s_schemas="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8"
+  crd_schemas="https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08"
   # CustomResourceDefinitions are skipped: they come from upstream charts and the
   # schema catalog has no schema for the CRD object itself.
-  if kubeconform -strict -summary -kubernetes-version 1.36.0 \
+  if [ -z "$bad_gvk" ] && kubeconform -strict -summary -kubernetes-version 1.36.0 \
       -skip CustomResourceDefinition \
-      -schema-location default \
-      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+      -schema-location "$k8s_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
+      -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
       < "$rendered"; then
     pass "rendered manifests validate (kubeconform)"
   else
