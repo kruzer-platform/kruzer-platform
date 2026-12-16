@@ -57,3 +57,4 @@ What becomes easier or harder; what it commits us to.
 | [0018](0018-merge-rules-by-kind-of-repo.md) | Who merges, by kind of repo | Accepted | 2026-12-10 |
 | [0019](0019-agents-github-app.md) | The agents' own GitHub App | Accepted | 2026-12-10 |
 | [0022](0022-environments-local-staging-prod.md) | Environments: local, staging on GKE, prod later | Accepted | 2026-12-15 |
+| [0023](0023-development-subagents.md) | Development subagents: roster, models and the verifier's single command | Accepted | 2026-12-16 |
