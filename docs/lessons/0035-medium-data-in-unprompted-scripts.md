@@ -40,4 +40,4 @@ The scripts were written for trusted input: the files were ours, and someone loo
 ## References
 
 - ADR [0023](../decisions/0023-development-subagents.md) (Update, PR #52)
-- kruzer-platform [#52](https://github.com/kruzer-platform/kruzer-platform/pull/52), [#53](https://github.com/kruzer-platform/kruzer-platform/pull/53)
+- kruzer-platform [#52](https://github.com/kruzer-platform/kruzer-platform/pull/52), [#53](https://github.com/kruzer-platform/kruzer-platform/pull/53), [#54](https://github.com/kruzer-platform/kruzer-platform/pull/54)
