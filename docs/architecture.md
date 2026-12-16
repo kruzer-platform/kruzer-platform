@@ -492,7 +492,7 @@ Dependencies: the runtime consumes the harness, the image, the gateways and the 
   3. `tasks.md`: small, verifiable tasks that Claude Code executes one by one.
 - Optional: GitHub Spec Kit formalizes this flow; to start, the three files and Claude Code's plan mode are enough.
 - **Review by risk** ([ADR 0017](decisions/0017-risk-based-pr-approval.md)): PRs classified low / medium / high by path in CI; low and medium auto-merge, high needs Juank.
-- **Development subagents** ([ADR 0023](decisions/0023-development-subagents.md)): `verifier` (Haiku, runs only `make verify-pr`) and `reviewer` before every PR, `security-reviewer` before every `risk:high` PR, `qa` before marking a task done and at phase close; all but the verifier use the session's larger model. The verifier's command limit is prompt-only, an accepted risk to revisit when such agents run unattended on the platform.
+- **Development subagents** ([ADR 0023](decisions/0023-development-subagents.md)): `verifier` (Haiku, runs only `make verify-pr`) and `reviewer` before every PR, `security-reviewer` before every `risk:high` PR, `qa` before marking a task done and at phase close; all but the verifier use the session's larger model. The verifier's command limit and `qa`'s read-only limit are prompt-only, an accepted risk while the session is attended and their Bash calls ask for permission; to revisit (enforce, with read-only credentials) when such agents run unattended on the platform.
 
 ### Gaps towards the software factory (to cover in phases 3 to 5)
 **Critical**
