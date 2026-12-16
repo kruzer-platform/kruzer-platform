@@ -23,7 +23,7 @@ The full flow is the **`open-pr`** skill. Required:
 
 1. **`verifier`** (`make verify-pr`): no `FAIL`.
 2. **`reviewer`** on the diff at `"$(git rev-parse --git-dir)/review.diff"` (works in worktrees): no blockers; should-fix items fixed or answered.
-3. **`security-reviewer`** on the same diff, **only for PRs expected to be `risk:high`** (the verifier prints the tier): no blockers.
+3. **`security-reviewer`** on the same diff, **only for PRs expected to be `risk:high`** (the verifier prints the tier; `unknown` counts as high): no blockers.
 4. The PR uses the template: expected risk tier, the reviewers' summary lines and, for high, "what to look at".
 
 ## Token use

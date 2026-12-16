@@ -15,7 +15,7 @@
 
 ## Verification
 
-<!-- verifier (make verify-pr): its lines.  What was tested in the cluster. -->
+<!-- verifier (make verify-pr): its lines. What was tested in the cluster. -->
 
 ## Checklist
 
