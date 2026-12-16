@@ -52,3 +52,13 @@ For the verifier's limit to `make verify-pr`:
 - **Accepted risk: `qa`'s read-only limit is also an instruction** (ADR 0017), and its exposure is wider than the verifier's: Bash with no single-command limit, untrusted input from the files the PR changes (through `make lint` and `make verify` output), PR bodies (`gh pr view`), pod logs, `curl` responses and MCP tool results, with the same reach as the verifier (the `gh` identity, the admin kubeconfig and the OpenBao material in `~/.kruzer/`, which it reads routinely). Accepted for the same reason and with the same condition. `reviewer` and `security-reviewer` have no Bash.
 - **Revisit when such agents run unattended on the platform** (the agent runtime of phase 2 and later, or any subagent that "graduates" to a platform agent): there both limits must be enforced, not written in a prompt: a hook or permission rule, a runtime that exposes only the allowed commands as tools, and read-only credentials (a read-only GitHub token and kubeconfig, no access to `~/.kruzer/`).
 - Changing a subagent's model, tools or trigger is a change to `.claude/`, which is high risk, and updates this ADR's table (or supersedes it, if the reasoning changes).
+
+## Update (2026-12-16): the permission rule
+
+The "cheap enforcement" above was added in [#52](https://github.com/kruzer-platform/kruzer-platform/pull/52): `.claude/settings.json` allows the exact command `Bash(make verify-pr)`. It is a **signal, not enforcement**: every other Bash command still prompts, so a Bash prompt during a verifier run means it tried another command, as long as no mode or allowlist removes those prompts.
+
+It widens one thing: the rule pre-approves whatever the working tree's Makefile and the scripts it calls do, not a fixed command. So:
+
+- **Never run the verifier or `make verify-pr` on a branch someone else wrote** (`CLAUDE.md`, "Before opening a PR"; `open-pr` skill). The rule does not replace reviewing changes to those files.
+- **The Makefile and the scripts it runs are high** in `.github/risk-tiers` (`Makefile`, `scripts/verify-pr.sh`, `lint.sh`, `render.sh`, `verify.sh`; `lib.sh` and `mcp-headers.sh` already were), so a change to what runs unprompted never auto-merges.
+- An edit to one of them followed by `make verify-pr` runs without any prompt in a session where edits are auto-accepted. That stays an accepted risk under the same conditions as above.

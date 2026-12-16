@@ -231,12 +231,16 @@ if [ -f .github/risk-tiers ]; then
 low docs/operations.md
 low docs/decisions/README.md
 low specs/phase-1/tasks.md
-medium scripts/verify.sh
+medium scripts/portal-bump.sh
 medium platform/backstage/values.yaml
 high docs/decisions/0001-two-layers-with-a-contract.md
 high specs/phase-1/plan.md
 high scripts/lib.sh
 high scripts/risk-tier.sh
+high Makefile
+high scripts/lint.sh
+high scripts/render.sh
+high scripts/verify.sh
 high platform/backstage/resources/templates/rbac.yaml
 high .github/risk-tiers
 high CLAUDE.md

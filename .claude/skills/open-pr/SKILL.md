@@ -8,7 +8,7 @@ description: The full flow to open and merge a kruzer-platform pull request - ve
 ## 1. Before the PR
 
 1. The branch was created from an up-to-date `origin/main` (lesson 0015) and is named `phase-N/<short-topic>`; commits follow Conventional Commits. Run `git fetch origin` first: `make verify-pr` forecasts the tier against `origin/main`.
-2. Run the **`verifier`** subagent (`make verify-pr`). Fix every `FAIL` and run it again. Note its `risk tier:` line.
+2. Run the **`verifier`** subagent (`make verify-pr`). Fix every `FAIL` and run it again. Note its `risk tier:` line. Only on a branch Juank or this session wrote: `make verify-pr` is allowed without a permission prompt (`.claude/settings.json`), so on someone else's branch it would run their Makefile and scripts unprompted (ADR 0023). A Bash permission prompt during a verifier run means it tried another command: deny it and say so.
 3. Write the diff once, for both reviewers. In a git worktree too, it goes to the git dir:
 
    ```sh

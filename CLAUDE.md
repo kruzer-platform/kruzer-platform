@@ -26,6 +26,8 @@ The full flow is the **`open-pr`** skill. Required:
 3. **`security-reviewer`** on the same diff, **only for PRs expected to be `risk:high`** (the verifier prints the tier; `unknown` counts as high): no blockers.
 4. The PR uses the template: expected risk tier, the reviewers' summary lines and, for high, "what to look at".
 
+**Never run the `verifier` or `make verify-pr` on a branch someone else wrote** (for example `gh pr checkout` of a contributor's PR): `make verify-pr` runs without a permission prompt, so it would run that branch's Makefile and scripts with Juank's access (ADR 0023). The rule does not replace reviewing changes to the Makefile or the scripts it calls.
+
 ## Token use
 
 - **Trim command output**: `| tail -n 40`, `| grep -E 'error|FAIL'`, quiet flags (`-q`, `--quiet`, `>/dev/null` on installs). Read only the failing part of a log (`gh run view --log-failed | tail`).
