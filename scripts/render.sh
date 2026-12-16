@@ -19,12 +19,13 @@ FAKE_DOMAIN="lint.invalid"
 FAKE_IP="192.0.2.10"
 
 # apps/ and platform/ are medium tier, and this runs unprompted in make verify-pr (ADR 0023):
-# what they name must stay data and stay inside the repo (or the clone), so no file outside
-# it (~/.kruzer) reaches the output or the logs. Every failure prints the path, never a file.
+# what they name must stay data and stay inside the rendered tree (or the clone), so no other
+# file (~/.kruzer, a kubeconfig) reaches the output or the logs. Failures print the path, never
+# a file.
 unset CDPATH
 die() { echo "render.sh: $*" >&2; exit 1; }
 plain_name='^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
-# No symlinks at all: with none, a resolved path is the real file (checked here and in clones).
+# No symlinks in a clone: with none, a resolved path is the real file.
 no_symlinks() {
   local links
   links="$(find "$1" -path "$1/.git" -prune -o -type l -print)"
@@ -43,19 +44,31 @@ inside() {
   case "$r/" in "$2"/*) return 0 ;; *) return 1 ;; esac
 }
 must_be_inside() { inside "$1" "$2" || die "$3 is missing or outside its base: $1"; }
+# Every helm template skips values.schema.json: Helm v4 resolves its $ref, file:// and
+# https:// included, so a schema could read any local file. Argo CD still validates in the
+# cluster.
+# Render from a copy of what Git would track (tracked files, plus untracked ones not ignored),
+# so ignored files (.kruzer/, kubeconfig*, .env*) and .git/ do not exist where paths resolve.
+# A symlink among those files stops the render: with none, a resolved path is the real file.
+tree="$work/tree" list="$work/files" links=""
+mkdir "$tree"; : > "$list"
+while IFS= read -r -d '' f; do
+  if [ -L "$f" ]; then links="$links $f"
+  elif [ -f "$f" ]; then printf '%s\0' "$f" >> "$list"; fi
+done < <(git ls-files -z -co --exclude-standard)
+[ -z "$links" ] || die "symlinks are not allowed in the repo:$links"
+tar -cf - --null -T "$list" | tar -xf - -C "$tree"
+cd "$tree"
 root_dir="$(pwd -P)"
-no_symlinks . "the repo"
 
 # Render a local Helm chart or a plain manifests directory.
 render_path() {
   local dir=$1 name=$2 ns=$3; shift 3
   if [ -f "$dir/Chart.yaml" ]; then
-    helm template "$name" "$dir" --namespace "$ns" "$@"
+    helm template "$name" "$dir" --namespace "$ns" --skip-schema-validation "$@"
   elif [ -f "$dir/kustomization.yaml" ]; then
-    # kustomize keeps local files inside the dir by default; it would fetch remote ones.
-    ! grep -Eq '://|github\.com/|git@|^[[:space:]]*-[[:space:]]*ssh:' "$dir/kustomization.yaml" ||
-      die "remote resources are not allowed in $dir/kustomization.yaml"
-    kubectl kustomize "$dir"
+    # kustomize loads directory bases outside the dir, and remote ones; none is used today.
+    die "kustomize sources are not supported (they can load bases outside the repo): $dir"
   else
     for f in "$dir"/*.yaml; do [ -f "$f" ] && { cat "$f"; echo "---"; }; done
   fi
@@ -69,7 +82,7 @@ for env_dir in clusters/*/; do
 
   echo "# ---- env=$env: root chart" >&2
   root="$work/root-$env.yaml"
-  helm template root apps -f "$values" \
+  helm template root apps -f "$values" --skip-schema-validation \
     --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" > "$root"
   cat "$root"; echo "---"
 
@@ -93,7 +106,9 @@ for env_dir in clusters/*/; do
       # Helm args from the source, resolved like Argo CD: "$values/x" → this repo's
       # root; a plain path → relative to the source's own path. Then valuesObject.
       args=()
-      for vf in $(yq -r "$src.helm.valueFiles[]? // \"\"" "$app_yaml"); do
+      # Note: relative value files resolve against this repo's $path for every source; Argo CD
+      # resolves them inside the source (none of the Git or chart sources uses one today).
+      while IFS= read -r vf; do
         case "$vf" in
           ""|null)    continue ;;
           \$values/*) f="${vf#\$values/}" ;;
@@ -102,7 +117,7 @@ for env_dir in clusters/*/; do
         [ -e "$f" ] || [ -L "$f" ] || continue   # ignoreMissingValueFiles semantics
         must_be_inside "$f" "$root_dir" "a value file of $app"
         args+=(-f "$f")
-      done
+      done < <(yq -r "$src.helm.valueFiles[]? // \"\"" "$app_yaml")
       yq "$src.helm.valuesObject // {}" "$app_yaml" > "$work/vo-$env-$app-$i.yaml"
       args+=(-f "$work/vo-$env-$app-$i.yaml")
       release="$(APP="$app" yq -r "$src.helm.releaseName // strenv(APP)" "$app_yaml")"
@@ -111,13 +126,15 @@ for env_dir in clusters/*/; do
 
       echo "# ---- env=$env app=$app source=$i ${chart:-$path}@$rev" >&2
       if [ -n "$chart" ]; then
-        # A local path here would make helm load a chart from outside the repo.
+        # helm loads a local path before it tries --repo: a plain name that is not a path here.
         [[ "$chart" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "chart of $app is not a plain name: $chart"
-        [[ "$repo" =~ ^(https|oci):// ]] || die "chart repo of $app must be https:// or oci://: $repo"
+        [ ! -e "$chart" ] || die "chart of $app names a local path: $chart"
+        [[ "$repo" =~ ^https:// ]] || die "chart repo of $app must be https://: $repo"
         # Retries: chart downloads hit transient network/CDN errors (seen in CI).
         out="$work/out-$env-$app-$i.yaml"
         for attempt in 1 2 3; do
-          helm template "$release" "$chart" --repo "$repo" --version "$rev" --namespace "$ns" "${args[@]}" > "$out" && break
+          helm template "$release" "$chart" --repo "$repo" --version "$rev" --namespace "$ns" \
+            --skip-schema-validation "${args[@]}" > "$out" && break
           [ "$attempt" = 3 ] && exit 1
           echo "# retrying $chart@$rev (attempt $((attempt + 1))/3)" >&2
           sleep $((attempt * 5))
@@ -125,6 +142,7 @@ for env_dir in clusters/*/; do
         cat "$out"
       elif [ "$repo" = "$repo_url" ]; then
         [ -n "$path" ] || die "the source of $app has no path"
+        [[ "$path" != -* ]] || die "the source path of $app starts with -: $path"
         must_be_inside "$path" "$root_dir" "the source path of $app"
         render_path "$path" "$release" "$ns" "${args[@]}"
       else
@@ -134,6 +152,7 @@ for env_dir in clusters/*/; do
         git clone -q --depth 1 --branch "$rev" -- "$repo" "$clone" 2>/dev/null
         no_symlinks "$clone" "the clone of $repo"
         [ -n "$path" ] || die "the source of $app has no path"
+        [[ "$path" != -* ]] || die "the source path of $app starts with -: $path"
         must_be_inside "$clone/$path" "$(cd "$clone" && pwd -P)" "the source path of $app"
         render_path "$clone/$path" "$release" "$ns" "${args[@]}"
       fi

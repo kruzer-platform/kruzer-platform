@@ -12,6 +12,16 @@ fail() { printf '  \033[31m✘\033[0m %s\n' "$1"; failed=1; }
 # Files tracked by Git or new and not ignored (so the check also covers uncommitted work).
 repo_files() { git ls-files --cached --others --exclude-standard -- "$@" | sort -u; }
 
+# --- 0. No symlinks (ADR 0023, lesson 0035) -----------------------------------
+# Every later step reads these files, following links, and prints lines of them; a link
+# into ~/.kruzer would leak. So a symlink stops lint here, before any other step.
+links="$(while IFS= read -r f; do if [ -L "$f" ]; then printf '%s ' "$f"; fi; done < <(repo_files))"
+if [ -n "$links" ]; then
+  fail "symlinks are not allowed in the repo: $links"
+  exit 1
+fi
+pass "no symlinks in the repo"
+
 # --- 1. YAML parses ----------------------------------------------------------
 # Helm templates (*/templates/*) contain Go templating and are checked by rendering (step 4).
 yaml_ok=1
