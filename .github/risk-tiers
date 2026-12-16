@@ -34,6 +34,8 @@ high scripts/mcp-setup.sh
 high scripts/protect-main.sh
 high scripts/argocd-backstage-token.sh
 high scripts/risk-tier.sh
+# What the verifier trusts to judge every other check (make verify-pr).
+high scripts/verify-pr.sh
 # What Juank approves in the SDD workflow, and the decisions.
 high specs/*/spec.md
 high specs/*/plan.md

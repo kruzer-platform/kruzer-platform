@@ -12,7 +12,7 @@ TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck o
 export ENV KRUZER_HOME
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -53,6 +53,9 @@ config: ## Show the resolved (non-sensitive) config of ENV
 
 lint: ## Static checks: YAML, shellcheck, pinned versions, manifests, portability
 	@./scripts/lint.sh
+
+verify-pr: ## Every check before a PR, one line each (OK|SKIP|FAIL); the verifier runs it
+	@./scripts/verify-pr.sh
 
 mcp-setup: ## Register the platform MCP in Claude Code (user scope; the token is read on each connection, never stored)
 	@./scripts/mcp-setup.sh
