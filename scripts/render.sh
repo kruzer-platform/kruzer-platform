@@ -8,7 +8,7 @@
 # Logs go to stderr so stdout stays valid YAML.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
-require_tools helm yq git
+require_tools helm yq git tar
 cd "$REPO_ROOT"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/kruzer-render.XXXXXX")"
@@ -52,13 +52,22 @@ must_be_inside() { inside "$1" "$2" || die "$3 is missing or outside its base: $
 # A symlink among those files stops the render: with none, a resolved path is the real file.
 tree="$work/tree" list="$work/files" links=""
 mkdir "$tree"; : > "$list"
+# Its own command, not inside <(...), so a git failure stops the script (lesson 0003).
+git ls-files -z -co --exclude-standard > "$work/ls"
+# A nested .gitignore (medium tier under apps/ or platform/) could un-ignore a local secret
+# (!.env) and bring it into the copy: only the root .gitignore (high) may negate.
+negating="$(tr '\0' '\n' < "$work/ls" | { grep -E '/\.gitignore$' || true; } | while IFS= read -r g; do
+  if [ -f "$g" ] && grep -Eq '^[[:space:]]*!' "$g"; then printf '%s ' "$g"; fi; done)"
+[ -z "$negating" ] || die "only the root .gitignore may un-ignore files (!): $negating"
 while IFS= read -r -d '' f; do
   if [ -L "$f" ]; then links="$links $f"
   elif [ -f "$f" ]; then printf '%s\0' "$f" >> "$list"; fi
-done < <(git ls-files -z -co --exclude-standard)
+done < "$work/ls"
 [ -z "$links" ] || die "symlinks are not allowed in the repo:$links"
 tar -cf - --null -T "$list" | tar -xf - -C "$tree"
 cd "$tree"
+# Fail closed: an empty copy would render nothing and every check would pass on it.
+ls clusters/*/values.yaml >/dev/null 2>&1 || die "no environment found in the copied tree"
 root_dir="$(pwd -P)"
 
 # Render a local Helm chart or a plain manifests directory.

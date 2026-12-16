@@ -104,12 +104,19 @@ if [ -f scripts/render.sh ]; then
     pass "no number rendered in scientific notation"
   fi
 
+  # kubeconform puts kind and apiVersion into the schema URL and resolves the schema's $ref:
+  # only plain values, and both schema locations pinned to a commit (ADR 0023, lesson 0035).
+  bad_gvk="$(yq ea -r 'select(.kind != null) | select((.kind | test("^[A-Za-z][A-Za-z0-9]*$") | not) or ((.apiVersion // "") | test("^([a-z0-9.-]+/)?v[0-9a-z]+$") | not)) | (.kind | tostring) + " " + (.apiVersion // "" | tostring)' "$rendered")" ||
+    bad_gvk="(could not read the rendered kinds)"
+  [ -z "$bad_gvk" ] || fail "rendered kind or apiVersion is not plain: $(head -3 <<<"$bad_gvk" | tr '\n' ' ')"
+  k8s_schemas="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8"
+  crd_schemas="https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08"
   # CustomResourceDefinitions are skipped: they come from upstream charts and the
   # schema catalog has no schema for the CRD object itself.
-  if kubeconform -strict -summary -kubernetes-version 1.36.0 \
+  if [ -z "$bad_gvk" ] && kubeconform -strict -summary -kubernetes-version 1.36.0 \
       -skip CustomResourceDefinition \
-      -schema-location default \
-      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+      -schema-location "$k8s_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
+      -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
       < "$rendered"; then
     pass "rendered manifests validate (kubeconform)"
   else
