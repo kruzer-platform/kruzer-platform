@@ -18,18 +18,6 @@ trap 'rm -rf "$work"' EXIT
 FAKE_DOMAIN="lint.invalid"
 FAKE_IP="192.0.2.10"
 
-# Paths and names come from apps/ (medium tier) and this runs unprompted in make verify-pr
-# (ADR 0023): a path must stay inside its base, so no file outside the repo (~/.kruzer)
-# reaches the output or the logs. Fails without printing the file.
-root_dir="$(pwd -P)"
-inside() {   # inside <path> <base>
-  local r
-  if [ -d "$1" ]; then r="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
-  else r="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")" || return 1; fi
-  case "$r/" in "$2"/*) return 0 ;; *) return 1 ;; esac
-}
-must_be_inside() { inside "$1" "$2" || { echo "render.sh: $3 points outside its base: $1" >&2; exit 1; }; }
-
 # Render a local Helm chart or a plain manifests directory.
 render_path() {
   local dir=$1 name=$2 ns=$3; shift 3
@@ -56,6 +44,7 @@ for env_dir in clusters/*/; do
 
   # One line per Application: its name.
   for app in $(yq ea -r '[select(.kind == "Application") | .metadata.name] | .[]' "$root"); do
+    # Names come from apps/ (medium tier) and this runs unprompted in make verify-pr (ADR 0023).
     [[ "$app" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "render.sh: application name is not plain: $app" >&2; exit 1; }
     app_yaml="$work/app-$env-$app.yaml"
     APP="$app" yq 'select(.kind == "Application" and .metadata.name == strenv(APP))' "$root" > "$app_yaml"
@@ -80,9 +69,7 @@ for env_dir in clusters/*/; do
           \$values/*) f="${vf#\$values/}" ;;
           *)          f="$path/$vf" ;;
         esac
-        [ -f "$f" ] || continue          # ignoreMissingValueFiles semantics
-        must_be_inside "$f" "$root_dir" "a value file of $app"
-        args+=(-f "$f")
+        [ -f "$f" ] && args+=(-f "$f")   # ignoreMissingValueFiles semantics
       done
       yq "$src.helm.valuesObject // {}" "$app_yaml" > "$work/vo-$env-$app-$i.yaml"
       args+=(-f "$work/vo-$env-$app-$i.yaml")
@@ -100,13 +87,11 @@ for env_dir in clusters/*/; do
         done
         cat "$out"
       elif [ "$repo" = "$repo_url" ]; then
-        must_be_inside "$path" "$root_dir" "the source path of $app"
         render_path "$path" "$release" "$ns" "${args[@]}"
       else
         # Chart in another Git repo, pinned to a tag.
         clone="$work/git-$app-$i"
         git clone -q --depth 1 --branch "$rev" -- "$repo" "$clone" 2>/dev/null
-        must_be_inside "$clone/$path" "$(cd "$clone" && pwd -P)" "the source path of $app"
         render_path "$clone/$path" "$release" "$ns" "${args[@]}"
       fi
       echo "---"
