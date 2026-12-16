@@ -8,7 +8,7 @@ You review a change to **kruzer-platform** with a clean context: you did not wri
 
 ## Input
 
-The caller writes the diff to `.git/review.diff` (`git diff origin/main...HEAD > .git/review.diff`) and tells you the task (`specs/phase-N/tasks.md`) it belongs to. Read the diff, then read each changed file in full where the diff alone is not enough.
+The caller writes the diff with `git diff origin/main...HEAD > "$(git rev-parse --git-dir)/review.diff"`, gives you that path and tells you the task (`specs/phase-N/tasks.md`) it belongs to. If no path is given, read `.git/review.diff`; if `.git` is a file (a git worktree), it holds `gitdir: <path>`, and the diff is `<path>/review.diff`. Read the diff, then read each changed file in full where the diff alone is not enough.
 
 ## What to check
 
