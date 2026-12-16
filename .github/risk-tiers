@@ -34,8 +34,14 @@ high scripts/mcp-setup.sh
 high scripts/protect-main.sh
 high scripts/argocd-backstage-token.sh
 high scripts/risk-tier.sh
-# What the verifier trusts to judge every other check (make verify-pr).
+# What the verifier trusts to judge every other check, and what `make verify-pr` runs
+# without a permission prompt (.claude/settings.json, ADR 0023): the Makefile and every
+# script it calls (lib.sh, mcp-headers.sh and risk-tier.sh are high above).
 high scripts/verify-pr.sh
+high Makefile
+high scripts/lint.sh
+high scripts/render.sh
+high scripts/verify.sh
 # What Juank approves in the SDD workflow, and the decisions.
 high specs/*/spec.md
 high specs/*/plan.md
@@ -45,7 +51,6 @@ high docs/decisions/[0-9]*.md
 medium apps/*
 medium platform/*
 medium scripts/*
-medium Makefile
 medium mkdocs.yml
 medium catalog-info.yaml
 

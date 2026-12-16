@@ -214,10 +214,14 @@ if [ -f platform/agents/values.yaml ] && [ -f platform/litellm/values.yaml ]; th
   no_key="$(comm -23 <(printf '%s\n' "$sandbox_agents") <(printf '%s\n' "$keyed_agents"))"
   if [ -z "$sandbox_agents" ] || [ -z "$keyed_agents" ]; then
     fail "could not read the agents of platform/agents or platform/litellm"
+  elif bad_names="$(grep -Ev '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' <<<"$sandbox_agents
+$keyed_agents")"; then
+    # make verify puts these names into commands run with the OpenBao root token (ADR 0023).
+    fail "agent names must be plain (a-z, 0-9, -): $(tr '\n' ' ' <<<"$bad_names")"
   elif [ -n "$no_key" ]; then
     fail "agents without a LiteLLM key (add them to platform/litellm/values.yaml): $(tr '\n' ' ' <<<"$no_key")"
   else
-    pass "every sandbox agent has a LiteLLM key"
+    pass "every sandbox agent has a LiteLLM key; agent names are plain"
   fi
 fi
 
@@ -231,12 +235,16 @@ if [ -f .github/risk-tiers ]; then
 low docs/operations.md
 low docs/decisions/README.md
 low specs/phase-1/tasks.md
-medium scripts/verify.sh
+medium scripts/portal-bump.sh
 medium platform/backstage/values.yaml
 high docs/decisions/0001-two-layers-with-a-contract.md
 high specs/phase-1/plan.md
 high scripts/lib.sh
 high scripts/risk-tier.sh
+high Makefile
+high scripts/lint.sh
+high scripts/render.sh
+high scripts/verify.sh
 high platform/backstage/resources/templates/rbac.yaml
 high .github/risk-tiers
 high CLAUDE.md

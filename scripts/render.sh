@@ -44,8 +44,10 @@ for env_dir in clusters/*/; do
 
   # One line per Application: its name.
   for app in $(yq ea -r '[select(.kind == "Application") | .metadata.name] | .[]' "$root"); do
+    # Names come from apps/ (medium tier) and this runs unprompted in make verify-pr (ADR 0023).
+    [[ "$app" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "render.sh: application name is not plain: $app" >&2; exit 1; }
     app_yaml="$work/app-$env-$app.yaml"
-    yq "select(.kind == \"Application\" and .metadata.name == \"$app\")" "$root" > "$app_yaml"
+    APP="$app" yq 'select(.kind == "Application" and .metadata.name == strenv(APP))' "$root" > "$app_yaml"
     ns="$(yq -r '.spec.destination.namespace' "$app_yaml")"
     count="$(yq '.spec.sources | length' "$app_yaml")"
 
@@ -71,7 +73,7 @@ for env_dir in clusters/*/; do
       done
       yq "$src.helm.valuesObject // {}" "$app_yaml" > "$work/vo-$env-$app-$i.yaml"
       args+=(-f "$work/vo-$env-$app-$i.yaml")
-      release="$(yq -r "$src.helm.releaseName // \"$app\"" "$app_yaml")"
+      release="$(APP="$app" yq -r "$src.helm.releaseName // strenv(APP)" "$app_yaml")"
 
       echo "# ---- env=$env app=$app source=$i ${chart:-$path}@$rev" >&2
       if [ -n "$chart" ]; then
@@ -89,7 +91,7 @@ for env_dir in clusters/*/; do
       else
         # Chart in another Git repo, pinned to a tag.
         clone="$work/git-$app-$i"
-        git clone -q --depth 1 --branch "$rev" "$repo" "$clone" 2>/dev/null
+        git clone -q --depth 1 --branch "$rev" -- "$repo" "$clone" 2>/dev/null
         render_path "$clone/$path" "$release" "$ns" "${args[@]}"
       fi
       echo "---"

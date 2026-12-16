@@ -658,6 +658,9 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
     local agent path h first empty
     empty="$(printf '' | openssl dgst -sha256 -r | cut -d' ' -f1)"
     for agent in $(yq -r '.agents[].name' "$LL_VALUES"); do
+      # The name goes into a command run with the root token (sh -c in openbao-0): only
+      # plain names, so a values file (medium tier) cannot inject a command.
+      [[ "$agent" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || return 1
       first=""
       for path in "platform/litellm/keys/$agent" "services/agent-runs/litellm-$agent" "services/kruzer-agent-runtime/litellm-$agent"; do
         h="$(bao_root_q "bao kv get -mount=secret -field=key $path" | openssl dgst -sha256 -r | cut -d' ' -f1)"
