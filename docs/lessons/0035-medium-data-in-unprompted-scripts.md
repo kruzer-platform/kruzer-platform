@@ -28,14 +28,14 @@ The scripts were written for trusted input: the files were ours, and someone loo
   - every `helm template` runs with `--skip-schema-validation`: Helm v4 resolves a `values.schema.json` `$ref`, `file://` included, so a schema could read any local file. Argo CD still validates in the cluster.
 
   Failures print the path, never the file.
-- `make lint` starts with a no-symlink step and stops there, because its other steps read files, following links, and print lines of them. kubeconform's two schema locations are pinned to a commit, and every rendered `kind` and `apiVersion` must be plain before it runs, because both go into the schema URL and kubeconform resolves the schema's `$ref`.
+- `make lint` starts with a no-symlink step and stops there, because its other steps read files, following links, and print lines of them. kubeconform's two schema locations are pinned to a commit, and every rendered `kind` and `apiVersion` must be plain before it runs (no `*List` kinds, whose items it would validate unchecked; DNS-label groups), because both go into the schema URL and kubeconform resolves the schema's `$ref`. Lint's first step also refuses a nested `.gitignore` that un-ignores files, and a git failure there stops lint.
 - The Makefile and every script `make verify-pr` runs are `risk:high`.
 
 ## Prevention
 
 - A script that runs without a prompt treats every value from a medium or low file as hostile: check it against an allowlist pattern, or pass it as data (an argument, `strenv`, argv). Never splice it into `sh -c`, a yq/jq expression or a command's first argument.
 - For file locations, remove what must never be read (render from a copy of the tracked files), ban symlinks, and only then check the resolved path. Checking resolved paths with symlinks or ignored files around leaves a bypass. Tools resolve references on their own too (a JSON schema `$ref`): turn those off.
-- Each check was seen failing on a planted input (lesson 0017), all restored: for `render.sh`, `..`, deep `../` to an existing file, absolute, empty and `-`-leading paths; `$values//etc/hosts`; a `../` chart, a chart named like a local dir (`apps`); `oci://` and `file://` chart repos and a `file://` Git repo; a `--post-renderer` release name; a kustomization; a symlink to `~/.kruzer` (render and lint); a nested `.gitignore` with `!.env`; a `kind` of `../../evil#x`; git failing and git listing nothing. An ignored root `kubeconfig.yaml` named by a value file and by `path: .`, and a schema `$ref` to a file outside the repo, were never read. Plus a bad agent name for lint.
+- Each check was seen failing on a planted input (lesson 0017), all restored: for `render.sh`, `..`, deep `../` to an existing file, absolute, empty and `-`-leading paths; `$values//etc/hosts`; a `../` chart, a chart named like a local dir (`apps`); `oci://` and `file://` chart repos and a `file://` Git repo; a `--post-renderer` release name; a kustomization; a symlink to `~/.kruzer` (render and lint); a nested `.gitignore` with `!.env` (render and lint); a `kind` of `../../evil#x`, a `List`, an `apiVersion` of `../v1`; git failing (render and lint) and git listing nothing. An ignored root `kubeconfig.yaml` named by a value file and by `path: .`, and a schema `$ref` to a file outside the repo, were never read. Plus a bad agent name for lint.
 
 ## References
 

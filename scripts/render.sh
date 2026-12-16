@@ -57,7 +57,7 @@ git ls-files -z -co --exclude-standard > "$work/ls"
 # A nested .gitignore (medium tier under apps/ or platform/) could un-ignore a local secret
 # (!.env) and bring it into the copy: only the root .gitignore (high) may negate.
 negating="$(tr '\0' '\n' < "$work/ls" | { grep -E '/\.gitignore$' || true; } | while IFS= read -r g; do
-  if [ -f "$g" ] && grep -Eq '^[[:space:]]*!' "$g"; then printf '%s ' "$g"; fi; done)"
+  if [ -f "$g" ] && [ ! -L "$g" ] && grep -Eq '^[[:space:]]*!' "$g"; then printf '%s ' "$g"; fi; done)"
 [ -z "$negating" ] || die "only the root .gitignore may un-ignore files (!): $negating"
 while IFS= read -r -d '' f; do
   if [ -L "$f" ]; then links="$links $f"

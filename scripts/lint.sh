@@ -12,15 +12,24 @@ fail() { printf '  \033[31m✘\033[0m %s\n' "$1"; failed=1; }
 # Files tracked by Git or new and not ignored (so the check also covers uncommitted work).
 repo_files() { git ls-files --cached --others --exclude-standard -- "$@" | sort -u; }
 
-# --- 0. No symlinks (ADR 0023, lesson 0035) -----------------------------------
-# Every later step reads these files, following links, and prints lines of them; a link
-# into ~/.kruzer would leak. So a symlink stops lint here, before any other step.
-links="$(while IFS= read -r f; do if [ -L "$f" ]; then printf '%s ' "$f"; fi; done < <(repo_files))"
-if [ -n "$links" ]; then
-  fail "symlinks are not allowed in the repo: $links"
-  exit 1
-fi
-pass "no symlinks in the repo"
+# --- 0. What every later step reads (ADR 0023, lesson 0035) ---------------------
+# Later steps read the repo's files, following links, and print lines of them. So, before any
+# of them: no symlink (a link into ~/.kruzer would leak), and only the root .gitignore (high)
+# may un-ignore files (a nested !.env would bring a local secret in). Stops lint on failure.
+# The list is its own command, so a git failure stops lint too (lesson 0003).
+lint_files="$(mktemp "${TMPDIR:-/tmp}/kruzer-lint-files.XXXXXX")"
+git ls-files -z --cached --others --exclude-standard > "$lint_files" || { rm -f "$lint_files"; exit 1; }
+links="" negating=""
+while IFS= read -r -d '' f; do
+  if [ -L "$f" ]; then links="$links $f"
+  elif [ -f "$f" ] && [ "$f" != .gitignore ] && [ "${f##*/}" = .gitignore ] && grep -Eq '^[[:space:]]*!' "$f"; then
+    negating="$negating $f"
+  fi
+done < "$lint_files"
+rm -f "$lint_files"
+[ -z "$links" ] || { fail "symlinks are not allowed in the repo:$links"; exit 1; }
+[ -z "$negating" ] || { fail "only the root .gitignore may un-ignore files (!):$negating"; exit 1; }
+pass "no symlinks; no nested .gitignore un-ignores files"
 
 # --- 1. YAML parses ----------------------------------------------------------
 # Helm templates (*/templates/*) contain Go templating and are checked by rendering (step 4).
@@ -106,7 +115,8 @@ if [ -f scripts/render.sh ]; then
 
   # kubeconform puts kind and apiVersion into the schema URL and resolves the schema's $ref:
   # only plain values, and both schema locations pinned to a commit (ADR 0023, lesson 0035).
-  bad_gvk="$(yq ea -r 'select(.kind != null) | select((.kind | test("^[A-Za-z][A-Za-z0-9]*$") | not) or ((.apiVersion // "") | test("^([a-z0-9.-]+/)?v[0-9a-z]+$") | not)) | (.kind | tostring) + " " + (.apiVersion // "" | tostring)' "$rendered")" ||
+    # No *List kinds: kubeconform validates their items, whose kinds this does not check.
+  bad_gvk="$(yq ea -r 'select(.kind != null) | select((.kind | test("^[A-Za-z][A-Za-z0-9]*$") | not) or (.kind | test("List$")) or ((.apiVersion // "") | test("^(([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?/)?v[0-9a-z]+$") | not)) | (.kind | tostring) + " " + (.apiVersion // "" | tostring)' "$rendered")" ||
     bad_gvk="(could not read the rendered kinds)"
   [ -z "$bad_gvk" ] || fail "rendered kind or apiVersion is not plain: $(head -3 <<<"$bad_gvk" | tr '\n' ' ')"
   k8s_schemas="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8"
