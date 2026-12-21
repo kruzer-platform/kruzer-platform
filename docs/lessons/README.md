@@ -78,3 +78,5 @@ PRs, plan sections, docs.
 | [0033](0033-mac-sleep-during-bootstrap.md) | The Mac slept during make up, and interrupting the bootstrap made it worse | local-env | 2026-12-09 |
 | [0034](0034-pull-request-target-gate.md) | GitHub blocks pull_request_target on public repos, and a status read right after writing it can lag | ci | 2026-12-09 |
 | [0035](0035-medium-data-in-unprompted-scripts.md) | Data from a medium-tier file became code in scripts that run without a prompt | scripts | 2026-12-16 |
+| [0036](0036-github-token-prs-run-no-workflows.md) | A required check never runs on a PR opened with GITHUB_TOKEN | ci | 2026-12-21 |
+| [0037](0037-commit-status-shared-by-prs.md) | A commit status is shared by every PR with that head commit | ci | 2026-12-21 |

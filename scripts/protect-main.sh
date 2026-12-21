@@ -29,6 +29,7 @@ require_tools gh jq
 
 [ $# -ge 1 ] || die "usage: $0 <owner/repo> [\"<required check>\" ...]"
 SLUG=$1; shift
+EXPLICIT_CHECKS=$#
 RULESET_NAME=main
 
 topics="$(gh api "repos/$SLUG/topics" --jq '.names[]')"
@@ -57,10 +58,20 @@ fi
 
 # The risk-tier workflow (ADR 0017) is its own check, on platform repos: required as soon
 # as the repo has it. Services are gated by the code owner's review instead.
-if [ "$KIND" = platform ] && gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" >/dev/null 2>&1; then
-  has=false
-  for c in "$@"; do [ "$c" = risk-tier ] && has=true; done
-  [ "$has" = true ] || set -- "$@" risk-tier
+# Fails closed: only a real 404 means "no workflow", and a repo from the template without
+# it is refused, since its bump PRs (auto-merge, ci posted by the CI) would deploy with no
+# human. To merge the PR that adds the workflow: turn off auto-merge on the open bump PR,
+# pass "ci" explicitly, merge, and run this again without check names.
+if [ "$KIND" = platform ]; then
+  if err="$(gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" 2>&1 >/dev/null)"; then
+    has=false
+    for c in "$@"; do [ "$c" = risk-tier ] && has=true; done
+    [ "$has" = true ] || set -- "$@" risk-tier
+  elif [[ "$err" != *"HTTP 404"* ]]; then
+    die "could not check whether $SLUG has the risk-tier workflow: $err"
+  elif [ "$FROM_TEMPLATE" = true ] && [ "$EXPLICIT_CHECKS" -eq 0 ]; then
+    die "$SLUG has no .github/workflows/risk-tier.yml on its default branch: its bump PRs would deploy without approval"
+  fi
 fi
 
 [ "$(gh api "repos/$SLUG" --jq .visibility)" = public ] \
