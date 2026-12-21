@@ -50,7 +50,7 @@ Plan: [`plan.md`](plan.md). One task at a time; before marking a task `[x]`, the
 
 ## PR 5–9 — `kruzer-agent-runtime` (new repo; a platform component, plan D12)
 
-- [ ] **T9 — Create the runtime's repo through the platform MCP** (spec §3, criterion 7, plan D12)
+- [x] **T9 — Create the runtime's repo through the platform MCP** (spec §3, criterion 7, plan D12)
   - `create_service` (dry run, then real) for `kruzer-agent-runtime` from the Go template, from Claude Code; deployed by the `services` ApplicationSet as a hello service at first (its first deploy waits for Juank's approval of the bump PR). It is a **platform component**: the `kruzer-platform-component` topic, the platform ruleset (`make protect-main`), the `risk-tier` workflow with its own `.github/risk-tiers` and `.github/approvers`. 👤 Juank adds `kruzer-agent-runtime` to the org's Actions policy `allow-risk-tier-pull-request-target`.
   - Verify: the scaffolder task for `kruzer-agent-runtime` exists (an MCP task); the repo has the `kruzer-service` and `kruzer-platform-component` topics and the platform ruleset (`make verify`'s per-kind check); a throwaway PR there gets `risk-tier`; the Application `kruzer-agent-runtime` is `Synced`/`Healthy` (criterion 7).
 

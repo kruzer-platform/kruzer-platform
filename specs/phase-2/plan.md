@@ -178,6 +178,13 @@ Today 4.9 GB of 10 GB, CPU pressure 5–8% (6 vCPUs). Estimate added: LiteLLM ~5
 
 ## 12. Implementation results: deviations and findings
 
+**T9 — the runtime's repo** (2026-12-16/21, kruzer-platform #55, kruzer-agent-runtime #2 and #4; `qa`: 5 ✅, 0 ❌, 2 👤 for Juank, both settled by the scaffolder task `3b2e807a-d3d6-4b66-bfe1-7f1b274d6737` in the portal and confirmed by merging the PR that records this):
+- **The template's bump PR and the platform ruleset clash** (D12, lesson 0036): Juank deploys the runtime by adding `human-approved` to its bump PR. Seen working on #4: `risk-tier` failed, passed after his label, and the PR merged itself.
+- **`risk-tier` could be bypassed** with a second PR on the same commit (lesson 0037), found by the `security-reviewer`. Fixed in kruzer-platform and the runtime, and the bypass tried there without success; **kruzer-portal's copy still needs the fix**.
+- **A mistake on the live repo**: `make protect-main` ran before its fix was in the file, and for a short time the runtime's `main` required only `ci`, with the bump PR's auto-merge on. Nothing merged. The script now refuses that case.
+- **`make up` failed once** after the VM had been stopped: the External Secrets webhook was not ready when the ExternalSecrets were resynced. A second `make up` passed, and then `make verify` did too.
+- **To decide before T10**: the runtime mints tokens for any repo with the `kruzer-service` topic, and its own repo has it. Unless platform components are excluded, an agent could get a write token for the runtime's own repo.
+
 **T8 — knowledge search, the agents' tokens, merge rules in the template** (2026-12-11, kruzer-portal #12, kruzer-platform #43):
 - **D8 does not hold** (see D8): the agents' token ran a `create_service` dry run. A first fix, an allowlist inside the action, was caught by the reviewer before a PR: the action only ever sees `plugin:mcp-actions`. Juank deferred the control to the MCP gateway.
 - **Hidden template parameters**: the same review found that any MCP caller could override the template's hidden parameters, `approver` (the new repo's `CODEOWNERS`) and `org` among them. Juank chose to refuse them in `create_service` (kruzer-portal #13, a unit test seen failing). The second review found `description` and `owner` rendered unquoted into the new repo's `catalog-info.yaml` and `mkdocs.yml`, where a line break could add keys: the same PR quotes them and refuses line breaks.
