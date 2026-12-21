@@ -72,7 +72,16 @@ resync_external_secrets() {
   for _ in $(seq 24); do store_ready && break; sleep 5; done
   store_ready || { warn "ClusterSecretStore not Ready yet: ExternalSecrets will resync on their own"; return 0; }
   log "Resyncing ExternalSecrets after the unseal"
-  kubectl annotate externalsecrets --all -A --overwrite "force-sync=$(date +%s)" >/dev/null
+  # After a VM stop, ESO's validating webhook can be down while its Deployment still shows
+  # the old Ready status, so retry the write itself instead of waiting for that (lesson 0038).
+  local err deadline=$((SECONDS + 180))
+  until err="$(kubectl annotate externalsecrets --all -A --overwrite "force-sync=$(date +%s)" 2>&1 >/dev/null)"; do
+    if ((SECONDS >= deadline)); then
+      warn "could not force the resync, ExternalSecrets will resync on their own: $(tail -n 1 <<<"$err")"
+      return 0
+    fi
+    sleep 5
+  done
 }
 [ "$was_sealed" = 1 ] && resync_external_secrets
 [ "$MODE" = unseal ] && exit 0
