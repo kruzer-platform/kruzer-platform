@@ -3,7 +3,9 @@
 # it creates the ruleset "main" or updates it in place, and sets the merge options.
 # The rule depends on the repo's kind, read from its topics (phase 2 plan D14, ADR 0018):
 #   platform component (topic kruzer-platform-component): the platform rule below, with
-#     the risk-tier check (human-approved for high, ADR 0017);
+#     the risk-tier check (human-approved for high, ADR 0017). One that is also a service
+#     (both topics: created from the template) requires "ci" and risk-tier only, since its
+#     bump PRs carry no other check;
 #   service (topic kruzer-service, without the platform one): a PR, the "ci" check (posted
 #     by GitHub Actions only) and 1 approving review from a code owner (CODEOWNERS: Juank),
 #     no bypass for anyone. The same rule as kruzer-portal's kruzer:protect-repo, which
@@ -17,15 +19,17 @@
 #   - squash merge only, auto-merge allowed, and the branch is deleted on merge.
 # Rulesets are free on public repos (the org is on the Free plan).
 # Usage: protect-main.sh <owner/repo> ["<check name>" ...]
-#   Without check names, a service requires "ci"; a platform repo, every job of the
-#   latest successful "ci" run of a pull request (so the list follows the repo's CI, and
-#   jobs that only run on main, such as publishing an image, are not required to merge).
+#   Without check names, a repo with the kruzer-service topic requires "ci"; any other
+#   platform repo, every job of the latest successful "ci" run of a pull request (so the
+#   list follows the repo's CI, and jobs that only run on main, such as publishing an
+#   image, are not required to merge).
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 require_tools gh jq
 
 [ $# -ge 1 ] || die "usage: $0 <owner/repo> [\"<required check>\" ...]"
 SLUG=$1; shift
+EXPLICIT_CHECKS=$#
 RULESET_NAME=main
 
 topics="$(gh api "repos/$SLUG/topics" --jq '.names[]')"
@@ -38,8 +42,11 @@ else
 fi
 log "$SLUG is a $KIND repo"
 
-# Services (ADR 0018): their CI's single aggregate check, which the bump PR posts too.
-if [ "$KIND" = service ] && [ $# -eq 0 ]; then set -- ci; fi
+# Repos created from the template, platform components too (ADR 0018): their CI's single
+# aggregate check, the only one the CI posts on its bump PRs.
+FROM_TEMPLATE=false
+if grep -qx kruzer-service <<<"$topics"; then FROM_TEMPLATE=true; fi
+if [ "$FROM_TEMPLATE" = true ] && [ $# -eq 0 ]; then set -- ci; fi
 
 if [ $# -eq 0 ]; then
   run="$(gh run list --repo "$SLUG" --workflow ci --event pull_request --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
@@ -51,19 +58,30 @@ fi
 
 # The risk-tier workflow (ADR 0017) is its own check, on platform repos: required as soon
 # as the repo has it. Services are gated by the code owner's review instead.
-if [ "$KIND" = platform ] && gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" >/dev/null 2>&1; then
-  has=false
-  for c in "$@"; do [ "$c" = risk-tier ] && has=true; done
-  [ "$has" = true ] || set -- "$@" risk-tier
+# Fails closed: only a real 404 means "no workflow", and a repo from the template without
+# it is refused, since its bump PRs (auto-merge, ci posted by the CI) would deploy with no
+# human. To merge the PR that adds the workflow: turn off auto-merge on the open bump PR,
+# pass "ci" explicitly, merge with [skip ci] in the squash message (main's CI would open a
+# new bump PR, with auto-merge on), and run this again without check names at once.
+if [ "$KIND" = platform ]; then
+  if err="$(gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" 2>&1 >/dev/null)"; then
+    has=false
+    for c in "$@"; do [ "$c" = risk-tier ] && has=true; done
+    [ "$has" = true ] || set -- "$@" risk-tier
+  elif [[ "$err" != *"HTTP 404"* ]]; then
+    die "could not check whether $SLUG has the risk-tier workflow: $err"
+  elif [ "$FROM_TEMPLATE" = true ] && [ "$EXPLICIT_CHECKS" -eq 0 ]; then
+    die "$SLUG has no .github/workflows/risk-tier.yml on its default branch: its bump PRs would deploy without approval"
+  fi
 fi
 
 [ "$(gh api "repos/$SLUG" --jq .visibility)" = public ] \
   || die "$SLUG is not public: rulesets need the Team plan on private repos (plan D1)"
 
-# risk-tier, and a service's ci, are commit statuses set by workflows: only the GitHub
-# Actions app (integration 15368) may satisfy them, not a token posting a status by hand
-# (ADR 0017, ADR 0018).
-checks="$(printf '%s\n' "$@" | jq -R --arg kind "$KIND" 'if . == "risk-tier" or ($kind == "service" and . == "ci") then {context: ., integration_id: 15368} else {context: .} end' | jq -s .)"
+# risk-tier, and the ci of a repo from the template, are commit statuses set by
+# workflows: only the GitHub Actions app (integration 15368) may satisfy them, not a token
+# posting a status by hand (ADR 0017, ADR 0018).
+checks="$(printf '%s\n' "$@" | jq -R --argjson template "$FROM_TEMPLATE" 'if . == "risk-tier" or ($template and . == "ci") then {context: ., integration_id: 15368} else {context: .} end' | jq -s .)"
 body="$(jq -n --arg name "$RULESET_NAME" --arg kind "$KIND" --argjson checks "$checks" '{
   name: $name,
   target: "branch",

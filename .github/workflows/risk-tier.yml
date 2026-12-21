@@ -14,6 +14,7 @@ name: risk-tier
 
 on:
   pull_request_target:
+    branches: [main]   # a PR to another branch must not set the status of a shared commit
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
@@ -54,15 +55,17 @@ jobs:
           }
           status pending "classifying"
 
-          # Changed paths from the API, renamed files with their old path too. The API
-          # lists at most 3000 files: if it lists fewer than the PR has, treat it as high.
-          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$work/names"
-          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .previous_filename // empty' > "$work/previous"
-          cat "$work/names" "$work/previous" > "$work/files"
-          expected="$(gh api "repos/$REPO/pulls/$PR" --jq .changed_files)"
-          listed="$(grep -c . "$work/names" || true)"
-          if [ "$listed" != "$expected" ]; then
-            echo "The API listed $listed of $expected changed files: high." > "$work/out"
+          # Changed paths of THIS commit against main, renamed files with their old path too.
+          # Not the PR's own file list: the status belongs to the commit, which another PR
+          # with another base (and a shorter list) can share, and the PR can be retargeted
+          # or pushed to while this runs (lesson 0037). The API lists at most 300 files:
+          # at that limit, treat it as high. main by its SHA: a tag could have the same name.
+          base="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+          gh api "repos/$REPO/compare/$base...$HEAD_SHA" > "$work/compare"
+          jq -r '.files[] | .filename, (.previous_filename // empty)' "$work/compare" > "$work/files"
+          listed="$(jq '.files | length' "$work/compare")"
+          if [ "$listed" -ge 300 ]; then
+            echo "The API listed $listed changed files, its limit: high." > "$work/out"
             tier=high
           elif [ -x scripts/risk-tier.sh ] && [ -f .github/risk-tiers ]; then
             scripts/risk-tier.sh .github/risk-tiers < "$work/files" > "$work/out"

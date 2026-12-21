@@ -773,7 +773,9 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   echo "Repos by kind and secret scoping"
   OWNER="$(values_cfg '.github.owner')"
   # Every repo of the org that is not archived has a kind (topic) and the ruleset of its
-  # kind: platform components need risk-tier; services need 1 code-owner review and no bypass.
+  # kind: platform components need risk-tier; one created from the template (both topics)
+  # exactly ci and risk-tier, only from GitHub Actions, and no bypass (ADR 0018); services
+  # need 1 code-owner review and no bypass.
   repos_by_kind() {
     local repo repos topics id rs bad=""
     # Read the list first: a failing or empty listing must fail the check, not skip it.
@@ -785,6 +787,8 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
       rs="$( [ -n "$id" ] && gh api "repos/$OWNER/$repo/rulesets/$id")"
       [ -n "$rs" ] || rs='{}'
       case ",$topics," in
+        *,kruzer-service,*,kruzer-platform-component,*|*,kruzer-platform-component,*,kruzer-service,*|*,kruzer-service,kruzer-platform-component,*|*,kruzer-platform-component,kruzer-service,*)
+          jq -e '.enforcement == "active" and (.bypass_actors | length == 0) and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | "\(.context) \(.integration_id)"] | sort == ["ci 15368", "risk-tier 15368"])' <<<"$rs" >/dev/null || bad="$bad $repo(platform, from template)" ;;
         *,kruzer-platform-component,*)
           jq -e '.enforcement == "active" and ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("risk-tier"))' <<<"$rs" >/dev/null || bad="$bad $repo(platform)" ;;
         *,kruzer-service,*)

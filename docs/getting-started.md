@@ -117,7 +117,7 @@ The `risk-tier` workflow (ADR 0017) runs on `pull_request_target`, which GitHub 
 
 1. https://github.com/organizations/kruzer-platform/settings → **Actions → Policies → New policy**.
 2. Name `allow-risk-tier-pull-request-target`, enforcement **Active**.
-3. Targets: the repositories `kruzer-platform` and `kruzer-portal`, workflow path `.github/workflows/risk-tier.yml`.
+3. Targets: the repositories `kruzer-platform`, `kruzer-portal` and `kruzer-agent-runtime`, workflow path `.github/workflows/risk-tier.yml`.
 4. Event rules: allow `pull_request_target`. Nothing else.
 
 No other workflow may use `pull_request_target` (`CLAUDE.md`, security rule 6).
