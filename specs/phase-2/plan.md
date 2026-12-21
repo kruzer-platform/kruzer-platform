@@ -81,6 +81,7 @@ The portal's image reaches the cluster through a bump PR in kruzer-platform (`cl
   - Cost: every service deploy waits for Juank's approval (phase 1's "commit → deployed in ~3 min" becomes "deployed ~3 min after approval"). **Long-term fix** (supersedes part of ADR 0012; revisit when approving bumps becomes a bottleneck, or with staging/prod on EKS): a separate config repo (e.g. `kruzer-deployments`) written only by a deploy identity, Argo CD multi-source apps, so bumps are automatic again; Kargo for promotion.
 - **D15 — Reserved namespaces**: `agent-runs` and `litellm` join `reservedNamespaces` of the `services` AppProject, so no service repo can deploy a policy or a pod there.
 - **D12 — The runtime repo is a platform component** (D14): it gets the `kruzer-platform-component` topic, the platform ruleset, the `risk-tier` workflow and its own `.github/risk-tiers` and `.github/approvers` (copied from kruzer-platform, like kruzer-portal). Juank adds it to the org's Actions policy for `pull_request_target` (one manual step in T9).
+  - **Its bump PRs** (found in T9, Juank's decision of 2026-12-16): the template's CI opens them with `GITHUB_TOKEN`, so `risk-tier` never runs on them and the platform ruleset would block every deploy. The ruleset requires only `ci` + `risk-tier` (`make protect-main` does it for repos with both topics), `deploy/` is high in the runtime's risk tiers, and Juank's `human-approved` on the bump PR runs the check and deploys (ADR 0018).
 
 ## 4. Assumptions Juank confirms before approving
 
