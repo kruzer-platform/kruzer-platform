@@ -59,8 +59,9 @@ jobs:
           # Not the PR's own file list: the status belongs to the commit, which another PR
           # with another base (and a shorter list) can share, and the PR can be retargeted
           # or pushed to while this runs (lesson 0037). The API lists at most 300 files:
-          # at that limit, treat it as high.
-          gh api "repos/$REPO/compare/main...$HEAD_SHA" > "$work/compare"
+          # at that limit, treat it as high. main by its SHA: a tag could have the same name.
+          base="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+          gh api "repos/$REPO/compare/$base...$HEAD_SHA" > "$work/compare"
           jq -r '.files[] | .filename, (.previous_filename // empty)' "$work/compare" > "$work/files"
           listed="$(jq '.files | length' "$work/compare")"
           if [ "$listed" -ge 300 ]; then

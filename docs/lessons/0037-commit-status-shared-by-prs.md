@@ -17,7 +17,7 @@ The tier was computed from one PR's file list, but a commit status belongs to th
 
 ## Fix
 
-The workflow runs only for PRs to `main` (`branches: [main]`) and classifies the event's head commit against `main` (`compare/main...<sha>`), so every run on a commit gives the same tier.
+The workflow runs only for PRs to `main` (`branches: [main]`) and classifies the event's head commit against `main` (`compare/<main's sha>...<sha>`), so every run on a commit gives the same tier.
 
 ## Prevention
 

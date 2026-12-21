@@ -61,7 +61,8 @@ fi
 # Fails closed: only a real 404 means "no workflow", and a repo from the template without
 # it is refused, since its bump PRs (auto-merge, ci posted by the CI) would deploy with no
 # human. To merge the PR that adds the workflow: turn off auto-merge on the open bump PR,
-# pass "ci" explicitly, merge, and run this again without check names.
+# pass "ci" explicitly, merge with [skip ci] in the squash message (main's CI would open a
+# new bump PR, with auto-merge on), and run this again without check names at once.
 if [ "$KIND" = platform ]; then
   if err="$(gh api "repos/$SLUG/contents/.github/workflows/risk-tier.yml" 2>&1 >/dev/null)"; then
     has=false
