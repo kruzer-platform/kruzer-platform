@@ -17,7 +17,7 @@ The forced resync (lesson 0005) annotates every `ExternalSecret`, and each write
 
 ## Fix
 
-`scripts/openbao-init.sh` retries the annotation itself for up to 3 minutes. If it still fails, it warns and goes on: External Secrets resyncs on its own later, and `make up` still waits for every `ExternalSecret`.
+`scripts/openbao-init.sh` retries the annotation itself for about 3 minutes. If it still fails, it warns, prints the command that forces the resync, and goes on. `make up` then waits 5 minutes for every `ExternalSecret`, but External Secrets alone may take ~16 (lesson 0005), so it can still end with an error: run the printed command, then `make up` again.
 
 ## Prevention
 
