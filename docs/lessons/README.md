@@ -80,3 +80,4 @@ PRs, plan sections, docs.
 | [0035](0035-medium-data-in-unprompted-scripts.md) | Data from a medium-tier file became code in scripts that run without a prompt | scripts | 2026-12-16 |
 | [0036](0036-github-token-prs-run-no-workflows.md) | A required check never runs on a PR opened with GITHUB_TOKEN | ci | 2026-12-21 |
 | [0037](0037-commit-status-shared-by-prs.md) | A commit status is shared by every PR with that head commit | ci | 2026-12-21 |
+| [0038](0038-eso-webhook-not-ready-after-vm-stop.md) | make up failed after a VM stop: the External Secrets webhook did not answer yet | secrets | 2026-12-21 |
