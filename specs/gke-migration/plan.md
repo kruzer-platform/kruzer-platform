@@ -1,6 +1,6 @@
 # GKE migration — Plan
 
-Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). **Amended again** on 2026-12-21 by Juank: the infra layer uses Terraform, not OpenTofu (D13, §4). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until the amendment is approved.
+Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). **Amended again** on 2026-12-21 by Juank: the infra layer uses Terraform, not OpenTofu (D13, §4); and on 2026-12-22 the region is `us-west4`, the cheapest for E2 Spot in Google's own catalog (D2, §3). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until the amendment is approved.
 
 **Motivation**: the decision doc [Kruzer local cluster capacity: decision](https://claude.ai/artifact/MeQr4yMYEksVXyev63G19g) (2026-12-11; private to Juank). Its numbers, for readers without access: the Mac VM (6 vCPUs, 9.7 GiB) uses 5.6–6.3 GiB at rest. The guest asks for ~1.1 cores, but qemu burns ~3 host cores and CPU pressure is still 15%. etcd's slow requests take 230–280 ms (100 ms expected). The control plane loses its leases and restarts in a loop: in 35 h there were 103 snapshot-controller, 78 CloudNativePG, 63 Cilium operator and 57 controller-manager restarts, with no OOM kills. The rest of phase 2 needs ~9.6 GiB of 9.7 GiB. Only a different host fixes both the CPU and the memory limit (option D: a cloud host).
 
@@ -72,59 +72,57 @@ Amended on 2026-12-15 (Juank): **amd64, and the cheapest Spot combination that f
 
 **Per-node overhead** (GKE's reservation for node pools created on 1.36, from [About GKE node sizing](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes); on 1.37+ it can only be lower): memory 25% of the first 4 GiB, 20% of the next 4, 10% of the next 8, 6% of the next 112, plus 100 MiB for eviction. CPU 6% of the first core, 1% of the next, 0.5% of the next 2, 0.25% above 4. So a 16 GiB node has 13.3 GiB allocatable, an 8 GiB one 6.1, a 32 GiB one 28.3; a 2-vCPU node 1.93 vCPU, a 4-vCPU one 3.92. T1 reads the real values from `kubectl describe node`.
 
-### Spot combinations (São Paulo, USD per hour)
+### Spot combinations (us-west4, USD per hour)
 
-Prices from [gcloud-compute.com](https://gcloud-compute.com/e2-highmem-2.html) (third party, updated 2026-12-13; Google's price pages did not render). E2's Spot price in São Paulo is ~21% of on-demand, against ~60% in us-central1: unusual, so **Juank confirms it in the pricing calculator at S1**. E2 prices are linear in vCPU and GiB, so the ranking of E2 rows holds if the level changes.
+Amended on 2026-12-22 (Juank: the cheapest region, since `staging` is not production). Prices are **Google's own**, read from the Cloud Billing Catalog API on 2026-12-22 (Compute Engine SKUs, USD): in `us-west4` (Las Vegas) E2 Spot is $0.00337 per vCPU-hour and $0.000454 per GiB-hour, ~14% of on-demand. The first version used São Paulo with third-party prices; the catalog's São Paulo price is $0.00753 and $0.001009, 2.2× more. E2 prices are linear in vCPU and GiB, so the ranking of the rows holds in any region; Spot prices change over time, so §17 records the price at T2.
+
+Cheapest regions for the pick below (1 × `e2-standard-4` + 1 × `e2-standard-2`, Spot, $/h): `us-west4` 0.0311, `europe-west10` 0.0492, `northamerica-northeast2` 0.0504, `southamerica-east1` 0.0694; `us-central1` and `us-east1` 0.1206. 43 regions offer E2 Spot.
 
 | Nodes (all Spot) | USD/h | Allocatable vCPU | Allocatable GiB | CPU (~4.2 requested) | Memory (~15 GiB) | Verdict |
 |---|---|---|---|---|---|---|
-| 2 × e2-highmem-2 (2 / 16) | 0.0594 | 3.86 | 26.6 | ✘ over 100% | 56% | Does not fit: CPU |
-| 1 × e2-highmem-4 (4 / 32) | 0.0594 | 3.92 | 28.3 | 94% (one node's system pods) | 51% | Does not fit: no CPU headroom, and one node, so a Spot reclaim takes everything |
-| 3 × e2-standard-2 (2 / 8) | 0.0660 | 5.79 | 18.3 | 81% (with a third node's system pods) | 85% | Does not fit: memory, and a sandbox's whole CPU barely fits on a 1.93-vCPU node |
-| **1 × e2-standard-4 + 1 × e2-standard-2** | **0.0661** | **5.85** | **19.4** | **72%** | **77%** | **Cheapest that fits** (memory under the 80% line) |
-| 2 × e2-standard-2 + 1 × e2-highmem-2 | 0.0737 | 5.79 | 25.5 | 81% | 61% | Fits tightly; three nodes, dearer than the pick |
-| 1 × e2-standard-4 + 1 × e2-highmem-2 | 0.0738 | 5.85 | 26.6 | 72% | 56% | Fits with more memory headroom: the first fallback (+$5.5/month always on) |
-| 1 × e2-standard-8 (8 / 32) | 0.0881 | 7.91 | 28.3 | 47% | 51% | Fits; one node, so a Spot reclaim takes everything |
-| 2 × e2-standard-4 (4 / 16) | 0.0882 | 7.84 | 26.6 | 54% | 56% | Fits with the most CPU; +$10.5/month always on |
-| 2 × n2d-highmem-2 (AMD, 2 / 16) | 0.1068 | 3.86 | 26.6 | ✘ | 56% | Does not fit: CPU; dearer |
-| 2 × n2d-standard-4 (AMD, 4 / 16) | 0.1582 | 7.84 | 26.6 | 54% | 56% | Fits; 1.8× the price of 2 × e2-standard-4 |
-| 2 × t2d-standard-4 (AMD, 4 / 16) | 0.1952 | 7.84 | 26.6 | 54% | 56% | Fits; 2.2× |
+| 2 × e2-highmem-2 (2 / 16) | 0.0280 | 3.86 | 26.6 | ✘ over 100% | 56% | Does not fit: CPU |
+| 1 × e2-highmem-4 (4 / 32) | 0.0280 | 3.92 | 28.3 | 94% (one node's system pods) | 51% | Does not fit: no CPU headroom, and one node, so a Spot reclaim takes everything |
+| 3 × e2-standard-2 (2 / 8) | 0.0311 | 5.79 | 18.3 | 81% (with a third node's system pods) | 85% | Does not fit: memory, and a sandbox's whole CPU barely fits on a 1.93-vCPU node |
+| **1 × e2-standard-4 + 1 × e2-standard-2** | **0.0311** | **5.85** | **19.4** | **72%** | **77%** | **Cheapest that fits** (memory under the 80% line) |
+| 2 × e2-standard-2 + 1 × e2-highmem-2 | 0.0347 | 5.79 | 25.5 | 81% | 61% | Fits tightly; three nodes, dearer than the pick |
+| 1 × e2-standard-4 + 1 × e2-highmem-2 | 0.0347 | 5.85 | 26.6 | 72% | 56% | Fits with more memory headroom: the first fallback (+$2.7/month always on) |
+| 1 × e2-standard-8 (8 / 32) | 0.0415 | 7.91 | 28.3 | 47% | 51% | Fits; one node, so a Spot reclaim takes everything |
+| 2 × e2-standard-4 (4 / 16) | 0.0415 | 7.84 | 26.6 | 54% | 56% | Fits with the most CPU; +$7.6/month always on |
 
-For reference, the first version's 2 × c4a-standard-4 (arm64) costs 0.2166. The same E2 machines cost ~1.8× more in us-central1 (for example 0.0804 vs 0.0441 for e2-standard-4).
+AMD machines (N2D, T2D) were 1.8–2.2× the price of the same E2 shapes in the first version's table, and are not repriced.
 
 ### Decision proposed (D2)
 
-**1 × `e2-standard-4` + 1 × `e2-standard-2`, Spot, amd64, in one zone of `southamerica-east1`**: two node pools (one machine type per pool), both with the Cilium taint. Memory at ~77% of the allocatable is close to the 80% line, but the estimate is conservative: the control plane's share of the Mac's 6.3 GiB and the double-counted sandboxes (3 GiB) are inside it.
+**1 × `e2-standard-4` + 1 × `e2-standard-2`, Spot, amd64, in one zone of `us-west4`**: two node pools (one machine type per pool), both with the Cilium taint. Memory at ~77% of the allocatable is close to the 80% line, but the estimate is conservative: the control plane's share of the Mac's 6.3 GiB and the double-counted sandboxes (3 GiB) are inside it.
 
 - **amd64**: the platform's and the portal's images are built for amd64 and arm64 already; the upstream charts' images are multi-arch. T1 checks that every image running on `local` has an amd64 manifest. ADR 0022 records that "arm64 everywhere" no longer holds.
 - **Two nodes, not one**: a Spot reclaim takes part of the cluster, not all of it, and Cilium's operator gets its two replicas (lesson 0013). If the `e2-standard-4` node is reclaimed, the cluster runs degraded (1.93 vCPU and 6.1 GiB, sandboxes Pending) until GKE recreates it, usually in minutes.
-- **The measured fallbacks** (one line in `clusters/staging/infra.yaml` each): if T7 measures memory requests or use above 80% of the allocatable, the `small` pool becomes an `e2-highmem-2` (+$0.0077/h, ~$5.5/month always on). If CPU requests go above ~85%, or a sandbox stays Pending for CPU, it becomes an `e2-standard-4` (+$0.0221/h).
-- **Not chosen, cheaper**: 2 × `e2-highmem-2` ($0.0594/h, −10%) would fit if a sandbox requested 0.5 CPU instead of 1. That changes phase 2's D9, so it is left to phase 2 to decide.
+- **The measured fallbacks** (one line in `clusters/staging/infra.yaml` each): if T7 measures memory requests or use above 80% of the allocatable, the `small` pool becomes an `e2-highmem-2` (+$0.0036/h, ~$2.7/month always on). If CPU requests go above ~85%, or a sandbox stays Pending for CPU, it becomes an `e2-standard-4` (+$0.0104/h).
+- **Not chosen, cheaper**: 2 × `e2-highmem-2` ($0.0280/h, −10%) would fit if a sandbox requested 0.5 CPU instead of 1. That changes phase 2's D9, so it is left to phase 2 to decide.
 - **E2's vCPUs are hyperthreads** under dynamic resource management, but there is no nested hypervisor like the qemu one that caused the decision doc's restart loop.
-- **São Paulo**: about 30–40 ms from Buenos Aires, against ~140 ms for us-east1, and E2 Spot is cheaper there than in us-central1 or us-east1. It is a large region, so its Spot capacity pool is deep.
+- **`us-west4` (Las Vegas)**, amended on 2026-12-22: the cheapest E2 Spot region, at less than half São Paulo's price. The cost is latency from Buenos Aires: ~180 ms (an estimate, not measured), against ~35 ms for São Paulo. It is felt only in the UIs and `kubectl`; the agents call GitHub and Anthropic, both in the US. It is a smaller region than us-central1, so its Spot pool may be shallower and reclaims more frequent: T1 records what it sees, and the risks (§15) say what then. São Paulo (`southamerica-east1`) is the fallback, one line in `clusters/staging/infra.yaml`.
 - **Disks**: E2 takes Persistent Disk, so GKE's default `standard-rwo` StorageClass (pd-balanced, `WaitForFirstConsumer`, expansion allowed) is used as it is. pd-balanced's minimum size is 10 GiB, so a smaller PVC is billed as 10 GiB (T1 confirms).
 
 Other costs: the GKE management fee is $0.10/h, and the free tier credit of **$74.40/month per billing account covers one zonal cluster**, so the control plane is free. Other prices, all from Google's pages:
 
 - Regional forwarding rule (the public load balancer): $0.025/h, about $18/month, also while the nodes are at zero.
 - External IP on a Spot VM: $0.0025/h.
-- pd-balanced disk: $0.15 per GB-month in São Paulo.
+- pd-balanced disk: $0.11 per GB-month in `us-west4` (catalog).
 - Cloud KMS: $0.06 per key version per month.
 - GCS: cents for a few GB of backups.
 
 ### How long the USD 300 credit lasts
 
-The free trial credit expires **90 days after signup**, whatever is left. "Scheduled" means the nodes run ~260 h/month (12 h × 5 days) and sleep the rest (§9). Fixed costs are the forwarding rule ($18), ~110 GiB of disks ($16.5: 2 × 30 GiB boot, plus Prometheus, OpenBao and three Postgres volumes at pd-balanced's 10 GiB minimum), the nodes' external IPs ($3.7 always on, $1.3 scheduled), and KMS, GCS and egress (~$3).
+The free trial credit expires **90 days after signup**, whatever is left. "Scheduled" means the nodes run ~260 h/month (12 h × 5 days) and sleep the rest (§9). Fixed costs are the forwarding rule ($18), ~110 GiB of disks ($12: 2 × 30 GiB boot, plus Prometheus, OpenBao and three Postgres volumes at pd-balanced's 10 GiB minimum), the nodes' external IPs ($3.7 always on, $1.3 scheduled), and KMS, GCS and egress (~$3).
 
 | | Nodes / month | Fixed / month | Total / month | USD 300 lasts |
 |---|---|---|---|---|
-| **e2-standard-4 + e2-standard-2, always on (730 h)** | $48 | $41 | **~$90** | **the whole 90 days** (~$265 used) |
-| **e2-standard-4 + e2-standard-2, scheduled (260 h)** | $17 | $39 | **~$56** | the whole 90 days (~$166 used) |
-| e2-standard-4 + e2-highmem-2 (first fallback), always on / scheduled | $54 / $19 | $41 / $39 | ~$95 / ~$58 | the whole 90 days |
-| 2 × e2-standard-4, always on | $64 | $41 | ~$106 | ~86 days |
-| 2 × e2-standard-4, scheduled | $23 | $39 | ~$62 | the whole 90 days |
+| **e2-standard-4 + e2-standard-2, always on (730 h)** | $23 | $37 | **~$60** | **the whole 90 days** (~$180 used) |
+| **e2-standard-4 + e2-standard-2, scheduled (260 h)** | $8 | $34 | **~$42** | the whole 90 days (~$126 used) |
+| e2-standard-4 + e2-highmem-2 (first fallback), always on / scheduled | $25 / $9 | $37 / $34 | ~$62 / ~$43 | the whole 90 days |
+| 2 × e2-standard-4, always on / scheduled | $30 / $11 | $37 / $34 | ~$67 / ~$45 | the whole 90 days |
 
-After the credit, it is Juank's money: **~$56/month scheduled, ~$90 always on**. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
+After the credit, it is Juank's money: **~$42/month scheduled, ~$60 always on**. The fixed part (mostly the forwarding rule and the disks) is now most of the bill. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
 
 ## 4. Infra layer: `infra/gke/` (Terraform)
 
@@ -254,7 +252,7 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
   - An agent run on the lost node fails and is retried by the runtime, as phase 2 plans.
   - T11 simulates it with `gcloud compute instances delete` of one node, then `make verify`, and the Postgres data is checked (criterion 7).
 - **Sleep (criterion 11)**:
-  - `make sleep ENV=staging` resizes both node pools to 0. The control plane is free. The boot disks go with the nodes; the PVC disks (~50 GiB billed), the forwarding rule and the bucket keep costing ~$29/month. The table in §3 counts boot disks as fixed, so its scheduled rows are ~$6 high.
+  - `make sleep ENV=staging` resizes both node pools to 0. The control plane is free. The boot disks go with the nodes; the PVC disks (~50 GiB billed), the forwarding rule and the bucket keep costing ~$25/month. The table in §3 counts boot disks as fixed, so its scheduled rows are ~$4 high.
   - Draining must not hang: a single-instance CloudNativePG cluster creates a PodDisruptionBudget for its primary by default, which blocks the drain on `make sleep` and on surge upgrades (GKE waits up to an hour). On `staging`, the Postgres clusters set `enablePDB: false`: a short Postgres outage while the nodes go is expected in a dev environment.
   - `make wake ENV=staging` brings each pool back to its `node_count` and waits for `make verify`'s first checks.
   - **No automatic schedule in this plan**: the budget alert is the guard. A nightly sleep with Cloud Scheduler is easy to add later if Juank forgets to sleep it.
@@ -353,8 +351,8 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 4. Install the tools on the Mac: `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin`, `brew install hashicorp/tap/terraform`.
 5. `gcloud auth login` and `gcloud auth application-default login` (Terraform uses the second). `gcloud config set project <project-id>` and `gcloud auth application-default set-quota-project <project-id>` (the Billing Budgets API needs it).
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/staging/billing-account`, mode 600: `mkdir -p ~/.kruzer/staging && chmod 700 ~/.kruzer/staging`, then paste it with an editor.
-7. Check the CPU quota in `southamerica-east1`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
-8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, São Paulo. Write the numbers in the PR if they differ from §3 (São Paulo's E2 Spot looked unusually cheap).
+7. Check the CPU quota in `us-west4`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
+8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, `us-west4`. Write the numbers in the PR if they differ from §3 (read from Google's catalog on 2026-12-22).
 9. Choose the budget value (§9); T2 creates it.
 
 **S2 — Domain and Cloudflare** (~20 min, plus DNS propagation)
@@ -395,8 +393,8 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 ## 15. Risks
 
 - **An image has no amd64 build** → T1 lists every image running on `local` and checks its manifest; a missing one is built multi-arch before PR 3.
-- **The estimates in §3 are low** (GKE's system pods, the staging-only components) → T1 measures allocatable and system requests, T7 the whole cluster; the fallbacks are an `e2-highmem-2` for memory (+$5.5/month always on) or a second `e2-standard-4` for CPU (+$16/month) (§3).
-- **E2 Spot capacity in São Paulo dries up** (nodes not recreated) → the pools also allow on-demand as a fallback; Juank decides if it happens (`e2-standard-4` on-demand is $0.2127/h against $0.0441 Spot).
+- **The estimates in §3 are low** (GKE's system pods, the staging-only components) → T1 measures allocatable and system requests, T7 the whole cluster; the fallbacks are an `e2-highmem-2` for memory (+$2.7/month always on) or a second `e2-standard-4` for CPU (+$7.6/month) (§3).
+- **E2 Spot capacity in `us-west4` dries up, or its price rises** (nodes not recreated, or the bill off §3) → move to the next cheapest region (§3), or allow on-demand; Juank decides if it happens (`e2-standard-4` on-demand is $0.1509/h against $0.0207 Spot in `us-west4`). The budget alert catches a price rise.
 - **The credit runs out early if the cluster is left on** → the budget alert, and `make sleep`.
 - **Tailscale outage** → the UIs are unreachable, but the platform keeps running. Emergency access: `kubectl port-forward` through the DNS endpoint.
 - **GitHub changes its hook IP ranges** → `make verify` compares the load balancer's source ranges with `api.github.com/meta` and fails if they differ.
@@ -407,7 +405,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | # | Decision | Proposed |
 |---|---|---|
 | D1 | CNI | Our own Cilium, no Dataplane V2 (§2) |
-| D2 | Nodes, architecture, region | Amended: 1 × `e2-standard-4` + 1 × `e2-standard-2` Spot, amd64, `southamerica-east1`, the cheapest combination that fits (§3); the second node becomes an `e2-highmem-2` or an `e2-standard-4` if T7's measurements say so |
+| D2 | Nodes, architecture, region | Amended: 1 × `e2-standard-4` + 1 × `e2-standard-2` Spot, amd64, `us-west4` (amended on 2026-12-22, was `southamerica-east1`: the cheapest E2 Spot region in Google's catalog), the cheapest combination that fits (§3); the second node becomes an `e2-highmem-2` or an `e2-standard-4` if T7's measurements say so |
 | D3 | `infra-down` keeps the foundation (KMS, buckets) | Yes, and `infra-destroy CONFIRM=staging` removes it. A deviation from criterion 1 (§4) |
 | D4 | Cluster API access | DNS-based endpoint with IAM, no public IP endpoint (§4) |
 | D5 | Exposure | UIs on the tailnet only (Tailscale, free), only the webhook host public (§6) |
