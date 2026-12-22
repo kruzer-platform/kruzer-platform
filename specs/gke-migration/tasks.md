@@ -123,10 +123,12 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
 
 - [ ] **T8 — The Go template deploys to `staging`** (plan §10)
   - `deploy/overlays/staging` in the skeleton. The CI's bump PR sets the tag in every dev overlay (`local`, `staging`). `check-bump.sh` accepts exactly those files. The template's `AGENTS.md` says so.
+  - **`kruzer-agent-runtime`** (created before this, plan §10), its own PR: `deploy/overlays/staging`, and its `ci.yml` bump, `scripts/check-bump.sh` and `scripts/risk-check.sh` (with `.github/risk-tiers`, `deploy/` stays high) cover both overlays, as the template now does.
   - Verify:
     - The template's own tests pass.
     - A bump that also touches another file is refused by `check-bump.sh` (seen once).
     - `make verify-e2e ENV=staging` creates a service, waits at its bump PR (👤 Juank approves), sees it `Healthy` on `staging`, and archives it.
+    - The runtime's next bump PR sets the same tag in `local` and `staging` (👤 Juank approves it), and the Application `kruzer-agent-runtime` is `Synced`/`Healthy` on `staging`.
 
 ## PR 5 — `kruzer-platform` · `infra/gke-data`
 
