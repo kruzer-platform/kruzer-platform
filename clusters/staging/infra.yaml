@@ -1,0 +1,37 @@
+# Infra layer config for the "staging" environment (GKE). Read only by infra/<provider>/:
+# infra/gke/*.sh and both Terraform modules (yamldecode). Nothing here is secret: the billing
+# account ID stays in ~/.kruzer/staging/billing-account (plan §4).
+provider: gke
+
+gcp:
+  project: kruzer-staging
+  region: us-west4     # the cheapest E2 Spot region (plan §3, D2); fallback southamerica-east1
+  zone: us-west4-a
+
+# Monthly budget on the billing account, alerts at 50/90/100% and on the forecast (plan §9, D9).
+budget:
+  usd: 70
+
+cluster:
+  name: kruzer-staging
+  kubernetesVersion: "1.36"   # minimum; minor upgrades are a PR changing this (plan §4)
+  network:
+    nodesCidr: 10.0.0.0/20
+    podsCidr: 10.48.0.0/14      # Cilium's ipv4NativeRoutingCIDR (T3)
+    servicesCidr: 10.52.0.0/20
+  bootDiskGb: 30
+  # Spot, one machine type per pool (plan §3, D2). Fallbacks: small → e2-highmem-2 (memory)
+  # or e2-standard-4 (CPU). nodeCount is ignored by Terraform after creation (make sleep).
+  nodePools:
+    - name: general
+      machineType: e2-standard-4
+      nodeCount: 1
+    - name: small
+      machineType: e2-standard-2
+      nodeCount: 1
+
+# Kubernetes ServiceAccounts (<namespace>/<name>) that write Postgres backups to the backup
+# bucket through Workload Identity: one per CloudNativePG cluster (plan §7, T1 f).
+backupWriters:
+  - litellm/litellm-db
+  - backstage/portal-db

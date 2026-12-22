@@ -9,10 +9,10 @@ CLUSTER_DIR := clusters/$(ENV)
 PROVIDER     = $(shell yq -e '.provider' $(CLUSTER_DIR)/infra.yaml 2>/dev/null)
 TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl
 
-export ENV KRUZER_HOME
+export ENV KRUZER_HOME CONFIRM
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down infra-destroy platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -86,6 +86,10 @@ infra-up: ## Create or start the cluster of ENV and write the contract
 
 infra-down: ## Destroy the cluster of ENV
 	$(call infra_dispatch,down)
+
+infra-destroy: ## Destroy the cluster of ENV and what outlives it (backups, budget): CONFIRM=<ENV>
+	@test "$(CONFIRM)" = "$(ENV)" || { echo "this deletes the backups of '$(ENV)': run it as make infra-destroy ENV=$(ENV) CONFIRM=$(ENV)"; exit 1; }
+	$(call infra_dispatch,destroy)
 
 # ---- Platform layer: provider-agnostic, reads only the infra contract ---------
 

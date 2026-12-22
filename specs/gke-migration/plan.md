@@ -521,3 +521,19 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Cleanup**: deleting the Tailscale operator leaves its own device on the tailnet. The spike removed it through the API, with the same OAuth client.
 
 **Spike cleanup**: the cluster, the VPC and its firewall rules, the PVC disks (namespaces deleted before the cluster), the bucket (with its IAM bindings), the KMS key's IAM bindings, the key version (`DESTROY_SCHEDULED`; the empty key ring `kruzer-spike` stays, at no cost), the tailnet devices, and the `kruzer-spike` entry `gcloud` wrote to `~/.kube/config`.
+
+**T2 — `infra/gke/` in Terraform** (2026-12-22, Terraform 1.17.3, google provider 8.12.0). The cluster came up as 1.36.6-gke.1403000 on `regular`. Spot prices in the catalog on the day: $0.00337 per vCPU-hour and $0.000454 per GiB-hour in `us-west4`, as §3 says. Deviations and findings:
+
+- **The parameters live only in `clusters/staging/infra.yaml`**: both modules read it with `yamldecode(file(var.infra_config))`. No tfvars file, and nothing repeated. It also holds the VPC's CIDRs (pods `10.48.0.0/14`, T3's `ipv4NativeRoutingCIDR`) and the CNPG ServiceAccounts that write backups (`backupWriters`). The cluster module reads the foundation's outputs (bucket, project number, nodes' identity) through `terraform_remote_state`.
+- **The nodes have their own service account** (`kruzer-nodes`, `roles/container.defaultNodeServiceAccount` only, in the foundation), not the Compute Engine default one, which can hold Editor on the project. Not in §4: a hardening default, for Juank to confirm in the PR.
+- **A maintenance window**: a maintenance exclusion is refused without one. The window is daily, 4 h from 08:00 UTC (05:00 in Buenos Aires). The "no minor upgrades" exclusion ends at 1.36's end of support, 2027-08-09 (`UNTIL_END_OF_SUPPORT`).
+- **No default node pool**: on 1.36.4+ `remove_default_node_pool` is deprecated; leaving out `initial_node_count` and `node_config` creates none.
+- **`up.sh` enables the Cloud Resource Manager API with `gcloud`** before Terraform, next to the state bucket: the provider reads the project through it before it can enable anything.
+- **Budget credit types**: the API refuses `FEE_UTILIZATION_OFFSET`, and silently drops `RESELLER_MARGIN` (a reseller-only type), so a second run re-added it every time. The list is the six that hold: committed-use (both), `DISCOUNT`, `FREE_TIER`, `SUBSCRIPTION_BENEFIT` and sustained-use. `PROMOTION` stays out. Which type the GKE free tier credit shows up as is read in the billing report once a month has cost (T7).
+- **The billing account ID leaked through the budget's resource ID** (`billingAccounts/<ID>/budgets/<uuid>`), which `sensitive` does not cover: lesson 0038. The foundation's Terraform output goes through a filter.
+- **`make lint` steps 6 and 7 skip an environment with only `infra.yaml`**: `staging` has no `values.yaml` until T4.
+- **Criterion 1's cycle, run once before any data**:
+  - `make infra-down` destroyed the cluster module's 10 resources, and the foundation and its budget stayed.
+  - `make infra-up` recreated the cluster, with "No changes" for the foundation.
+  - `make infra-destroy ENV=staging CONFIRM=staging` destroyed both modules (10 + 12); only the state bucket stayed.
+  - `make infra-up` recreated everything, and a second run reported "No changes" for both modules.

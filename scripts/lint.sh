@@ -51,6 +51,30 @@ else
   fail "shellcheck"
 fi
 
+# --- 2b. Terraform: formatted, valid, exact versions (plan §4) ------------------
+tf_dirs=""
+while IFS= read -r f; do
+  d="$(dirname "$f")"
+  case " $tf_dirs " in *" $d "*) ;; *) tf_dirs="$tf_dirs $d" ;; esac
+done < <(repo_files 'infra/*.tf')
+if [ -n "$tf_dirs" ]; then
+  require_tools terraform
+  tf_ok=1
+  for d in $tf_dirs; do
+    # Exact pins only: required_version and every provider version start with "=".
+    if grep -nE '^[[:space:]]*(required_version|version)[[:space:]]*=[[:space:]]*"[^="]' "$d"/*.tf; then
+      fail "$d: Terraform or provider version not exact (\"= x.y.z\")"; tf_ok=0
+    fi
+    terraform -chdir="$d" fmt -check >/dev/null || { fail "$d: terraform fmt -check (run terraform fmt)"; tf_ok=0; }
+    # The committed lock file decides the providers; no backend, so no cloud access.
+    if ! terraform -chdir="$d" init -backend=false -input=false -lockfile=readonly >/dev/null; then
+      fail "$d: terraform init (lock file)"; tf_ok=0; continue
+    fi
+    terraform -chdir="$d" validate -no-color >/dev/null || { fail "$d: terraform validate"; tf_ok=0; }
+  done
+  [ "$tf_ok" = 1 ] && pass "terraform fmt, validate and exact versions ($(echo "$tf_dirs" | wc -w | tr -d ' ') modules)"
+fi
+
 # --- 3. Pinned versions (CLAUDE.md: nothing floating) -------------------------
 pin_ok=1
 for env_dir in clusters/*/; do
@@ -174,6 +198,7 @@ fi
 # github.owner in clusters/<env>/values.yaml. Docs and specs may mention it.
 owner_ok=1
 for env_dir in clusters/*/; do
+  [ -f "$env_dir/values.yaml" ] || continue   # infra only so far (its overlay comes later)
   owner="$(yq -r '.github.owner // ""' "$env_dir/values.yaml" 2>/dev/null)"
   [ -n "$owner" ] || { fail "$env_dir/values.yaml: github.owner is missing"; owner_ok=0; continue; }
   while IFS= read -r f; do
@@ -189,6 +214,7 @@ done
 # --- 7. Environment identity: every environment names itself (plan §5.1) --------
 ident_ok=1
 for env_dir in clusters/*/; do
+  [ -f "$env_dir/values.yaml" ] || continue
   for key in .env .cluster.name; do
     [ -n "$(yq -r "$key // \"\"" "$env_dir/values.yaml")" ] || { fail "$env_dir/values.yaml: $key is missing"; ident_ok=0; }
   done
