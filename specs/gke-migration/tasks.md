@@ -25,14 +25,14 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - Every spike KMS key version is `DESTROY_SCHEDULED`.
 
 - [ ] **T2 — `infra/gke/` in Terraform: foundation and cluster** (plan §4, §7, §9)
-  - **`foundation/`**: APIs, the KMS key ring (with its generation) and key, the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding promotional credits so it tracks the real cost while the credit lasts; billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
+  - **`foundation/`**: APIs, the KMS key ring (with its generation) and key, the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding only the promotional credit so it tracks the real cost while the credit lasts: `INCLUDE_SPECIFIED_CREDITS` with every credit type but `PROMOTION`, never `EXCLUDE_ALL_CREDITS`, which would also drop GKE's free tier credit (plan §9); billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
   - **`cluster/`**: VPC, the zonal cluster (no Dataplane V2, IP endpoint off and DNS endpoint on, Workload Identity, system-only logging, no managed Prometheus, a "no minor upgrades" maintenance exclusion), the two Spot node pools of plan §3 with the Cilium taint and pd-balanced boot disks, the static IP, and the Workload Identity grants (after the cluster).
   - The state bucket is created by `up.sh` if missing. `clusters/staging/infra.yaml` holds every non-secret parameter. Versions are pinned (providers, `required_version`), and `.terraform.lock.hcl` is committed.
   - `.gitignore` already covers `*.tfstate*` and `.terraform/`.
   - `make lint` gains `terraform fmt -check` and `terraform validate` (after `terraform init -backend=false`) for `infra/gke/*`. CI installs the Terraform version in `required_version` with `hashicorp/setup-terraform`, pinned by full commit SHA. `.terraform.lock.hcl` holds hashes for `darwin_arm64` and `linux_amd64` (`terraform providers lock -platform=…`), so CI and the Mac agree.
   - Verify:
     - `make infra-up ENV=staging` creates everything. A second run reports "No changes" for both modules (idempotent).
-    - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units)'` prints its name and amount, and never the account ID. `terraform plan` output does not contain the billing account ID (`grep -c` = 0).
+    - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units,budgetFilter.creditTypesTreatment,budgetFilter.creditTypes)'` prints its name, amount, `INCLUDE_SPECIFIED_CREDITS` and a credit list without `PROMOTION`, and never the account ID. `terraform plan` output does not contain the billing account ID (`grep -c` = 0).
     - The KMS key exists, and only the OpenBao principal has `cryptoKeyEncrypterDecrypter` (`gcloud kms keys get-iam-policy`).
     - The bucket has public access prevention `enforced`.
     - `terraform validate` fails on a deliberately broken file (seen once).
