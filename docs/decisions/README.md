@@ -42,7 +42,7 @@ What becomes easier or harder; what it commits us to.
 | [0003](0003-cilium-cni.md) | Cilium as the CNI | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0004](0004-argocd-app-of-apps.md) | Self-managed Argo CD, app of apps, layered values | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0005](0005-one-argocd-per-cluster.md) | One Argo CD per cluster (pull-based) | Accepted | 2026-12-01 |
-| [0006](0006-secrets-eso-neutral-stores.md) | Secrets: External Secrets with neutral stores; platform and service stores split | Accepted (backend for `staging` superseded by 0024) | Phase 0; split on 2026-12-01 |
+| [0006](0006-secrets-eso-neutral-stores.md) | Secrets: External Secrets with neutral stores; platform and service stores split | Accepted (extended by 0024) | Phase 0; split on 2026-12-01 |
 | [0007](0007-github-org-public-repos.md) | GitHub organization kruzer-platform, public platform repos, rulesets | Accepted | 2026-12-01 |
 | [0008](0008-github-app.md) | The kruzer-platform-app GitHub App | Accepted | 2026-12-01 |
 | [0009](0009-ghcr-pull-secret-everywhere.md) | GHCR with a pull secret in every namespace | Accepted | 2026-12-01 |

@@ -1,6 +1,6 @@
 # 0006. Secrets: External Secrets with neutral stores; platform and service stores split
 
-- **Status**: Accepted; its backend choice for `staging` is superseded by [0024](0024-secrets-source-on-the-mac-backend-per-environment.md)
+- **Status**: Accepted (extended by [0024](0024-secrets-source-on-the-mac-backend-per-environment.md): a backend per environment)
 - **Date**: Phase 0; split on 2026-12-01
 - **Current state** (amended 2026-12-10, see the update below): [`docs/architecture.md`, "Architecture decisions taken in phase 1"](../architecture.md#architecture-decisions-taken-in-phase-1)
 

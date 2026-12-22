@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-22
-- **Supersedes**: the backend choice of [0006](0006-secrets-eso-neutral-stores.md) for `staging` (its stores and their isolation stay)
+- **Extends**: [0006](0006-secrets-eso-neutral-stores.md) with a backend per environment (its stores and their isolation stay). It replaces the GKE plan's first §7 (OpenBao on `staging`), which no ADR had recorded.
 - **Current state**: [`docs/architecture.md`, "Decisions made"](../architecture.md#decisions-made) (secrets); planned in the [GKE migration plan](../../specs/gke-migration/plan.md) §7, not built yet
 
 ## Context
@@ -34,11 +34,12 @@ Where secrets came from was also split:
   - `staging`: **GCP Secret Manager**, read through Workload Identity;
   - `prod`: AWS Secrets Manager, when `prod` is planned.
   - `staging` has no OpenBao, no KMS key and no auto-unseal.
-- **Keys use `_` between their parts on every backend** (`platform_litellm_postgres`), because Secret Manager IDs cannot hold `/`. The `ExternalSecret`s are the same files in every environment.
-- **Isolation as in ADR 0006**:
+- **Keys use `_` between their parts on every backend** (plan D16, proposed by Claude and approved by Juank's merge of this ADR) (`platform_litellm_postgres`), because Secret Manager IDs cannot hold `/`. The `ExternalSecret`s are the same files in every environment.
+- **Isolation as in ADR 0006** (plan D17, proposed by Claude and approved by Juank's merge of this ADR):
   - On Secret Manager, each secret is bound to one principal: ESO's ServiceAccount for `platform_*`, and the service's own `default` ServiceAccount for `services_<ns>_*`.
-  - `services_shared_*` is readable by the cluster's ServiceAccounts.
-  - No project-wide role.
+  - `services_shared_*` is readable by the ServiceAccounts of this one cluster, and only catalog entries marked `clusterWide` may go there.
+  - No project-wide role. The bindings, not the stores, are the boundary: any pod running as a bound ServiceAccount can call Secret Manager directly, so untrusted workloads keep egress to the metadata server blocked.
+  - The `staging` project hosts exactly one cluster, because a binding to a Kubernetes ServiceAccount holds in every cluster of the project.
 - **An encrypted backup of `~/.kruzer/`** (`age`, with a passphrase) with a tested restore, because the Mac becomes a single point of failure for every secret.
 
 ## Consequences

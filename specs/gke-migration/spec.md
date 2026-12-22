@@ -16,7 +16,7 @@ Move Kruzer's development environment from RKE2 on a Multipass VM (the Mac) to *
 
 The decision doc "Kruzer local cluster capacity: decision" (2026-12-11) measured that the Mac VM cannot hold the platform: the VM's vCPUs are not scheduled on time (etcd slow requests at 230–280 ms vs ~100 ms expected), the control plane loses its leases and restarts in a loop (lessons 0029, 0033), and the rest of phase 2 needs ~9.6 GiB of a 9.7 GiB VM. A managed control plane removes the etcd problem from our side, and dedicated cloud nodes remove the memory limit.
 
-Why GKE: the GKE free tier credit covers the management fee of one zonal (or Autopilot) cluster per billing account, so only nodes are paid; new accounts get USD 300 in credits. The cluster stays **cloud-agnostic**: OpenBao and CloudNativePG stay inside it; only the infra layer is provider-specific.
+Why GKE: the GKE free tier credit covers the management fee of one zonal (or Autopilot) cluster per billing account, so only nodes are paid; new accounts get USD 300 in credits. The cluster stays **cloud-agnostic**: OpenBao and CloudNativePG stay inside it; only the infra layer is provider-specific. *(Amended 2026-12-22: CloudNativePG stays inside; `staging`'s secrets backend is GCP Secret Manager, holding copies of values whose source of truth is the Mac.)*
 
 **When**: after phase 2's T8 and T9 are closed with the Mac mitigation (option A of the decision doc), and **before T10**.
 
@@ -53,7 +53,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
   | Argo CD, Grafana dashboards, configs, catalog, TechDocs | none (rebuilt from Git) | nothing |
   | Images | GHCR, outside any cloud | nothing |
   | Secrets *(amended 2026-12-22)* | **source of truth on the Mac**: `~/.kruzer/shared/secrets/` and `~/.kruzer/<env>/secrets/`, provided and generated alike; the clusters' backends (OpenBao on `local`, Secret Manager on `staging`) hold copies | re-seeded from the Mac by `make up`; **encrypted backup of `~/.kruzer/`** with a tested restore |
-  | LiteLLM Postgres | spend logs, keys (keys re-synced from OpenBao) | CNPG backups to the bucket; `pg_dump`/`pg_restore` for small moves |
+  | LiteLLM Postgres | spend logs, keys (keys re-synced from the secrets backend; amended 2026-12-22) | CNPG backups to the bucket; `pg_dump`/`pg_restore` for small moves |
   | Runtime Postgres (phase 2) | run records | CNPG backups |
   | Backstage Postgres | scaffolder history | optional |
   | Prometheus | metrics | not migrated |
@@ -99,7 +99,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 3. The portability lint passes; nothing GKE-specific outside `infra/gke/` and `clusters/gke/`.
 4. Phase 2's CNI requirement holds: a test pod with a Cilium FQDN policy reaches only the allowed hosts.
 5. The UIs are reachable only as decided (TLS everywhere, no plain HTTP); the GitHub OAuth sign-in works on the real domain.
-6. *(amended 2026-12-22)* Every `ExternalSecret` on `staging` reads Secret Manager through Workload Identity, and resyncs without manual steps after ESO's pod or node is deleted. A service namespace cannot read a platform secret or another service's secret. `local` keeps working on OpenBao.
+6. *(amended 2026-12-22)* Every `ExternalSecret` on `staging` reads Secret Manager through Workload Identity, and picks up a new value without manual steps after ESO's pod or node was down (a version written while ESO is stopped reaches the Kubernetes Secret). A service namespace cannot read a platform secret or another service's secret. `local` keeps working on OpenBao.
 7. Deleting a node by hand (simulated Spot reclaim) recovers without manual steps; data in Postgres survives.
 8. CloudNativePG backups land in the bucket; a restore into a new Postgres cluster is tested.
 9. LiteLLM's spend history from the Mac appears in GKE (same totals per key).

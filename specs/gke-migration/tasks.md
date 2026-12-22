@@ -87,20 +87,21 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - the `make up`/`make secret-load` dispatch on `components.secretStores.backend`;
     - OpenBao off on `staging`.
   - **`~/.kruzer/` backup**: `make home-backup`, `make home-restore-test` and `make home-restore` with `age` (plan §7). `age` joins `check-tools`. Documented in `docs/operations.md`.
-  - Verify:
-    - The layout: `find ~/.kruzer -path '*/secrets*' \( -type f ! -perm 600 -o -type d ! -perm 700 \)` prints nothing. `~/.kruzer/secrets/` no longer exists. Every catalog entry for `local` and `shared` has its file (a check prints the missing names, never values). `make up` refuses a secrets file made `644` (seen once).
-    - `make lint` passes, and fails on an `ExternalSecret` key planted outside the catalog (seen once).
-    - On `local`: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
-    - On `staging`, Secret Manager holds every catalog target (`gcloud secrets list`, names only). Their values are `staging`'s own: for each generated value, the SHA-256 of the staging file differs from the local file's, compared by hash, never printed. The shared values are equal by hash.
-    - A second `make up ENV=staging` adds no secret version (`gcloud secrets versions list` counts before and after).
-    - No project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind).
-    - Criterion 6:
-      - every `ExternalSecret` on `staging` is `Ready`;
-      - after `kubectl delete pod` of ESO, they are all `Ready` again within 5 min with no command run;
-      - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs (seen once each);
+  - Verify (no value is ever printed: every comparison is by hash or by count):
+    - **The layout**: `find ~/.kruzer -path '*/secrets*' \( -type f ! -perm 600 -o -type d ! -perm 700 \)` prints nothing. `~/.kruzer/secrets/` no longer exists. Every catalog entry for `local` and `shared` has its file (a check prints the missing names). `make up` refuses a secrets file made `644`, and separately a secrets folder made `755` (seen once each).
+    - **The catalog** (each seen failing once on a planted entry): `make lint` passes, and fails on an `ExternalSecret` key outside the catalog, on a name or key part with `_`, on a name that is not a plain name (`../x`, `-x`), and on a `services_shared_*` target whose entry is not `clusterWide: true`. `secrets-generate.sh` fails on an unknown generator name.
+    - **Generation**: a second `secrets-generate.sh` run leaves every file's SHA-256 unchanged (it never replaces a value). A value typed at `make secret-load`'s prompt is in `~/.kruzer/<env>/secrets/<name>` with mode 600 before it reaches the backend.
+    - **`local`**: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
+    - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's field equals the Mac file's (the loader's own comparison). Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
+    - **IAM**: no project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind). `gcloud container clusters list` in the project shows exactly one cluster.
+    - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of a test secret is written; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within 5 min, with no other command. Each `ExternalSecret`'s `status.refreshTime` is later than ESO's restart.
+    - **Isolation** (seen once each, with a binding added and then removed):
+      - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs;
+      - a pod in that namespace calling Secret Manager directly with a token from the metadata server is refused for both;
+      - a sandbox pod in `agent-runs` cannot reach the metadata server;
       - the same check on `local` still gets 403 from OpenBao.
-    - `terraform state pull` for both modules holds no secret value: `grep -c` of a sample value's SHA-256 prefix is 0. `gcloud`'s output is never printed with values.
-    - The backup: 👤 Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` is changed after the backup (seen once).
+    - **Terraform's state holds no value**: `terraform state pull | grep -cFf ~/.kruzer/staging/secrets/<name>` is 0 for a sample of non-empty values. The pattern comes from the file, `-c` prints only a count, and the state never reaches the terminal. Seen failing once on a scratch state holding a planted test value.
+    - **The backup** 👤: Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` changes after the backup (seen once). `make home-restore` into a temporary `HOME` gives the same file list, modes and hashes. It refuses when `~/.kruzer/` exists (seen once). `make up` warns about a secrets file newer than `.last-backup` (seen once with `touch`).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
