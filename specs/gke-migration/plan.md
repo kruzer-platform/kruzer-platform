@@ -353,7 +353,7 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/staging/billing-account`, mode 600: `mkdir -p ~/.kruzer/staging && chmod 700 ~/.kruzer/staging`, then paste it with an editor.
 7. Check the CPU quota in `us-west4`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
 8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, `us-west4`. Write the numbers in the PR if they differ from §3 (read from Google's catalog on 2026-12-22).
-9. Budget: USD 70/month (D9), excluding credits; T2 creates it.
+9. Budget: USD 70/month (D9), excluding only the promotional credit (§9); T2 creates it.
 
 **S2 — Domain and Cloudflare** (~20 min, plus DNS propagation)
 
