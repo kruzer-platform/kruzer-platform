@@ -256,7 +256,7 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
   - Draining must not hang: a single-instance CloudNativePG cluster creates a PodDisruptionBudget for its primary by default, which blocks the drain on `make sleep` and on surge upgrades (GKE waits up to an hour). On `staging`, the Postgres clusters set `enablePDB: false`: a short Postgres outage while the nodes go is expected in a dev environment.
   - `make wake ENV=staging` brings each pool back to its `node_count` and waits for `make verify`'s first checks.
   - **No automatic schedule in this plan**: the budget alert is the guard. A nightly sleep with Cloud Scheduler is easy to add later if Juank forgets to sleep it.
-- **Budget**: a monthly budget on the billing account, with emails at 50%, 90% and 100% of actual spend and 100% of forecast. **USD 70/month**, set by Juank on 2026-12-22 (was a proposed USD 100): with ~$60 always on and ~$43 scheduled (§3), the 90% alert (~$63) fires if the cluster is left on all month or the Spot price rises, and the forecast alert fires earlier. A budget alerts; it does not stop anything.
+- **Budget**: a monthly budget on the billing account, with emails at 50%, 90% and 100% of actual spend and 100% of forecast. **USD 70/month**, set by Juank on 2026-12-22 (was a proposed USD 100). By §3's numbers (~$43 scheduled, ~$60 always on), the 50% alert ($35) fires every month; the 90% ($63), 100% and forecast alerts fire only when the cost goes past the always-on estimate (a Spot price rise, a bigger fallback node, egress). The budget **excludes promotional credits** (`credit_types_treatment = "EXCLUDE_ALL_CREDITS"`): by default it would count cost after credits, which is ~$0 while the USD 300 last, and no alert would fire in the first 90 days. A budget alerts; it does not stop anything.
 
 ## 10. Services on GKE (cross-repo: kruzer-portal)
 
@@ -353,7 +353,7 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/staging/billing-account`, mode 600: `mkdir -p ~/.kruzer/staging && chmod 700 ~/.kruzer/staging`, then paste it with an editor.
 7. Check the CPU quota in `us-west4`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
 8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, `us-west4`. Write the numbers in the PR if they differ from §3 (read from Google's catalog on 2026-12-22).
-9. Choose the budget value (§9); T2 creates it.
+9. Budget: USD 70/month (D9), excluding credits; T2 creates it.
 
 **S2 — Domain and Cloudflare** (~20 min, plus DNS propagation)
 
