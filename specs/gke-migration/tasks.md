@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed.
 
-**Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `southamerica-east1` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
+**Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
 ## PR 2 — `kruzer-platform` · `infra/gke-cluster`
 
@@ -24,18 +24,18 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - The spike's IAM bindings are removed.
     - Every spike KMS key version is `DESTROY_SCHEDULED`.
 
-- [ ] **T2 — `infra/gke/` in OpenTofu: foundation and cluster** (plan §4, §7, §9)
-  - **`foundation/`**: APIs, the KMS key ring (with its generation) and key, the backup bucket (versioning, lifecycle, public access prevention), and the budget (value from D9; billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
+- [ ] **T2 — `infra/gke/` in Terraform: foundation and cluster** (plan §4, §7, §9)
+  - **`foundation/`**: APIs, the KMS key ring (with its generation) and key, the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding only the promotional credit so it tracks the real cost while the credit lasts: `INCLUDE_SPECIFIED_CREDITS` with every credit type but `PROMOTION`, never `EXCLUDE_ALL_CREDITS`, which would also drop GKE's free tier credit (plan §9); billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
   - **`cluster/`**: VPC, the zonal cluster (no Dataplane V2, IP endpoint off and DNS endpoint on, Workload Identity, system-only logging, no managed Prometheus, a "no minor upgrades" maintenance exclusion), the two Spot node pools of plan §3 with the Cilium taint and pd-balanced boot disks, the static IP, and the Workload Identity grants (after the cluster).
   - The state bucket is created by `up.sh` if missing. `clusters/staging/infra.yaml` holds every non-secret parameter. Versions are pinned (providers, `required_version`), and `.terraform.lock.hcl` is committed.
-  - `.gitignore` already covers `*.tfstate*`; `.terraform/` is added.
-  - `make lint` gains `tofu fmt -check` and `tofu validate` (after `tofu init -backend=false`) for `infra/gke/*`. CI installs a pinned OpenTofu. `.terraform.lock.hcl` holds hashes for `darwin_arm64` and `linux_amd64` (`tofu providers lock -platform=…`), so CI and the Mac agree.
+  - `.gitignore` already covers `*.tfstate*` and `.terraform/`.
+  - `make lint` gains `terraform fmt -check` and `terraform validate` (after `terraform init -backend=false`) for `infra/gke/*`. CI installs the Terraform version in `required_version` with `hashicorp/setup-terraform`, pinned by full commit SHA. `.terraform.lock.hcl` holds hashes for `darwin_arm64` and `linux_amd64` (`terraform providers lock -platform=…`), so CI and the Mac agree.
   - Verify:
     - `make infra-up ENV=staging` creates everything. A second run reports "No changes" for both modules (idempotent).
-    - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units)'` prints its name and amount, and never the account ID. `tofu plan` output does not contain the billing account ID (`grep -c` = 0).
+    - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units,budgetFilter.creditTypesTreatment,budgetFilter.creditTypes)'` prints its name, amount, `INCLUDE_SPECIFIED_CREDITS` and a credit list without `PROMOTION`, and never the account ID. `terraform plan` output does not contain the billing account ID (`grep -c` = 0).
     - The KMS key exists, and only the OpenBao principal has `cryptoKeyEncrypterDecrypter` (`gcloud kms keys get-iam-policy`).
     - The bucket has public access prevention `enforced`.
-    - `tofu validate` fails on a deliberately broken file (seen once).
+    - `terraform validate` fails on a deliberately broken file (seen once).
     - `make infra-down ENV=staging` destroys the cluster, and the foundation stays.
     - `make infra-up` recreates the cluster with the same state.
     - Criterion 1, the whole cycle, run once now while there is no data: `make infra-destroy ENV=staging CONFIRM=staging` removes the cluster, bucket and budget, and schedules the key version for destruction. `make infra-up` without bumping `kms.generation` stops with the message telling to bump it (seen once). With the generation bumped, it recreates everything.
@@ -50,7 +50,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make infra-up ENV=staging` from nothing ends with every node `Ready` and `cilium status` OK. `~/.kruzer/staging/kubeconfig` has mode 600 and holds no `token:` or `client-key-data` (exec plugin only). `cluster.yaml` has `tls: true`.
     - `make sleep ENV=staging` leaves 0 nodes, and `make wake ENV=staging` brings 2 back `Ready` (criterion 11).
     - `make infra-destroy` refuses to run without `CONFIRM=staging` (seen once).
-    - `make up ENV=local` and `make lint` still pass unchanged. `make check-tools ENV=staging` fails with `tofu` removed from `PATH` (seen once), and `ENV=local` does not ask for it.
+    - `make up ENV=local` and `make lint` still pass unchanged. `make check-tools ENV=staging` fails with `terraform` removed from `PATH` (seen once), and `ENV=local` does not ask for it.
     - `grep -rn gcloud Makefile scripts/ apps/ platform/ bootstrap/` finds nothing (criterion 3).
 
 ## PR 3 — `kruzer-platform` · `infra/gke-platform`
@@ -143,7 +143,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
   - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure).
   - `docs/operations/cloud-migration.md` (the full sequence; the commands are filled in from T11's run).
   - The portability rules in `CLAUDE.md`.
-  - ADRs: "Dev environment on GKE", "Exposure: UIs on the tailnet, only webhooks public", and "TLS and DNS: cert-manager and external-dns on Cloudflare". Updates to 0001, 0003 and 0006 (the portability rule covers state; D11). ADR 0013 is already superseded by 0022 (D12, the amendment PR). The ADR index, `mkdocs.yml` nav and `docs/lessons/` for anything non-obvious found so far.
+  - ADRs: "Dev environment on GKE" (with D13: why Terraform), "Exposure: UIs on the tailnet, only webhooks public", and "TLS and DNS: cert-manager and external-dns on Cloudflare". Updates to 0001, 0003 and 0006 (the portability rule covers state; D11). ADR 0013 is already superseded by 0022 (D12, the amendment PR). The ADR index, `mkdocs.yml` nav and `docs/lessons/` for anything non-obvious found so far.
   - Verify:
     - `make lint` passes (every ADR and lesson indexed, nav pages exist).
     - The inventory has a row for every PVC on `staging`: `kubectl get pvc -A` names compared to the table.
