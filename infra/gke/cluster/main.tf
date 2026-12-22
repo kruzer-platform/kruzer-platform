@@ -112,6 +112,15 @@ resource "google_container_cluster" "this" {
     }
   }
 
+  lifecycle {
+    # Here, not on the node pools: a precondition of a for_each resource never runs when the
+    # map is empty.
+    precondition {
+      condition     = length(local.pools) > 0 && alltrue([for p in local.pools : p.nodeCount >= 1])
+      error_message = "cluster.nodePools in infra.yaml must list at least one pool, each with nodeCount >= 1."
+    }
+  }
+
   # The regular channel would move Kubernetes to the next minor under a pinned Cilium. Patch
   # versions still arrive. A minor upgrade is a PR changing kubernetesVersion (plan §4).
   maintenance_policy {
@@ -136,10 +145,6 @@ resource "google_container_node_pool" "pools" {
   lifecycle {
     # make sleep resizes the pools to 0 and make wake back; Terraform does not fight it.
     ignore_changes = [node_count]
-    precondition {
-      condition     = length(local.pools) > 0
-      error_message = "cluster.nodePools in infra.yaml is empty: a cluster without nodes would look asleep."
-    }
   }
 
   name       = each.key

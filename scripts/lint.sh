@@ -69,8 +69,8 @@ elif [ -n "$tf_dirs" ]; then
     tf_versions="$tf_versions $v"
     # Exact pins only: every required_version and provider version, also inside a one-line map,
     # is "= x.y.z".
-    if grep -nE '(required_version|version)[[:space:]]*=[[:space:]]*"' "$d"/*.tf \
-        | grep -vE '(required_version|version)[[:space:]]*=[[:space:]]*"= ?[0-9]+\.[0-9]+\.[0-9]+"'; then
+    if grep -nE '(^|[^_[:alnum:]])(required_version|version)[[:space:]]*=[[:space:]]*"' "$d"/*.tf \
+        | grep -vE '(^|[^_[:alnum:]])(required_version|version)[[:space:]]*=[[:space:]]*"= ?[0-9]+\.[0-9]+\.[0-9]+"'; then
       fail "$d: Terraform or provider version not exact (\"= x.y.z\")"; tf_ok=0
     fi
     terraform -chdir="$d" fmt -check >/dev/null || { fail "$d: terraform fmt -check (run terraform fmt)"; tf_ok=0; }

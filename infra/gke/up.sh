@@ -16,6 +16,7 @@ DOMAIN="$(infra_cfg '.domain')"
 [[ "$PODS_CIDR" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]] || die "cluster.network.podsCidr in $INFRA_CONFIG is not a CIDR"
 [[ "$DOMAIN" =~ ^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "domain in $INFRA_CONFIG is not a DNS name"
 
+node_pools >/dev/null   # the pool list is valid before Terraform creates anything
 bootstrap_project
 tf_run foundation apply
 tf_run cluster apply

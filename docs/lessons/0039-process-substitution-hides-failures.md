@@ -17,7 +17,7 @@ A process substitution runs in its own subshell. `die` (or any failing command) 
 
 ## Fix
 
-`pools="$(node_pools)"` first, then `done <<<"$pools"`: a command substitution's failure stops the script under `set -e`. The same for the `yq` that `node_pools` reads, and for `tf_vars` in `terraform.sh`. An empty list is refused too (`die`), and Terraform has a precondition for it.
+`pools="$(node_pools)"` first, then `done <<<"$pools"`: a command substitution's failure stops the script under `set -e`. The same for the `yq` that `node_pools` reads, and for `tf_vars` in `terraform.sh`. An empty list, or a pool with `nodeCount` below 1, is refused too (`die`), and `up.sh` checks the list before Terraform runs. Terraform has the same precondition on the cluster resource: on the node pools it never ran, since a `for_each` resource with an empty map has no instances (seen failing with `terraform plan` on `nodePools: []`).
 
 ## Prevention
 

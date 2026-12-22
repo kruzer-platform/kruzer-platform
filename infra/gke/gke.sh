@@ -26,7 +26,7 @@ node_pools() {
   [ -n "$list" ] || die "cluster.nodePools in $INFRA_CONFIG is empty"
   while IFS=$'\t' read -r name count; do
     [[ "$name" =~ ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$ ]] || die "node pool name '$name' in $INFRA_CONFIG is not valid"
-    [[ "$count" =~ ^[0-9]+$ ]] || die "nodeCount of pool '$name' in $INFRA_CONFIG is not a number"
+    [[ "$count" =~ ^[1-9][0-9]*$ ]] || die "nodeCount of pool '$name' in $INFRA_CONFIG is not a number >= 1"
     printf '%s %s\n' "$name" "$count"
   done <<<"$list"
 }
@@ -71,7 +71,7 @@ wait_cluster_ready() {
   nodes_ready() {
     local n
     n="$(k get nodes -o json 2>/dev/null | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')"
-    [ "${n:-0}" -eq "$want" ]
+    [ -n "$n" ] && [ "$n" -eq "$want" ]
   }
   for _ in $(seq 120); do nodes_ready && break; sleep 5; done
   nodes_ready || die "not all $want nodes Ready after 10 min (see: make status ENV=$ENV)"
