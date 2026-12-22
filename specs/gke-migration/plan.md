@@ -130,7 +130,7 @@ After the credit, it is Juank's money: **~$56/month scheduled, ~$90 always on**.
 
 Two Terraform root modules, with state in a GCS bucket:
 
-**Why Terraform (D13, amended on 2026-12-21)**: it is the industry standard, with the most documentation, examples and modules, and it is free to use for our own infrastructure. Since 1.6 its licence is the BSL 1.1, which is not open source: an accepted exception to "open source and self-hosted first", because it only restricts offering a product that competes with HashiCorp and Kruzer is not a commercial product. The state stays in our own GCS bucket; HCP Terraform (HashiCorp's paid service) is not used. Leaving is cheap: OpenTofu, its MPL 2.0 fork, reads the same HCL and providers. The binary comes from HashiCorp's Homebrew tap (`hashicorp/tap/terraform`) and, in CI, `hashicorp/setup-terraform`, pinned to the version in `required_version`.
+**Why Terraform (D13, amended on 2026-12-21)**: it is the industry standard, with the most documentation, examples and modules, and it is free to use for our own infrastructure. Since 1.6 its licence is the BSL 1.1, which is not open source: an accepted exception to "open source and self-hosted first", because it only restricts offering a product that competes with HashiCorp and Kruzer is not a commercial product. The state stays in our own GCS bucket; HCP Terraform (HashiCorp's paid service) is not used. Leaving is cheap while we use no Terraform-only feature: OpenTofu, its MPL 2.0 fork, reads the same HCL and providers. The binary comes from HashiCorp's Homebrew tap (`hashicorp/tap/terraform`) and, in CI, `hashicorp/setup-terraform` pinned by full commit SHA (like every action in the repo), installing the Terraform version in `required_version`. `required_version` is an exact version (`= x.y.z`), so a Mac whose Homebrew installed a newer one fails `terraform init` instead of drifting; upgrading Terraform is a PR that changes it.
 
 - **`infra/gke/foundation/`**: things that outlive any cluster.
   - The KMS key ring and key (`openbao-unseal`).
@@ -418,7 +418,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D10 | Billing account | Upgrade to paid at S1 (keeps the credit) |
 | D11 | Portability rule vs ADR 0006 | The `CLAUDE.md` rule covers state only; the `prod` secrets backend stays open behind ESO (§11) |
 | D12 | ADR 0013 | Amended: superseded by **ADR 0022** (written in the amendment PR): `local`, `staging` on GKE (also the main dev environment for now), `prod` later. ADR 0014's "on AWS" central stack is open, decided when `prod` exists (§11) |
-| D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
+| D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu, for every infra layer (`infra/gke/` now, the future `infra/eks/`) (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
 
 ## 17. Implementation results: deviations and findings
 
