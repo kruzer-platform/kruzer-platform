@@ -33,7 +33,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
   - Verify:
     - `make infra-up ENV=staging` creates everything. A second run reports "No changes" for both modules (idempotent).
     - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units,budgetFilter.creditTypesTreatment,budgetFilter.creditTypes)'` prints its name, amount, `INCLUDE_SPECIFIED_CREDITS` and a credit list without `PROMOTION`, and never the account ID. `terraform plan` output does not contain the billing account ID (`grep -c` = 0).
-    - The CloudNativePG principals have `roles/storage.objectUser` and `roles/storage.legacyBucketReader` on the backup bucket, and nothing else (`gcloud storage buckets get-iam-policy`; T1 f).
+    - The CloudNativePG principals have `roles/storage.objectUser` and `roles/storage.legacyBucketReader` on the backup bucket, and hold no other role on it (`gcloud storage buckets get-iam-policy`; T1 f).
     - The bucket has public access prevention `enforced`.
     - `terraform validate` fails on a deliberately broken file (seen once).
     - `make infra-down ENV=staging` destroys the cluster, and the foundation stays.
@@ -63,7 +63,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `tailscale` (the operator, with its OAuth client via ExternalSecret).
   - Traefik on `staging`: the `websecure` default entrypoint on the Tailscale Service, `web` redirects, the `webhooks` entrypoint on the public Service (static IP, GitHub hook ranges), the default `TLSStore`, and HSTS.
   - The portability lint gains the GKE patterns.
-  - `reservedNamespaces` of the `services` AppProject gains `cert-manager`, `external-dns`, `tailscale`, `shared` and GKE's system namespaces (plan §7). A `make lint` check: every namespace of a platform app is reserved. A `make verify` check: every unlabelled namespace on the cluster is reserved. Each seen failing once on a planted namespace (amended 2026-12-22).
+  - `reservedNamespaces` of the `services` AppProject gains `cert-manager`, `external-dns`, `tailscale`, `shared` and GKE's system namespaces (plan §7). A `make lint` check: every namespace of a platform app is reserved. A `make verify` check: every unlabelled namespace on the cluster is reserved. Both checks match globs (`kube-*`, `gke-*`, `gmp-*`) and count `platformComponents` as reserved, as the AppProject template does. Each seen failing once on a planted namespace (amended 2026-12-22).
   - New catalog entries (T5 creates the catalog; amended 2026-12-22): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
   - `docs/operations.md` gets the Tailscale ACL snippet for S3.
   - Verify:
@@ -89,13 +89,13 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - OpenBao off on `staging`.
   - **`~/.kruzer/` backup**: `make home-backup`, `make home-restore-test` and `make home-restore` with `age` (plan §7). `age` joins `check-tools`. Documented in `docs/operations.md`.
   - Verify (no value is ever printed: every comparison is by hash or by count):
-    - **The layout**: `find ~/.kruzer -path '*/secrets*' \( -type f ! -perm 600 -o -type d ! -perm 700 \)` prints nothing. `~/.kruzer/secrets/` no longer exists. Every catalog entry for `local` and `shared` has its file (a check prints the missing names). `make up` refuses a secrets file made `644`, and separately a secrets folder made `755` (seen once each).
+    - **The layout**: `find ~/.kruzer -path '*/secrets*' \( -type f ! -perm 600 -o -type d ! -perm 700 \)` prints nothing. `~/.kruzer/secrets/` no longer exists. Every catalog entry whose `environments` include `local`, and every shared entry, has its file (a check prints the missing names). `make up` refuses a secrets file made `644`, and separately a secrets folder made `755` (seen once each).
     - **The catalog** (each seen failing once on a planted entry): `make lint` passes, and fails on an `ExternalSecret` key outside the catalog, on a name or key part with `_`, on a name that is not a plain name (`../x`, `-x`), and on a `services_shared_*` target whose entry is not `clusterWide: true`. `secrets-generate.sh` fails on an unknown generator name.
     - **Generation**: a second `secrets-generate.sh` run leaves every file's SHA-256 unchanged (it never replaces a value). A value typed at `make secret-load`'s prompt is in `~/.kruzer/<env>/secrets/<name>` with mode 600 before it reaches the backend.
     - **`local`**: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
-    - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's field equals the Mac file's (the loader's own comparison). Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
+    - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's payload equals that of the payload rebuilt from the Mac's files (`jq -n -cS --rawfile`), the loader's own comparison. Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
     - **IAM**: no project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind). `gcloud container clusters list` in the project shows exactly one cluster.
-    - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of the demo secret (its `ExternalSecret` refreshes every minute) is written straight to Secret Manager; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within its `refreshInterval` plus 2 min, with no other command. Every `ExternalSecret` is `Ready` after the restart. (ESO does not refetch on restart: an hourly one picks up a change within its hour.)
+    - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of the demo secret (its `ExternalSecret` refreshes every minute) is written straight to Secret Manager; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within its `refreshInterval` plus 2 min, with no other command. Every `ExternalSecret` is `Ready` after the restart. The test ends with `make secret-load ENV=staging NAME=demo-message`, which brings back the Mac's value and leaves one enabled version. (ESO does not refetch on restart: an hourly one picks up a change within its hour.)
     - **A change loaded from the Mac**: a value changed with `make secret-load ENV=staging` reaches its Kubernetes Secret (by hash) within 2 min, because the loader forces a resync. Seen failing once with the resync step skipped (the Secret keeps the old value past 2 min). Each secret keeps one enabled version (`gcloud secrets versions list --filter=state=ENABLED`).
     - **Isolation** (seen once each, with a binding added and then removed):
       - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs;
@@ -137,6 +137,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
       - Capacity dashboard listed: its ConfigMap removed.
       - Service isolation on Secret Manager: a binding for a service's `default` ServiceAccount added to a `platform_*` secret (then removed).
       - Sandbox FQDN policy: `example.com` added to the allowed list.
+      - One cluster in the project: `gcloud container clusters list` stubbed to return two clusters.
       - Each fault is reverted after its check is seen failing.
 
 ## PR 4 — `kruzer-portal` · `infra/gke-overlay`
