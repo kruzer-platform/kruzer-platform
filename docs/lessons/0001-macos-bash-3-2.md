@@ -17,7 +17,7 @@ macOS ships bash 3.2 (GPLv2) as `/bin/bash`. It has no `mapfile`/`readarray`, an
 
 ## Fix
 
-`while IFS= read -r x; do ...; done < <(cmd)` instead of `mapfile`; guard empty arrays (`${arr[@]+"${arr[@]}"}`) or avoid arrays where a loop is enough.
+`while IFS= read -r x; do ...; done < <(cmd)` instead of `mapfile`; guard empty arrays (`${arr[@]+"${arr[@]}"}`) or avoid arrays where a loop is enough. When `cmd` can fail or call `die`, use `x="$(cmd)"` and then `done <<<"$x"` instead: a failure inside `< <(...)` does not stop the script ([lesson 0039](0039-process-substitution-hides-failures.md)).
 
 ## Prevention
 

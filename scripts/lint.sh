@@ -64,9 +64,13 @@ elif [ -n "$tf_dirs" ]; then
   require_tools terraform
   tf_ok=1 tf_versions=""
   for d in $tf_dirs; do
-    tf_versions="$tf_versions $(sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"(.*)".*/\1/p' "$d"/*.tf | tr -d ' ')"
-    # Exact pins only: required_version and every provider version start with "=".
-    if grep -nE '^[[:space:]]*(required_version|version)[[:space:]]*=[[:space:]]*"[^="]' "$d"/*.tf; then
+    v="$(sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"(.*)".*/\1/p' "$d"/*.tf | tr -d ' ')"
+    [ -n "$v" ] || { fail "$d: no required_version (CI and the Mac would not agree on Terraform)"; tf_ok=0; }
+    tf_versions="$tf_versions $v"
+    # Exact pins only: every required_version and provider version, also inside a one-line map,
+    # is "= x.y.z".
+    if grep -nE '(required_version|version)[[:space:]]*=[[:space:]]*"' "$d"/*.tf \
+        | grep -vE '(required_version|version)[[:space:]]*=[[:space:]]*"= ?[0-9]+\.[0-9]+\.[0-9]+"'; then
       fail "$d: Terraform or provider version not exact (\"= x.y.z\")"; tf_ok=0
     fi
     terraform -chdir="$d" fmt -check >/dev/null || { fail "$d: terraform fmt -check (run terraform fmt)"; tf_ok=0; }

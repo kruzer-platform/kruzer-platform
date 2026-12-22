@@ -133,6 +133,15 @@ resource "google_container_cluster" "this" {
 resource "google_container_node_pool" "pools" {
   for_each = local.pools
 
+  lifecycle {
+    # make sleep resizes the pools to 0 and make wake back; Terraform does not fight it.
+    ignore_changes = [node_count]
+    precondition {
+      condition     = length(local.pools) > 0
+      error_message = "cluster.nodePools in infra.yaml is empty: a cluster without nodes would look asleep."
+    }
+  }
+
   name       = each.key
   cluster    = google_container_cluster.this.id
   location   = local.zone
@@ -174,10 +183,6 @@ resource "google_container_node_pool" "pools" {
     }
   }
 
-  lifecycle {
-    # make sleep resizes the pools to 0 and make wake back; Terraform does not fight it.
-    ignore_changes = [node_count]
-  }
 }
 
 # The public load balancer's IP (plan §6): Traefik's webhooks Service uses it (T4).

@@ -18,14 +18,17 @@ CLUSTER="$(infra_cfg '.cluster.name')"
 [[ "$CLUSTER" =~ ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$ ]] || die "cluster.name in $INFRA_CONFIG is not a GKE cluster name"
 
 # Node pools as "<name> <count>" lines. Call it as pools="$(node_pools)", never in < <(...):
-# a die inside a process substitution would not stop the script.
+# a die inside a process substitution would not stop the script (lesson 0039). The same goes
+# for yq here: its output is read first, so a failure stops the script.
 node_pools() {
-  local name count
+  local name count list
+  list="$(yq -r '.cluster.nodePools[] | [.name, .nodeCount] | @tsv' "$INFRA_CONFIG")"
+  [ -n "$list" ] || die "cluster.nodePools in $INFRA_CONFIG is empty"
   while IFS=$'\t' read -r name count; do
     [[ "$name" =~ ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$ ]] || die "node pool name '$name' in $INFRA_CONFIG is not valid"
     [[ "$count" =~ ^[0-9]+$ ]] || die "nodeCount of pool '$name' in $INFRA_CONFIG is not a number"
     printf '%s %s\n' "$name" "$count"
-  done < <(yq -r '.cluster.nodePools[] | [.name, .nodeCount] | @tsv' "$INFRA_CONFIG")
+  done <<<"$list"
 }
 
 k() { kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; }
@@ -66,14 +69,18 @@ wait_cluster_ready() {
   for _ in $(seq 120); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 5; done
   k get --raw /readyz >/dev/null 2>&1 || die "Kubernetes API not ready after 10 min"
   nodes_ready() {
-    [ "$(k get nodes -o json | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')" -eq "$want" ]
+    local n
+    n="$(k get nodes -o json 2>/dev/null | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')"
+    [ "${n:-0}" -eq "$want" ]
   }
   for _ in $(seq 120); do nodes_ready && break; sleep 5; done
   nodes_ready || die "not all $want nodes Ready after 10 min (see: make status ENV=$ENV)"
   system_ready() {
-    [ "$(k -n kube-system get pods -o json | jq '[.items[]
+    local n
+    n="$(k -n kube-system get pods -o json 2>/dev/null | jq '[.items[]
         | select(.metadata.ownerReferences[0].kind != "Job")
-        | select(.status.phase != "Running" or any(.status.containerStatuses[]?; .ready | not))] | length')" -eq 0 ]
+        | select(.status.phase != "Running" or any(.status.containerStatuses[]?; .ready | not))] | length')"
+    [ -n "$n" ] && [ "$n" -eq 0 ]
   }
   for _ in $(seq 120); do system_ready && break; sleep 5; done
   system_ready || die "system pods not ready after 10 min (see: make status ENV=$ENV)"
