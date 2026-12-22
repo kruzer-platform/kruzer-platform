@@ -122,11 +122,14 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
 ## PR 4 — `kruzer-portal` · `infra/gke-overlay`
 
 - [ ] **T8 — The Go template deploys to `staging`** (plan §10)
-  - `deploy/overlays/staging` in the skeleton. The CI's bump PR sets the tag in every dev overlay (`local`, `staging`). `check-bump.sh` accepts exactly those files. The template's `AGENTS.md` says so.
+  - `deploy/overlays/staging` in the skeleton. The CI's bump PR sets the tag in every dev overlay (`local`, `staging`). Both places in `ci.yml` that name the overlay change: the bump job, and the "is this push only a merged bump?" check, which must accept exactly the two overlay files (if only the bump job changes, every merged bump builds a new image and opens a new bump PR, a loop). `check-bump.sh` keeps today's strictness for the two files: a bump changes exactly both overlay files, each with only its single `newTag` changed, to the same 40-character SHA. The template's `AGENTS.md` says so.
+  - **`kruzer-agent-runtime`** (created before this, plan §10), its own PR: `deploy/overlays/staging`, and its `ci.yml` bump job and its "only a merged bump" check name both overlays, and its `AGENTS.md` says the bump sets both. `scripts/check-bump.sh` stays as strict as today: a bump changes exactly `deploy/overlays/local/kustomization.yaml` and `deploy/overlays/staging/kustomization.yaml`, both of them, each with only its single `newTag` changed, to the same 40-character SHA (anything else would merge with only the bump's approval). `scripts/risk-check.sh` gains `high deploy/overlays/staging/kustomization.yaml` as a fixed case (`.github/risk-tiers` already covers it with `high deploy/*`).
   - Verify:
     - The template's own tests pass.
-    - A bump that also touches another file is refused by `check-bump.sh` (seen once).
+    - `check-bump.sh` refuses, each seen once: a bump that also touches another file, one that changes only one overlay, and one whose two tags differ.
     - `make verify-e2e ENV=staging` creates a service, waits at its bump PR (👤 Juank approves), sees it `Healthy` on `staging`, and archives it.
+    - The runtime's `check-bump.sh` refuses, each seen once: a bump that also touches another file, one that changes only one overlay, and one whose two tags differ.
+    - The runtime's next bump PR sets the same tag in `local` and `staging` (👤 Juank approves it), merging it opens no new bump PR, and the Application `kruzer-agent-runtime` is `Synced`/`Healthy` on `staging`. The same holds for the service `make verify-e2e` creates.
 
 ## PR 5 — `kruzer-platform` · `infra/gke-data`
 

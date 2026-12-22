@@ -265,7 +265,7 @@ The `services` ApplicationSet deploys `deploy/overlays/<env>`, and the Go templa
 - The template generates `deploy/overlays/staging` too.
 - The CI's bump PR sets the same tag in the `local` and `staging` overlays (both run work in progress; `prod` will get its own promotion), and `check-bump.sh` accepts exactly those files.
 
-Service repos created before this get the overlay by hand, through a normal agent or Juank PR; today only test services exist, and they are archived. The runtime (T9) is created after PR 4, so it is born with both.
+Service repos created before this get the overlay by hand, through a normal agent or Juank PR; today only test services exist, and they are archived. **`kruzer-agent-runtime` is the exception** (amended on 2026-12-22): phase 2's T9 created it from the template before PR 4, so it has only `deploy/overlays/local`, and its CI (`.github/workflows/ci.yml`), `scripts/check-bump.sh` and `scripts/risk-check.sh` name that one overlay. T8 gives it the `staging` overlay and the same two-overlay bump, through its own PR (Juank merges, phase 2 D12); without it, Argo CD has nothing to deploy for the runtime on `staging`.
 
 ## 11. Data, backups and the runbook
 
