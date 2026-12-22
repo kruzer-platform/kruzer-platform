@@ -89,7 +89,7 @@ For a one-off test, the infra variables can be overridden when creating the VM (
 
 There is no need to touch `apps/`, `bootstrap/` or `platform/`:
 
-1. `infra/eks/`: a provider (Terraform/OpenTofu) that creates the cluster and writes the same contract (`~/.kruzer/eks/kubeconfig` and `cluster.yaml`).
+1. `infra/eks/`: a provider (Terraform) that creates the cluster and writes the same contract (`~/.kruzer/eks/kubeconfig` and `cluster.yaml`).
 2. `clusters/eks/infra.yaml` with `provider: eks`.
 3. `clusters/eks/values.yaml`: `secretStores.backend: aws-secrets-manager`, `openbao` and `localPath` disabled.
 4. `clusters/eks/overrides/`: Traefik behind an NLB, EBS StorageClass, persistence, replicas.

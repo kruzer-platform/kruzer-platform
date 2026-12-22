@@ -1,6 +1,6 @@
 # GKE migration — Plan
 
-Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until the amendment is approved.
+Status: **approved** (PR #46), **amended** on 2026-12-15 by Juank before any implementation PR: the environment is `staging` (D7, ADR 0022), the nodes are amd64 and sized from measured numbers (§3, D2), and staging inherits none of the Mac's workarounds (§5). **Amended again** on 2026-12-21 by Juank: the infra layer uses Terraform, not OpenTofu (D13, §4). Scope: [`spec.md`](spec.md). Nothing is implemented, and no cloud resource is created, until the amendment is approved.
 
 **Motivation**: the decision doc [Kruzer local cluster capacity: decision](https://claude.ai/artifact/MeQr4yMYEksVXyev63G19g) (2026-12-11; private to Juank). Its numbers, for readers without access: the Mac VM (6 vCPUs, 9.7 GiB) uses 5.6–6.3 GiB at rest. The guest asks for ~1.1 cores, but qemu burns ~3 host cores and CPU pressure is still 15%. etcd's slow requests take 230–280 ms (100 ms expected). The control plane loses its leases and restarts in a loop: in 35 h there were 103 snapshot-controller, 78 CloudNativePG, 63 Cilium operator and 57 controller-manager restarts, with no OOM kills. The rest of phase 2 needs ~9.6 GiB of 9.7 GiB. Only a different host fixes both the CPU and the memory limit (option D: a cloud host).
 
@@ -11,7 +11,7 @@ Read before writing it: `docs/architecture.md`, ADRs 0001, 0003, 0005, 0006, 001
 ## 1. Shape of the change
 
 ```
- make infra-up ENV=staging      (OpenTofu, infra/gke/)          make up ENV=staging (unchanged path)
+ make infra-up ENV=staging      (Terraform, infra/gke/)          make up ENV=staging (unchanged path)
  ┌──────────────────────────────────────────────┐            ┌──────────────────────────────────┐
  │ foundation: state bucket, KMS key, backup    │            │ bootstrap.sh → Argo CD → apps/   │
  │   bucket, budget, Workload Identity grants   │  contract  │ with clusters/staging/values.yaml│
@@ -27,7 +27,7 @@ PRs (few and large; risk tier in brackets):
 | # | Repo | Branch | Tasks | Tier |
 |---|---|---|---|---|
 | 1 | kruzer-platform | `infra/gke-migration` | spec, plan, tasks (this PR) | high (plan) |
-| 2 | kruzer-platform | `infra/gke-cluster` | T1 spike, T2 OpenTofu, T3 Cilium + contract + make targets | high (`infra/`) |
+| 2 | kruzer-platform | `infra/gke-cluster` | T1 spike, T2 Terraform, T3 Cilium + contract + make targets | high (`infra/`) |
 | 3 | kruzer-platform | `infra/gke-platform` | T4 overlay, ingress, TLS, DNS, Tailscale; T5 OpenBao KMS + resync; T6 Prometheus + capacity dashboard; T7 `make up`/`verify` green on GKE | high (`clusters/`, `platform/openbao`) |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
@@ -126,9 +126,11 @@ The free trial credit expires **90 days after signup**, whatever is left. "Sched
 
 After the credit, it is Juank's money: **~$56/month scheduled, ~$90 always on**. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
 
-## 4. Infra layer: `infra/gke/` (OpenTofu)
+## 4. Infra layer: `infra/gke/` (Terraform)
 
-Two OpenTofu root modules, with state in a GCS bucket:
+Two Terraform root modules, with state in a GCS bucket:
+
+**Why Terraform (D13, amended on 2026-12-21)**: it is the industry standard, with the most documentation, examples and modules, and it is free to use for our own infrastructure. Since 1.6 its licence is the BSL 1.1, which is not open source: an accepted exception to "open source and self-hosted first", because it only restricts offering a product that competes with HashiCorp and Kruzer is not a commercial product. The state stays in our own GCS bucket; HCP Terraform (HashiCorp's paid service) is not used. Leaving is cheap: OpenTofu, its MPL 2.0 fork, reads the same HCL and providers. The binary comes from HashiCorp's Homebrew tap (`hashicorp/tap/terraform`) and, in CI, `hashicorp/setup-terraform`, pinned to the version in `required_version`.
 
 - **`infra/gke/foundation/`**: things that outlive any cluster.
   - The KMS key ring and key (`openbao-unseal`).
@@ -139,7 +141,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 - **`infra/gke/cluster/`**:
   - VPC and subnet.
   - The zonal GKE Standard cluster. Release channel `regular`, Kubernetes 1.36 pinned as the minimum. No Dataplane V2, Workload Identity on. Cloud Logging for system components only. Managed Prometheus off: ours runs in the cluster.
-  - Two Spot node pools, `general` (1 × `e2-standard-4`) and `small` (1 × `e2-standard-2`), from a list in `clusters/staging/infra.yaml` (§3): pd-balanced 30 GiB boot disks, the Cilium taint, `max_surge=1`. `node_count` is in `ignore_changes`, so `make sleep` does not fight Tofu.
+  - Two Spot node pools, `general` (1 × `e2-standard-4`) and `small` (1 × `e2-standard-2`), from a list in `clusters/staging/infra.yaml` (§3): pd-balanced 30 GiB boot disks, the Cilium taint, `max_surge=1`. `node_count` is in `ignore_changes`, so `make sleep` does not fight Terraform.
   - The reserved static IP for the public load balancer.
   - The **Workload Identity grants** (§7). They are created after the cluster: the project's pool (`<project>.svc.id.goog`) only exists once the first cluster with Workload Identity exists, so on a fresh project grants made before it can be refused. They are recreated with every cluster.
   - A **maintenance exclusion with scope "no minor upgrades"**, until the end of 1.36's support. The `regular` channel would otherwise move Kubernetes to 1.37 under a pinned Cilium. Patch versions still arrive on their own. A minor upgrade is a PR that changes `kubernetesVersion` in `clusters/staging/infra.yaml`, after checking Cilium's compatibility matrix.
@@ -149,7 +151,7 @@ Two OpenTofu root modules, with state in a GCS bucket:
 - `make infra-down ENV=staging` destroys the cluster module: cluster, nodes, disks, VPC, IP and Workload Identity grants.
 - `make infra-destroy ENV=staging CONFIRM=staging` also destroys the foundation module: it empties and deletes the bucket, deletes the budget, and schedules the KMS key version for destruction (it disappears after 30 days). The empty key ring stays forever, at no cost, hence the generation in its name. T2 runs this whole cycle once, before any data exists, so criterion 1 is tested for real.
 
-**The state bucket** (`<project>-kruzer-tfstate`, versioned, public access prevention) is created by `infra/gke/up.sh` with `gcloud storage buckets create` when it is missing: it must exist before `tofu init`. It is never destroyed by a make target, because it holds the state.
+**The state bucket** (`<project>-kruzer-tfstate`, versioned, public access prevention) is created by `infra/gke/up.sh` with `gcloud storage buckets create` when it is missing: it must exist before `terraform init`. It is never destroyed by a make target, because it holds the state.
 
 **Cluster API access (D4)**: the cluster's IP-based endpoint is disabled and its DNS-based endpoint is enabled (`control_plane_endpoints_config`: `ip_endpoints_config.enabled = false`, `dns_endpoint_config.allow_external_traffic = true`). `kubectl` uses GKE's **DNS-based endpoint**: access is decided by IAM (Juank's Google account), not by his home IP, which changes. The kubeconfig in the contract is written by `gcloud container clusters get-credentials --dns-endpoint`. It holds no static credential: an exec plugin, `gke-gcloud-auth-plugin`, asks gcloud for a short-lived token. 
 
@@ -157,12 +159,12 @@ Two OpenTofu root modules, with state in a GCS bucket:
 
 **Provider-specific steps live in `infra/<provider>/`** (criterion 3), and the Makefile only dispatches:
 - `make sleep` and `make wake` run `infra/<provider>/sleep.sh` and `wake.sh`. `rke2-local` maps them to `multipass stop` and `multipass start`.
-- `infra/<provider>/tools` lists the provider's tools: `multipass` for `rke2-local`, and `gcloud`, `gke-gcloud-auth-plugin` and `tofu` for `gke`. `check-tools` reads it, so the common list loses `multipass`.
+- `infra/<provider>/tools` lists the provider's tools: `multipass` for `rke2-local`, and `gcloud`, `gke-gcloud-auth-plugin` and `terraform` for `gke`. `check-tools` reads it, so the common list loses `multipass`.
 - `make verify` runs `infra/<provider>/verify.sh` at the end, if it exists. The checks that need `gcloud` live there: the load balancer's source ranges against `api.github.com/meta`, the backup bucket and the budget.
 
 The platform checks that need no cloud API (HTTPS, redirects, 404 on the public IP, PVCs, dashboards) stay in `scripts/verify.sh`, keyed by the contract (`tls`) and by the components that are enabled.
 
-**Configuration in one place**: `clusters/staging/infra.yaml` holds `provider: gke` and the project ID, region, zone, the node pools (name, machine type, node count), Kubernetes minor version and Cilium chart version. A project ID is not a secret. The **billing account ID** is personal account data: it stays in `~/.kruzer/staging/billing-account`, written once at S1, and is never committed. Tofu reads it as a `sensitive` variable, so `plan` and `apply` do not print it, and no Verify line prints it either. The Google provider sets `user_project_override = true` and `billing_project = <project>`, because the Billing Budgets API refuses user credentials without a quota project (S1.5).
+**Configuration in one place**: `clusters/staging/infra.yaml` holds `provider: gke` and the project ID, region, zone, the node pools (name, machine type, node count), Kubernetes minor version and Cilium chart version. A project ID is not a secret. The **billing account ID** is personal account data: it stays in `~/.kruzer/staging/billing-account`, written once at S1, and is never committed. Terraform reads it as a `sensitive` variable, so `plan` and `apply` do not print it, and no Verify line prints it either. The Google provider sets `user_project_override = true` and `billing_project = <project>`, because the Billing Budgets API refuses user credentials without a quota project (S1.5).
 
 **The contract** (ADR 0001) stays the same, with one new key: `~/.kruzer/staging/kubeconfig`, plus `cluster.yaml` with `provider: gke`, `env: staging`, `domain: staging.<domain>`, `ingressIP: ""` and **`tls: true`**. Scripts read `tls` to choose `https://` (`local` has no key, which means false). ADR 0001 gets an update for the new key.
 
@@ -206,7 +208,7 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
   - The operator authenticates with a Tailscale OAuth client (S3), stored in OpenBao.
 - **TLS**: **cert-manager** with a Let's Encrypt `ClusterIssuer` using DNS-01 through Cloudflare. DNS-01 works without public reachability, which the tailnet-only hosts need. It issues one wildcard certificate, `*.staging.<domain>`, as Traefik's default `TLSStore` certificate, so the Ingresses need no `tls:` section. HTTP only redirects. HSTS comes from a Traefik middleware.
 - **DNS records**: managed from the repo by **external-dns** with the Cloudflare provider, scoped to `staging.<domain>` (`--domain-filter`, owner ID `kruzer-gke`, policy `sync`). It publishes `*.staging.<domain>` → the Traefik Service's tailnet IP, and `hooks.staging.<domain>` → the public static IP. The records follow the cluster, so a cloud move is a DNS change made by the new cluster. Records are DNS-only: Cloudflare's proxy cannot reach a tailnet IP.
-  - T1 checks that external-dns reads the tailnet IP from the Tailscale Service's status. Fallback: two records in `infra/gke/cluster` with OpenTofu's Cloudflare provider.
+  - T1 checks that external-dns reads the tailnet IP from the Tailscale Service's status. Fallback: two records in `infra/gke/cluster` with Terraform's Cloudflare provider.
   - One Cloudflare API token, limited to Zone:DNS:Edit on that one zone (S2), serves cert-manager and external-dns. It is in OpenBao (`platform/cert-manager/cloudflare`, `platform/external-dns/cloudflare`).
 - **New provided secrets** (`PROVIDED_SECRETS`): `cloudflare-api-token`, `tailscale-oauth-client-id`, `tailscale-oauth-client-secret`, and the staging OAuth App's secret. `github-oauth-client-secret` is per environment, so it becomes `github-oauth-client-secret-<env>`.
   - The other provided values (Anthropic key, GitHub App keys, Slack, ghcr token) are re-seeded from `~/.kruzer/secrets/` as today.
@@ -309,7 +311,7 @@ flowchart LR
     LB["Public LB, static IP:<br/>443, GitHub hook ranges only"]
     KMS[("Cloud KMS: OpenBao unseal key")]
     GCS[("GCS: CNPG backups")]
-    TF[("GCS: OpenTofu state")]
+    TF[("GCS: Terraform state")]
     subgraph GKE["GKE zonal: kruzer-gke, env=staging (2 Spot E2 nodes, our own Cilium)"]
       TR["Traefik: websecure (tailnet), webhooks (public)"]
       ARGO["Argo CD"]
@@ -348,8 +350,8 @@ Nothing here needs Claude; nothing here is committed. Values that are secret go 
 1. Go to https://cloud.google.com/free and choose "Get started for free" with the Google account that will own the platform. Enter a card: it is verified, not charged.
 2. In the console, Billing → Account management → **"Upgrade" to a paid account**. The remaining credit is kept until day 90, and the free trial's 8-vCPU cap and quota-increase block go away (§3).
 3. Create a project: IAM & Admin → Create project, ID for example `kruzer-dev-<random>` (globally unique; write it down). Link it to the billing account.
-4. Install the tools on the Mac: `brew install --cask google-cloud-sdk`, `gcloud components install gke-gcloud-auth-plugin`, `brew install opentofu`.
-5. `gcloud auth login` and `gcloud auth application-default login` (OpenTofu uses the second). `gcloud config set project <project-id>` and `gcloud auth application-default set-quota-project <project-id>` (the Billing Budgets API needs it).
+4. Install the tools on the Mac: `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin`, `brew install hashicorp/tap/terraform`.
+5. `gcloud auth login` and `gcloud auth application-default login` (Terraform uses the second). `gcloud config set project <project-id>` and `gcloud auth application-default set-quota-project <project-id>` (the Billing Budgets API needs it).
 6. Write the billing account ID (Billing → Overview, format `XXXXXX-XXXXXX-XXXXXX`) to the file `~/.kruzer/staging/billing-account`, mode 600: `mkdir -p ~/.kruzer/staging && chmod 700 ~/.kruzer/staging`, then paste it with an editor.
 7. Check the CPU quota in `southamerica-east1`: IAM & Admin → Quotas, filter "CPUs" (E2 counts against it; also "Preemptible CPUs" if the project shows one). It needs at least 10: 6 plus 4 for an upgrade surge. If it is lower, request an increase there; it is usually approved in minutes.
 8. Confirm the prices in https://cloud.google.com/products/calculator: Compute Engine, `e2-standard-4` and `e2-standard-2` (and `e2-highmem-2`, the fallback), Spot, São Paulo. Write the numbers in the PR if they differ from §3 (São Paulo's E2 Spot looked unusually cheap).
@@ -416,6 +418,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D10 | Billing account | Upgrade to paid at S1 (keeps the credit) |
 | D11 | Portability rule vs ADR 0006 | The `CLAUDE.md` rule covers state only; the `prod` secrets backend stays open behind ESO (§11) |
 | D12 | ADR 0013 | Amended: superseded by **ADR 0022** (written in the amendment PR): `local`, `staging` on GKE (also the main dev environment for now), `prod` later. ADR 0014's "on AWS" central stack is open, decided when `prod` exists (§11) |
+| D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
 
 ## 17. Implementation results: deviations and findings
 

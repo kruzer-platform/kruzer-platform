@@ -1,6 +1,8 @@
 # GKE migration — move the dev environment off the Mac
 
 > **Amended on 2026-12-15** (Juank): the environment is named `staging`, not `gke` ([plan](plan.md) D7, [ADR 0022](../../docs/decisions/0022-environments-local-staging-prod.md)). Read `ENV=gke` and `clusters/gke/` below as `ENV=staging` and `clusters/staging/`, and `~/.kruzer/gke/` as `~/.kruzer/staging/`. `infra/gke/` is unchanged.
+>
+> **Amended on 2026-12-21** (Juank): the infra layer uses Terraform, not OpenTofu ([plan](plan.md) D13).
 
 ## Goal
 
@@ -24,7 +26,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 
 ## Scope
 
-### 1. Infra layer `infra/gke/` (OpenTofu)
+### 1. Infra layer `infra/gke/` (Terraform)
 - A VPC, one **zonal GKE Standard** cluster (not regional: the free tier credit applies only to zonal/Autopilot), one node pool of **Spot** VMs, ~8 vCPU / 32 GiB in total (sizing proposed in the plan, from the decision doc's numbers).
 - Fulfils the contract: `~/.kruzer/gke/kubeconfig` and `cluster.yaml`. `make infra-up ENV=gke` / `make infra-down ENV=gke`.
 - A **Cloud KMS** key for OpenBao's auto-unseal, and a **GCS bucket** for backups, both created here. Workload Identity for the two (no static cloud keys in the cluster).
@@ -109,6 +111,6 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 - Machine type, architecture and region, with monthly prices (Spot) and the expected burn of the USD 300 credit.
 - How the UIs are protected (login only, IAP, or a private network such as Tailscale) and what is public.
 - How the GitHub webhook for review-pr reaches the cluster now (ingress on the domain instead of the relay).
-- OpenTofu state: where it lives (a GCS bucket created by a bootstrap step).
+- Terraform state: where it lives (a GCS bucket created by a bootstrap step).
 - How `make up` selects the environment and keeps `local` working (the Mac stays a valid, optional target).
 - Workload Identity setup for OpenBao (KMS) and CloudNativePG (GCS).
