@@ -1,12 +1,12 @@
 # GKE migration — Tasks
 
-Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed.
+Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
 ## PR 2 — `kruzer-platform` · `infra/gke-cluster`
 
-- [ ] **T1 — Assumption spike on a throwaway cluster** (plan §2, §3, §6, §11; created with `gcloud` by hand, deleted at the end, results in `plan.md` §17)
+- [x] **T1 — Assumption spike on a throwaway cluster** (plan §2, §3, §6, §11; created with `gcloud` by hand, deleted at the end, results in `plan.md` §17)
   - On a zonal cluster without Dataplane V2, with the two Spot pools of plan §3 (1 × `e2-standard-4`, 1 × `e2-standard-2`):
     - (a) Cilium 1.20 with the GKE values and the node taint: nodes `Ready`, `cilium status` OK, and pods get IPs.
     - (b) Phase 2's `agent-run-base` policy, rendered from `platform/agents`: from a pod in `agent-runs`, `go mod download` of the template works, `curl https://example.com` fails, and `curl https://api.anthropic.com` fails.
@@ -25,7 +25,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - Every spike KMS key version is `DESTROY_SCHEDULED`.
 
 - [ ] **T2 — `infra/gke/` in Terraform: foundation and cluster** (plan §4, §7, §9)
-  - **`foundation/`**: APIs, the KMS key ring (with its generation) and key, the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding only the promotional credit so it tracks the real cost while the credit lasts: `INCLUDE_SPECIFIED_CREDITS` with every credit type but `PROMOTION`, never `EXCLUDE_ALL_CREDITS`, which would also drop GKE's free tier credit (plan §9); billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
+  - **`foundation/`**: APIs (Secret Manager's included; no KMS since the 2026-12-22 amendment: the secrets themselves come with T5), the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding only the promotional credit so it tracks the real cost while the credit lasts: `INCLUDE_SPECIFIED_CREDITS` with every credit type but `PROMOTION`, never `EXCLUDE_ALL_CREDITS`, which would also drop GKE's free tier credit (plan §9); billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
   - **`cluster/`**: VPC, the zonal cluster (no Dataplane V2, IP endpoint off and DNS endpoint on, Workload Identity, system-only logging, no managed Prometheus, a "no minor upgrades" maintenance exclusion), the two Spot node pools of plan §3 with the Cilium taint and pd-balanced boot disks, the static IP, and the Workload Identity grants (after the cluster).
   - The state bucket is created by `up.sh` if missing. `clusters/staging/infra.yaml` holds every non-secret parameter. Versions are pinned (providers, `required_version`), and `.terraform.lock.hcl` is committed.
   - `.gitignore` already covers `*.tfstate*` and `.terraform/`.
@@ -33,12 +33,12 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
   - Verify:
     - `make infra-up ENV=staging` creates everything. A second run reports "No changes" for both modules (idempotent).
     - The budget exists: `gcloud billing budgets list --billing-account="$(cat ~/.kruzer/staging/billing-account)" --format='value(displayName,amount.specifiedAmount.units,budgetFilter.creditTypesTreatment,budgetFilter.creditTypes)'` prints its name, amount, `INCLUDE_SPECIFIED_CREDITS` and a credit list without `PROMOTION`, and never the account ID. `terraform plan` output does not contain the billing account ID (`grep -c` = 0).
-    - The KMS key exists, and only the OpenBao principal has `cryptoKeyEncrypterDecrypter` (`gcloud kms keys get-iam-policy`).
+    - The CloudNativePG principals have `roles/storage.objectUser` and `roles/storage.legacyBucketReader` on the backup bucket, and nothing else (`gcloud storage buckets get-iam-policy`; T1 f).
     - The bucket has public access prevention `enforced`.
     - `terraform validate` fails on a deliberately broken file (seen once).
     - `make infra-down ENV=staging` destroys the cluster, and the foundation stays.
     - `make infra-up` recreates the cluster with the same state.
-    - Criterion 1, the whole cycle, run once now while there is no data: `make infra-destroy ENV=staging CONFIRM=staging` removes the cluster, bucket and budget, and schedules the key version for destruction. `make infra-up` without bumping `kms.generation` stops with the message telling to bump it (seen once). With the generation bumped, it recreates everything.
+    - Criterion 1, the whole cycle, run once now while there is no data: `make infra-destroy ENV=staging CONFIRM=staging` removes the cluster, bucket and budget. `make infra-up` then recreates everything.
     - gitleaks is clean, and `git ls-files | grep -c tfstate` = 0.
 
 - [ ] **T3 — Cilium, the contract and the make targets** (plan §2, §4, §9)
@@ -63,7 +63,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `tailscale` (the operator, with its OAuth client via ExternalSecret).
   - Traefik on `staging`: the `websecure` default entrypoint on the Tailscale Service, `web` redirects, the `webhooks` entrypoint on the public Service (static IP, GitHub hook ranges), the default `TLSStore`, and HSTS.
   - The portability lint gains the GKE patterns.
-  - New `PROVIDED_SECRETS`: `cloudflare-api-token`, `tailscale-oauth-client-id`, `tailscale-oauth-client-secret`, and `github-oauth-client-secret-<env>` (`local` keeps working with its value).
+  - New catalog entries (T5 creates the catalog; amended 2026-12-22): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
   - `docs/operations.md` gets the Tailscale ACL snippet for S3.
   - Verify:
     - `make lint` passes. A `networking.gke.io` line planted in `platform/` fails the lint (seen once).
@@ -75,15 +75,32 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
     - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
 
-- [ ] **T5 — OpenBao auto-unseal and the forced ESO resync** (plan §7)
-  - `clusters/staging/overrides/openbao.yaml` with the `gcpckms` seal; the PR shows that only the seal stanza differs from the chart's default config.
-  - `openbao-init.sh` handles recovery keys (auto-unseal) and still handles Shamir (`local`).
-  - The `secrets-resync` CronJob (generic, pinned image, minimal RBAC), on both environments.
+- [ ] **T5 — Secrets: the Mac as source of truth, Secret Manager on `staging`** (plan §7, D14–D17, ADR 0024; amended on 2026-12-22, replaces "OpenBao auto-unseal and the forced ESO resync")
+  - **The catalog**: `platform/secret-stores/catalog.yaml` with every value of the 2026-12-22 inventory (plan §7) plus the staging-only ones. `scripts/lib.sh` reads it, replacing `PROVIDED_SECRETS`. `make lint` checks that every `ExternalSecret`'s `remoteRef.key` is a catalog target, and that no name or key part has `_`.
+  - **The layout on the Mac**: a one-time script moves `~/.kruzer/secrets/*` to `~/.kruzer/shared/secrets/` or `~/.kruzer/local/secrets/` by the catalog's `scope`. It prints names only and refuses to overwrite a file. `make up` and `make secret-load` refuse group- or world-readable secrets files or folders.
+  - **Generation on the Mac**: `scripts/secrets-generate.sh` (run by `make up`). `openbao-init.sh` stops generating and only loads from the files; it keeps Shamir and `make unseal` for `local`. `argocd-backstage-token.sh` saves the issued token on the Mac before loading it.
+  - **Flat keys (D16)** in every `ExternalSecret`, in the catalog and in the local OpenBao (paths and both policies). `make up ENV=local` writes the new keys from the Mac, and the old paths are deleted once every `ExternalSecret` is `Ready` on the new ones.
+  - **Secret Manager on `staging`**:
+    - the `gcpsm` provider in `platform/secret-stores` (both stores; `service-secrets` without a namespace in `serviceAccountRef`);
+    - the secrets (no versions) in `infra/gke/foundation` and the per-secret bindings (D17) in `infra/gke/cluster`, both from the catalog;
+    - `infra/gke/secrets-load.sh`, which writes a new version only when the value's hash differs;
+    - the `make up`/`make secret-load` dispatch on `components.secretStores.backend`;
+    - OpenBao off on `staging`.
+  - **`~/.kruzer/` backup**: `make home-backup`, `make home-restore-test` and `make home-restore` with `age` (plan §7). `age` joins `check-tools`. Documented in `docs/operations.md`.
   - Verify:
-    - `bao status` on `staging` shows `Seal Type gcpckms` and `Sealed false`. `helm template` of `clusters/staging` renders the same `listener` and `storage` as `local` plus the `seal` stanza.
-    - `kubectl delete pod openbao-0` → it is unsealed again with no command run, and within 5 min every `ExternalSecret` is `Ready` (timestamps recorded) (criterion 6).
-    - On `local`: `make up` and `make unseal` still work.
-    - The CronJob's fault, made deterministic (seen once): with the CronJob suspended, scale OpenBao to 0 and annotate every `ExternalSecret` with `force-sync`, so they fail and enter ESO's backoff. Scale OpenBao back to 1: some `ExternalSecret` is still not `Ready` after 5 min. Unsuspend the CronJob, and all are `Ready` within 3 min.
+    - The layout: `find ~/.kruzer -path '*/secrets*' \( -type f ! -perm 600 -o -type d ! -perm 700 \)` prints nothing. `~/.kruzer/secrets/` no longer exists. Every catalog entry for `local` and `shared` has its file (a check prints the missing names, never values). `make up` refuses a secrets file made `644` (seen once).
+    - `make lint` passes, and fails on an `ExternalSecret` key planted outside the catalog (seen once).
+    - On `local`: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
+    - On `staging`, Secret Manager holds every catalog target (`gcloud secrets list`, names only). Their values are `staging`'s own: for each generated value, the SHA-256 of the staging file differs from the local file's, compared by hash, never printed. The shared values are equal by hash.
+    - A second `make up ENV=staging` adds no secret version (`gcloud secrets versions list` counts before and after).
+    - No project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind).
+    - Criterion 6:
+      - every `ExternalSecret` on `staging` is `Ready`;
+      - after `kubectl delete pod` of ESO, they are all `Ready` again within 5 min with no command run;
+      - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs (seen once each);
+      - the same check on `local` still gets 403 from OpenBao.
+    - `terraform state pull` for both modules holds no secret value: `grep -c` of a sample value's SHA-256 prefix is 0. `gcloud`'s output is never printed with values.
+    - The backup: 👤 Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` is changed after the backup (seen once).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
@@ -96,7 +113,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - 👤 Juank looks at the dashboard.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
-  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` re-seeds OpenBao from `~/.kruzer/secrets/`.
+  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
   - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, and the budget exists.
@@ -115,7 +132,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
       - LB source ranges match GitHub's: one range removed from the values.
       - Prometheus PVC and 7d: the retention override removed.
       - Capacity dashboard listed: its ConfigMap removed.
-      - `secrets-resync` last run succeeded: the CronJob suspended past its schedule.
+      - Service isolation on Secret Manager: a binding for a service's `default` ServiceAccount added to a `platform_*` secret (then removed).
       - Sandbox FQDN policy: `example.com` added to the allowed list.
       - Each fault is reverted after its check is seen failing.
 
@@ -143,7 +160,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - The verify check fails on a stale backup, simulated with `BACKUP_MAX_AGE=1m make verify` (seen once), and passes with the default 26 h.
 
 - [ ] **T10 — Data inventory, the runbook, the portability rules and the ADRs** (plan §11, criterion 10)
-  - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure).
+  - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure). The row for secrets says the Mac is the source of truth, the clusters hold copies (OpenBao on `local`, Secret Manager on `staging`), and the backup is `make home-backup` with a tested restore (amended 2026-12-22).
   - `docs/operations/cloud-migration.md` (the full sequence; the commands are filled in from T11's run).
   - The portability rules in `CLAUDE.md`.
   - ADRs: "Dev environment on GKE" (with D13: why Terraform), "Exposure: UIs on the tailnet, only webhooks public", and "TLS and DNS: cert-manager and external-dns on Cloudflare". Updates to 0001, 0003 and 0006 (the portability rule covers state; D11). ADR 0013 is already superseded by 0022 (D12, the amendment PR). The ADR index, `mkdocs.yml` nav and `docs/lessons/` for anything non-obvious found so far.
