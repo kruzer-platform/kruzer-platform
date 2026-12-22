@@ -65,6 +65,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 
 - **Secrets: External Secrets Operator (ESO) as the agnostic layer.**
   - Services only read normal K8s Secrets (env or file); they never call the backend. ESO reads from the backend and keeps the Secret up to date.
+  - *(Decided on 2026-12-22, [ADR 0024](decisions/0024-secrets-source-on-the-mac-backend-per-environment.md), not built yet: the Mac (`~/.kruzer/`) is the source of truth for every environment's secrets, and `staging` uses **GCP Secret Manager**.)*
   - Backend: **OpenBao** locally (the open source fork of Vault, under the Linux Foundation); **AWS Secrets Manager** in production (with rotation). Migrating changes a single resource (the SecretStore) and copies the values. The same names and paths must be used in both backends.
   - **GitHub Secrets only for CI** (the cluster cannot read them).
   - **Self-service from Backstage**: a form where the dev picks the service, the name and the value. The platform writes it to the backend, in that service's path, and generates the `ExternalSecret` in the GitOps repo.
@@ -137,7 +138,7 @@ Each environment is its own cluster with its own Argo CD.
 
 - **The repo is designed for several environments from phase 0**: a common base and per-environment overlays or values (`clusters/<env>/`). What changes between environments is isolated there and the base assumes nothing about RKE2.
 - **Expected differences between local and EKS**, which every phase has to take into account:
-  - **Secrets**: OpenBao locally; AWS Secrets Manager on EKS (the same External Secrets and the same paths).
+  - **Secrets**: OpenBao locally; GCP Secret Manager on `staging` (ADR 0024, planned); AWS Secrets Manager on EKS (the same External Secrets and the same keys).
   - **Cloud identity**: does not exist locally; EKS Pod Identity on EKS.
   - **Ingress and DNS**: upstream Traefik with hostPort and nip.io locally; Traefik behind an NLB, with a real domain and cert-manager (or ACM), on EKS.
   - **Storage**: local-path-provisioner locally; EBS CSI on EKS.
