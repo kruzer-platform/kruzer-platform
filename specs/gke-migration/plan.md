@@ -118,11 +118,11 @@ The free trial credit expires **90 days after signup**, whatever is left. "Sched
 | | Nodes / month | Fixed / month | Total / month | USD 300 lasts |
 |---|---|---|---|---|
 | **e2-standard-4 + e2-standard-2, always on (730 h)** | $23 | $37 | **~$60** | **the whole 90 days** (~$180 used) |
-| **e2-standard-4 + e2-standard-2, scheduled (260 h)** | $8 | $34 | **~$42** | the whole 90 days (~$126 used) |
-| e2-standard-4 + e2-highmem-2 (first fallback), always on / scheduled | $25 / $9 | $37 / $34 | ~$62 / ~$43 | the whole 90 days |
-| 2 × e2-standard-4, always on / scheduled | $30 / $11 | $37 / $34 | ~$67 / ~$45 | the whole 90 days |
+| **e2-standard-4 + e2-standard-2, scheduled (260 h)** | $8 | $35 | **~$43** | the whole 90 days (~$129 used) |
+| e2-standard-4 + e2-highmem-2 (first fallback), always on / scheduled | $25 / $9 | $37 / $35 | ~$62 / ~$44 | the whole 90 days |
+| 2 × e2-standard-4, always on / scheduled | $30 / $11 | $37 / $35 | ~$67 / ~$45 | the whole 90 days |
 
-After the credit, it is Juank's money: **~$42/month scheduled, ~$60 always on**. The fixed part (mostly the forwarding rule and the disks) is now most of the bill. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
+After the credit, it is Juank's money: **~$43/month scheduled, ~$60 always on**. The fixed part (mostly the forwarding rule and the disks) is now most of the bill. The budget alert (§9) is the guard. The free trial caps running vCPUs at 8 and refuses quota increases (to confirm at S1). The nodes have 6 vCPUs, but a surge upgrade adds up to 4 more, so S1 upgrades the billing account to paid at once: that removes both limits, and **the remaining credit is kept** until it expires.
 
 ## 4. Infra layer: `infra/gke/` (Terraform)
 
@@ -394,7 +394,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 
 - **An image has no amd64 build** → T1 lists every image running on `local` and checks its manifest; a missing one is built multi-arch before PR 3.
 - **The estimates in §3 are low** (GKE's system pods, the staging-only components) → T1 measures allocatable and system requests, T7 the whole cluster; the fallbacks are an `e2-highmem-2` for memory (+$2.7/month always on) or a second `e2-standard-4` for CPU (+$7.6/month) (§3).
-- **E2 Spot capacity in `us-west4` dries up, or its price rises** (nodes not recreated, or the bill off §3) → move to the next cheapest region (§3), or allow on-demand; Juank decides if it happens (`e2-standard-4` on-demand is $0.1509/h against $0.0207 Spot in `us-west4`). The budget alert catches a price rise.
+- **E2 Spot capacity in `us-west4` dries up, or its price rises** (nodes not recreated, or the bill off §3) → move to São Paulo (`southamerica-east1`, the fallback region of §3: closer to Buenos Aires, one line in `clusters/staging/infra.yaml`), or allow on-demand; Juank decides if it happens (`e2-standard-4` on-demand is $0.1509/h against $0.0207 Spot in `us-west4`). The budget alert catches a price rise.
 - **The credit runs out early if the cluster is left on** → the budget alert, and `make sleep`.
 - **Tailscale outage** → the UIs are unreachable, but the platform keeps running. Emergency access: `kubectl port-forward` through the DNS endpoint.
 - **GitHub changes its hook IP ranges** → `make verify` compares the load balancer's source ranges with `api.github.com/meta` and fails if they differ.

@@ -30,4 +30,4 @@ ADR 0013 planned two environments: `local` (RKE2 on the Mac) and `prod` (EKS), w
 - `staging` has two roles for a while: the dev environment and the step before `prod`. Unfinished work deployed there is expected. Using it as a release gate waits until `local` can take the dev role back.
 - Services get `deploy/overlays/staging`, and the bump PR sets the same tag in `local` and `staging` (both are dev). Promotion to `prod` stays as phase 1 described it.
 - A cloud move is an infra-layer change under the same environment name: `clusters/staging/` keeps its shape.
-- `staging` costs money every hour it runs (~$56/month asleep at night and on weekends): sleeping it is part of using it.
+- `staging` costs money every hour it runs (~$43/month asleep at night and on weekends, in `us-west4`; GKE plan D2): sleeping it is part of using it.
