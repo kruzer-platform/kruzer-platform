@@ -256,7 +256,7 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
   - Draining must not hang: a single-instance CloudNativePG cluster creates a PodDisruptionBudget for its primary by default, which blocks the drain on `make sleep` and on surge upgrades (GKE waits up to an hour). On `staging`, the Postgres clusters set `enablePDB: false`: a short Postgres outage while the nodes go is expected in a dev environment.
   - `make wake ENV=staging` brings each pool back to its `node_count` and waits for `make verify`'s first checks.
   - **No automatic schedule in this plan**: the budget alert is the guard. A nightly sleep with Cloud Scheduler is easy to add later if Juank forgets to sleep it.
-- **Budget**: a monthly budget on the billing account, with emails at 50%, 90% and 100% of actual spend and 100% of forecast. **Juank sets the value**; proposed **USD 100/month**. A budget alerts; it does not stop anything.
+- **Budget**: a monthly budget on the billing account, with emails at 50%, 90% and 100% of actual spend and 100% of forecast. **USD 70/month**, set by Juank on 2026-12-22 (was a proposed USD 100): with ~$60 always on and ~$43 scheduled (§3), the 90% alert (~$63) fires if the cluster is left on all month or the Spot price rises, and the forecast alert fires earlier. A budget alerts; it does not stop anything.
 
 ## 10. Services on GKE (cross-repo: kruzer-portal)
 
@@ -412,7 +412,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D6 | DNS records | external-dns from the repo (§6) |
 | D7 | Environment name | Amended (replaces `gke`): **`staging`**: `clusters/staging/`, `env=staging`, `staging.<domain>`, `ENV=staging`, `~/.kruzer/staging/`. The cluster label stays `kruzer-gke` and the infra layer `infra/gke/` (`provider: gke`). `local` stays the Mac's dev environment. Until `local` gets a lightweight profile, staging is also the main dev environment, so it may run unfinished work and is not a stable version (ADR 0022). A deviation from the spec, which says `gke` |
 | D8 | Services on GKE | The template gets a `staging` overlay and the bump sets the `local` and `staging` overlays (§10, kruzer-portal) |
-| D9 | Budget | USD 100/month, alerts at 50/90/100% (§9) |
+| D9 | Budget | Amended on 2026-12-22: **USD 70/month** (was 100), alerts at 50/90/100% and on the forecast (§9) |
 | D10 | Billing account | Upgrade to paid at S1 (keeps the credit) |
 | D11 | Portability rule vs ADR 0006 | The `CLAUDE.md` rule covers state only; the `prod` secrets backend stays open behind ESO (§11) |
 | D12 | ADR 0013 | Amended: superseded by **ADR 0022** (written in the amendment PR): `local`, `staging` on GKE (also the main dev environment for now), `prod` later. ADR 0014's "on AWS" central stack is open, decided when `prod` exists (§11) |
