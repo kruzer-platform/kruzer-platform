@@ -63,6 +63,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `tailscale` (the operator, with its OAuth client via ExternalSecret).
   - Traefik on `staging`: the `websecure` default entrypoint on the Tailscale Service, `web` redirects, the `webhooks` entrypoint on the public Service (static IP, GitHub hook ranges), the default `TLSStore`, and HSTS.
   - The portability lint gains the GKE patterns.
+  - `reservedNamespaces` of the `services` AppProject gains `cert-manager`, `external-dns`, `tailscale`, `shared` and GKE's system namespaces (plan §7). A `make lint` check: every namespace of a platform app is reserved. A `make verify` check: every unlabelled namespace on the cluster is reserved. Each seen failing once on a planted namespace (amended 2026-12-22).
   - New catalog entries (T5 creates the catalog; amended 2026-12-22): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
   - `docs/operations.md` gets the Tailscale ACL snippet for S3.
   - Verify:
@@ -94,13 +95,14 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - **`local`**: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
     - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's field equals the Mac file's (the loader's own comparison). Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
     - **IAM**: no project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind). `gcloud container clusters list` in the project shows exactly one cluster.
-    - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of a test secret is written; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within 5 min, with no other command. Each `ExternalSecret`'s `status.refreshTime` is later than ESO's restart.
+    - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of the demo secret (its `ExternalSecret` refreshes every minute) is written straight to Secret Manager; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within its `refreshInterval` plus 2 min, with no other command. Every `ExternalSecret` is `Ready` after the restart. (ESO does not refetch on restart: an hourly one picks up a change within its hour.)
+    - **A change loaded from the Mac**: a value changed with `make secret-load ENV=staging` reaches its Kubernetes Secret (by hash) within 2 min, because the loader forces a resync. Seen failing once with the resync step skipped (the Secret keeps the old value past 2 min). Each secret keeps one enabled version (`gcloud secrets versions list --filter=state=ENABLED`).
     - **Isolation** (seen once each, with a binding added and then removed):
       - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs;
       - a pod in that namespace calling Secret Manager directly with a token from the metadata server is refused for both;
       - a sandbox pod in `agent-runs` cannot reach the metadata server;
       - the same check on `local` still gets 403 from OpenBao.
-    - **Terraform's state holds no value**: `terraform state pull | grep -cFf ~/.kruzer/staging/secrets/<name>` is 0 for a sample of non-empty values. The pattern comes from the file, `-c` prints only a count, and the state never reaches the terminal. Seen failing once on a scratch state holding a planted test value.
+    - **Terraform's state holds no value**: for both `foundation/` and `cluster/`, `terraform state pull | grep -cFf ~/.kruzer/staging/secrets/<name>` is 0 for a sample of non-empty, single-line values (generated passwords and tokens). The pattern comes from the file, `-c` prints only a count, and the state never reaches the terminal. Seen failing once on a scratch state holding a planted test value.
     - **The backup** 👤: Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` changes after the backup (seen once). `make home-restore` into a temporary `HOME` gives the same file list, modes and hashes. It refuses when `~/.kruzer/` exists (seen once). `make up` warns about a secrets file newer than `.last-backup` (seen once with `touch`).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
@@ -117,7 +119,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
   - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
-  - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, and the budget exists.
+  - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
   - Verify:
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
