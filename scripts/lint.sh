@@ -57,10 +57,14 @@ while IFS= read -r f; do
   d="$(dirname "$f")"
   case " $tf_dirs " in *" $d "*) ;; *) tf_dirs="$tf_dirs $d" ;; esac
 done < <(repo_files 'infra/*.tf')
-if [ -n "$tf_dirs" ]; then
+if [ -n "$tf_dirs" ] && ! command -v terraform >/dev/null 2>&1 && [ -z "${CI:-}" ]; then
+  # Terraform is a staging tool (infra/gke/tools); CI always runs this step.
+  printf '  \033[33m!\033[0m %s\n' "terraform not installed: Terraform checks skipped here (CI runs them)"
+elif [ -n "$tf_dirs" ]; then
   require_tools terraform
-  tf_ok=1
+  tf_ok=1 tf_versions=""
   for d in $tf_dirs; do
+    tf_versions="$tf_versions $(sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"(.*)".*/\1/p' "$d"/*.tf | tr -d ' ')"
     # Exact pins only: required_version and every provider version start with "=".
     if grep -nE '^[[:space:]]*(required_version|version)[[:space:]]*=[[:space:]]*"[^="]' "$d"/*.tf; then
       fail "$d: Terraform or provider version not exact (\"= x.y.z\")"; tf_ok=0
@@ -72,6 +76,9 @@ if [ -n "$tf_dirs" ]; then
     fi
     terraform -chdir="$d" validate -no-color >/dev/null || { fail "$d: terraform validate"; tf_ok=0; }
   done
+  # CI installs the version of infra/gke/foundation: every module must ask for the same one.
+  [ "$(tr " " "\n" <<<"$tf_versions" | grep -v "^$" | sort -u | wc -l | tr -d " ")" = 1 ] \
+    || { fail "Terraform modules ask for different required_version:$tf_versions"; tf_ok=0; }
   [ "$tf_ok" = 1 ] && pass "terraform fmt, validate and exact versions ($(echo "$tf_dirs" | wc -w | tr -d ' ') modules)"
 fi
 
@@ -92,10 +99,10 @@ for infra in clusters/*/infra.yaml; do
   case "$(yq -r '.rke2.version // "none"' "$infra")" in
     ""|latest|stable|null) fail "$infra: floating RKE2 version"; pin_ok=0 ;;
   esac
-  case "$(yq -r '.cilium.chartVersion // "none"' "$infra")" in
-    none|[0-9]*.[0-9]*.[0-9]*) ;;
-    *) fail "$infra: cilium.chartVersion is not an exact version"; pin_ok=0 ;;
-  esac
+  cilium_version="$(yq -r '.cilium.chartVersion // "none"' "$infra")"
+  if [ "$cilium_version" != none ] && [[ ! "$cilium_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    fail "$infra: cilium.chartVersion is not an exact version"; pin_ok=0
+  fi
 done
 # Floating image tags or revisions anywhere in the manifests we own.
 if repo_files '*.yaml' '*.yml' | xargs -r grep -nE '(:latest\b|tag:\s*"?latest"?|targetRevision:\s*"?HEAD"?)' 2>/dev/null; then

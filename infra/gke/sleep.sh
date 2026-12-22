@@ -5,9 +5,11 @@
 # shellcheck source=infra/gke/gke.sh
 source "$(dirname "$0")/gke.sh"
 
+pools="$(node_pools)"
+
 while read -r pool _; do
   log "Resizing node pool $pool to 0"
   out="$(gcloud container clusters resize "$CLUSTER" --node-pool "$pool" --num-nodes 0 \
     --zone "$ZONE" --project "$PROJECT" --quiet 2>&1)" || die "resize of node pool $pool failed: $out"
-done < <(node_pools)
+done <<<"$pools"
 log "Asleep: make wake ENV=$ENV brings the nodes back"

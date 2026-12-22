@@ -3,7 +3,7 @@
 # (plan §4), with the config read by gke.sh. Source it; do not run it.
 # shellcheck source=infra/gke/gke.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gke.sh"
-require_tools terraform
+require_tools terraform perl
 
 STATE_BUCKET="$PROJECT-kruzer-tfstate"
 BILLING_FILE="$ENV_HOME/billing-account"
@@ -60,13 +60,19 @@ redact_billing() {
 
 # tf_run <module> apply|destroy
 tf_run() {
-  local module="$1" action="$2" vars=() v
-  while IFS= read -r v; do vars+=("$v"); done < <(tf_vars "$module")
+  local module="$1" action="$2" vars=() v list
+  list="$(tf_vars "$module")"
+  while IFS= read -r v; do vars+=("$v"); done <<<"$list"
   tf_init "$module"
   log "terraform $action: $module"
   if [ "$module" = foundation ]; then
-    load_billing_account
-    tf "$module" "$action" -input=false -auto-approve "${vars[@]}" 2>&1 | redact_billing
+    # A subshell: the billing ID never reaches the later steps (cluster module, helm, kubectl).
+    # Terraform's debug log would hold the API requests, ID included, unfiltered: off here.
+    (
+      unset TF_LOG TF_LOG_PATH TF_LOG_PROVIDER TF_LOG_CORE
+      load_billing_account
+      tf "$module" "$action" -input=false -auto-approve "${vars[@]}" 2>&1 | redact_billing
+    )
   else
     tf "$module" "$action" -input=false -auto-approve "${vars[@]}"
   fi

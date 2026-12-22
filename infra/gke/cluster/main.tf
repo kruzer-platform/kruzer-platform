@@ -16,11 +16,15 @@ locals {
   # Workload Identity Federation for GKE, with no Google service account in between: the
   # Kubernetes ServiceAccount itself is the principal (plan §7).
   wi_pool = "${local.project}.svc.id.goog"
+  # Objects only under the writer's own <namespace>/ prefix, so one database cannot overwrite or
+  # delete another's backups (T9 points each ObjectStore at gs://<bucket>/<namespace>/).
+  # legacyBucketReader (bucket metadata and listing, which Barman needs, T1 f) is a legacy role
+  # and takes no condition: listing shows other prefixes' names, not their content.
   backup_grants = {
     for pair in setproduct(local.cfg.backupWriters, [
       "roles/storage.objectUser",
-      "roles/storage.legacyBucketReader", # Barman reads the bucket's metadata (T1 f)
-    ]) : "${pair[0]} ${pair[1]}" => { ksa = pair[0], role = pair[1] }
+      "roles/storage.legacyBucketReader",
+    ]) : "${pair[0]} ${pair[1]}" => { ksa = pair[0], ns = split("/", pair[0])[0], role = pair[1] }
   }
 }
 
@@ -157,6 +161,11 @@ resource "google_container_node_pool" "pools" {
       mode = "GKE_METADATA"
     }
 
+    shielded_instance_config {
+      enable_secure_boot          = true
+      enable_integrity_monitoring = true
+    }
+
     # Nothing schedules until our Cilium agent is ready on the node; Cilium removes it (T1 a).
     taint {
       key    = "node.cilium.io/agent-not-ready"
@@ -185,6 +194,14 @@ resource "google_storage_bucket_iam_member" "backup_writers" {
   bucket = local.foundation.backup_bucket
   role   = each.value.role
   member = "principal://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/subject/ns/${split("/", each.value.ksa)[0]}/sa/${split("/", each.value.ksa)[1]}"
+
+  dynamic "condition" {
+    for_each = each.value.role == "roles/storage.objectUser" ? [each.value.ns] : []
+    content {
+      title      = "own-prefix-${condition.value}"
+      expression = "resource.name.startsWith(\"projects/_/buckets/${local.foundation.backup_bucket}/objects/${condition.value}/\")"
+    }
+  }
 
   depends_on = [google_container_cluster.this]
 

@@ -65,6 +65,7 @@ jobs:
           dl shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" "$SHELLCHECK_SHA256"
           tar -xJf shellcheck.tar.xz && sudo mv "shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/
           rm -rf ./*.tar.* "shellcheck-${SHELLCHECK_VERSION}" linux-amd64
+      # make lint checks that every module asks for the same required_version as foundation's.
       - name: Terraform version (required_version of infra/gke)
         id: tf
         run: |

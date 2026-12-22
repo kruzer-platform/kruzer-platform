@@ -549,3 +549,21 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **From nothing in one run**: after `make infra-down ENV=staging`, one `make infra-up` created the cluster (10 resources), installed Cilium and wrote the contract: 2 nodes `Ready`, `cilium status` OK, kubeconfig mode 600 with no static credential.
 - **`gcloud get-credentials` backs up an existing kubeconfig**: given an empty `mktemp` file, it left an empty `kubeconfig.*.backup` in `~/.kruzer/staging/` on every run. `write_kubeconfig` now points `KUBECONFIG` at a file that does not exist yet, in a private temporary folder; a re-run leaves no backup and the kubeconfig unchanged.
 - **`make up ENV=local` still passes**: its first run after starting the stopped VM failed at the ExternalSecrets resync after the unseal (the External Secrets webhook timed out while the VM warmed up). That is the known flake from phase 2, seen the same morning before any T3 change. The infra layer had completed, and a second run passed. `make sleep` and `make wake ENV=local` stop and start the VM, and the node comes back `Ready`.
+
+**Review of PR 2** (reviewer and security reviewer, 0 blockers; every should-fix and nit applied, each new check seen failing once):
+
+- **Each database writes only under its own prefix of the backup bucket.** `roles/storage.objectUser` carries an IAM condition, `resource.name.startsWith("projects/_/buckets/<bucket>/objects/<namespace>/")`. `legacyBucketReader` is a legacy role and takes no condition: it lets Barman read the bucket's metadata and list names, not other prefixes' content. Tested from a pod as `litellm/litellm-db`: writing `litellm/probe` 200, writing `backstage/probe` 403, list and bucket get 200, deleting its own object 204.
+- **Backups that are deleted or overwritten are recoverable for a while, then gone**: noncurrent versions are deleted after 7 days (before, versioning kept them forever), and soft delete keeps a deleted object 7 more days.
+- **Nodes**: Shielded VM secure boot and integrity monitoring (the pools were recreated; Cilium came back OK).
+- **The billing ID stays in the foundation run**: it runs in a subshell with `TF_LOG`/`TF_LOG_PATH` unset (a debug log would hold the API requests unfiltered); `perl` is a required tool.
+- **`make infra-destroy` takes `CONFIRM` only from the command line** (`$(origin CONFIRM)`): one left in the shell's environment does not pass. Seen refusing.
+- **`node_pools` errors stop the script**: they were inside `< <(...)`, where `die` only ends the subshell. Seen: a bad pool name stops `make sleep` before any resize.
+- **`make infra-up` on a sleeping cluster** stops after Terraform with "asleep: run make wake" (33 s), instead of waiting 10 min for nodes.
+- **Cilium is skipped only when its release is `deployed`** with the same chart and values (Helm 4 has no `-a`: `--deployed --failed --pending`).
+- **The kubeconfig** is set to 600 on every run, and a `trap` removes the temporary folder on any failure.
+- **`make lint` without Terraform** (someone working only on `local`) skips the Terraform checks with a warning; CI always runs them. Lint also checks that every module asks for the same `required_version`, which CI reads from `foundation/`. Seen failing: a module on `= 1.17.2`, a Cilium version `1.x.2.3`; and the CI step's `sed` on `>= 1.17` gives no version, so the step exits 1. `verify.sh`'s plain-name check on `provider` was seen failing on `../x` with the same code run on its own (no cluster on `staging` for `make verify` yet).
+- `docs/architecture.md` now names both providers and the `tls` key.
+
+**What changes in later tasks** (from this review):
+- **T9**: each CloudNativePG `ObjectStore` uses `gs://<bucket>/<namespace>/` as its destination: the IAM condition refuses anything else.
+- **T4**: `down.sh` deletes the LoadBalancer Services and the PVCs before destroying the cluster module. GKE creates forwarding rules, firewall rules and disks for them, which would outlive the cluster and block the VPC's destroy (the T1 spike's cleanup found the same).

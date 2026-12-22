@@ -90,7 +90,7 @@ infra-down: ## Destroy the cluster of ENV
 	$(call infra_dispatch,down)
 
 infra-destroy: ## Destroy the cluster of ENV and what outlives it (backups, budget): CONFIRM=<ENV>
-	@test "$(CONFIRM)" = "$(ENV)" || { echo "this deletes the backups of '$(ENV)': run it as make infra-destroy ENV=$(ENV) CONFIRM=$(ENV)"; exit 1; }
+	@test "$(origin CONFIRM)" = "command line" && test "$(CONFIRM)" = "$(ENV)" || { echo "this deletes the backups of '$(ENV)': run it as make infra-destroy ENV=$(ENV) CONFIRM=$(ENV) (on the command line)"; exit 1; }
 	$(call infra_dispatch,destroy)
 
 sleep: ## Stop the nodes of ENV (the cluster and its disks stay); make wake brings them back

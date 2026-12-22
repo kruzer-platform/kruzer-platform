@@ -73,6 +73,21 @@ resource "google_storage_bucket" "backups" {
     }
   }
 
+  # Versioning keeps a deleted or overwritten backup as a noncurrent version: 7 days, then gone,
+  # so storage does not grow forever. After that, soft delete keeps it 7 more days.
+  lifecycle_rule {
+    condition {
+      days_since_noncurrent_time = 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  soft_delete_policy {
+    retention_duration_seconds = 604800
+  }
+
   depends_on = [google_project_service.apis]
 }
 

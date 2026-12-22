@@ -17,7 +17,8 @@ CLUSTER="$(infra_cfg '.cluster.name')"
 [[ "$ZONE" =~ ^$REGION-[a-z]$ ]] || die "gcp.zone in $INFRA_CONFIG is not a zone of $REGION"
 [[ "$CLUSTER" =~ ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$ ]] || die "cluster.name in $INFRA_CONFIG is not a GKE cluster name"
 
-# Node pools as "<name> <count>" lines.
+# Node pools as "<name> <count>" lines. Call it as pools="$(node_pools)", never in < <(...):
+# a die inside a process substitution would not stop the script.
 node_pools() {
   local name count
   while IFS=$'\t' read -r name count; do
@@ -40,24 +41,27 @@ write_kubeconfig() {
   # gcloud backs up an existing one (an empty mktemp file left a *.backup on every run).
   tmp_dir="$(umask 077 && mktemp -d "$ENV_HOME/kubeconfig.XXXXXX")"
   tmp_kc="$tmp_dir/config"
-  if ! KUBECONFIG="$tmp_kc" gcloud container clusters get-credentials "$CLUSTER" \
-      --zone "$ZONE" --project "$PROJECT" --dns-endpoint >/dev/null 2>&1; then
-    rm -f "$tmp_kc"; rmdir "$tmp_dir"
-    die "gcloud container clusters get-credentials failed for $CLUSTER"
-  fi
+  # Removed on any exit, so a failing step leaves no folder behind.
+  trap 'rm -f "$tmp_kc"; rmdir "$tmp_dir" 2>/dev/null || true' EXIT
+  KUBECONFIG="$tmp_kc" gcloud container clusters get-credentials "$CLUSTER" \
+    --zone "$ZONE" --project "$PROJECT" --dns-endpoint >/dev/null 2>&1 \
+    || die "gcloud container clusters get-credentials failed for $CLUSTER"
   KRUZER_CTX="kruzer-$ENV" yq -i '(.clusters[].name, .users[].name, .contexts[].name) = strenv(KRUZER_CTX)
       | .contexts[].context.cluster = strenv(KRUZER_CTX)
       | .contexts[].context.user = strenv(KRUZER_CTX)
       | .current-context = strenv(KRUZER_CTX)' "$tmp_kc"
   chmod 600 "$tmp_kc"
   if cmp -s "$tmp_kc" "$KUBECONFIG_FILE"; then rm -f "$tmp_kc"; else mv "$tmp_kc" "$KUBECONFIG_FILE"; fi
+  chmod 600 "$KUBECONFIG_FILE"   # also when unchanged: a looser mode left by hand is fixed
   rmdir "$tmp_dir"
+  trap - EXIT
 }
 
 # Every node of every pool Ready, and every kube-system pod (but Jobs') Running and ready.
 wait_cluster_ready() {
-  local want=0 name count
-  while read -r name count; do want=$((want + count)); done < <(node_pools)
+  local want=0 name count pools
+  pools="$(node_pools)"
+  while read -r name count; do want=$((want + count)); done <<<"$pools"
   log "Waiting for $want nodes and the system pods"
   for _ in $(seq 120); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 5; done
   k get --raw /readyz >/dev/null 2>&1 || die "Kubernetes API not ready after 10 min"

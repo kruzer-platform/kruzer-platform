@@ -20,12 +20,16 @@ bootstrap_project
 tf_run foundation apply
 tf_run cluster apply
 
+# Terraform ignores node_count (make sleep), so it does not wake a sleeping cluster.
+nodes_now="$(gcloud container clusters describe "$CLUSTER" --zone "$ZONE" --project "$PROJECT" --format='value(currentNodeCount)')"
+[ "${nodes_now:-0}" -gt 0 ] || die "$CLUSTER is asleep (0 nodes): run make wake ENV=$ENV"
+
 write_kubeconfig
 
 # Cilium: upgraded only when the chart version or the values changed, so a re-run adds no
 # Helm revision. The nodes carry Cilium's taint until its agent runs (T1 a).
 want_values="$(PODS_CIDR="$PODS_CIDR" yq -o json -I0 '.ipv4NativeRoutingCIDR = strenv(PODS_CIDR)' "$GKE_DIR/cilium-values.yaml" | jq -S .)"
-have_version="$(helm --kubeconfig "$KUBECONFIG_FILE" -n kube-system list -f '^cilium$' -o json | jq -r '.[0].chart // ""')"
+have_version="$(helm --kubeconfig "$KUBECONFIG_FILE" -n kube-system list --deployed --failed --pending -f '^cilium$' -o json | jq -r '.[0] | select(.status == "deployed") | .chart // ""')"
 have_values="$(helm --kubeconfig "$KUBECONFIG_FILE" -n kube-system get values cilium -o json 2>/dev/null | jq -S . || true)"
 if [ "$have_version" = "cilium-$CILIUM_VERSION" ] && [ "$have_values" = "$want_values" ]; then
   log "Cilium $CILIUM_VERSION already installed"
