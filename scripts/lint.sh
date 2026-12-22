@@ -92,6 +92,10 @@ for infra in clusters/*/infra.yaml; do
   case "$(yq -r '.rke2.version // "none"' "$infra")" in
     ""|latest|stable|null) fail "$infra: floating RKE2 version"; pin_ok=0 ;;
   esac
+  case "$(yq -r '.cilium.chartVersion // "none"' "$infra")" in
+    none|[0-9]*.[0-9]*.[0-9]*) ;;
+    *) fail "$infra: cilium.chartVersion is not an exact version"; pin_ok=0 ;;
+  esac
 done
 # Floating image tags or revisions anywhere in the manifests we own.
 if repo_files '*.yaml' '*.yml' | xargs -r grep -nE '(:latest\b|tag:\s*"?latest"?|targetRevision:\s*"?HEAD"?)' 2>/dev/null; then

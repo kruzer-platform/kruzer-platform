@@ -12,6 +12,13 @@ gcp:
 budget:
   usd: 70
 
+# Written to the contract (cluster.yaml): every public and tailnet name hangs from it (plan §6).
+domain: staging.kruzer.app
+
+# Our own Cilium, installed by infra/gke/up.sh with infra/gke/cilium-values.yaml (plan §2, T1 a).
+cilium:
+  chartVersion: 1.20.5
+
 cluster:
   name: kruzer-staging
   kubernetesVersion: "1.36"   # minimum; minor upgrades are a PR changing this (plan §4)

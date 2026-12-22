@@ -12,6 +12,8 @@ brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck
 gh auth login
 ```
 
+For `staging` on GKE (`ENV=staging`), also `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin` and `brew install hashicorp/tap/terraform` (the version in `infra/gke/*/versions.tf`). `make check-tools ENV=<env>` lists what an environment needs (`infra/<provider>/tools`).
+
 Details in [Getting started](docs/getting-started.md).
 
 ## Quick start

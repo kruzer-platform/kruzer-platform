@@ -7,12 +7,13 @@ ENV         ?= local
 KRUZER_HOME ?= $(HOME)/.kruzer
 CLUSTER_DIR := clusters/$(ENV)
 PROVIDER     = $(shell yq -e '.provider' $(CLUSTER_DIR)/infra.yaml 2>/dev/null)
-TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl
+# Common tools; each provider adds its own in infra/<provider>/tools (one per line).
+TOOLS       := kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl
 
 export ENV KRUZER_HOME CONFIRM
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down infra-destroy platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down infra-destroy sleep wake platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -36,10 +37,11 @@ verify-e2e: ## Create a real service through the MCP, wait at its bump PR for ap
 
 # ---- Tools and repo hygiene ------------------------------------------------------
 
-check-tools: ## Check that the required local tools are installed
-	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
+check-tools: ## Check that the required local tools of ENV are installed (common + infra/<provider>/tools)
+	@tools="$(TOOLS) $$(cat infra/$(PROVIDER)/tools 2>/dev/null | tr '\n' ' ')"; missing=""; \
+	for t in $$tools; do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
 	if [ -n "$$missing" ]; then echo "Missing tools:$$missing (see README → Requirements)"; exit 1; fi; \
-	echo "All tools present: $(TOOLS)"
+	echo "All tools present: $$tools"
 
 hooks: ## Enable the git hooks (gitleaks on commit, no direct push to main)
 	@git config core.hooksPath .githooks
@@ -90,6 +92,12 @@ infra-down: ## Destroy the cluster of ENV
 infra-destroy: ## Destroy the cluster of ENV and what outlives it (backups, budget): CONFIRM=<ENV>
 	@test "$(CONFIRM)" = "$(ENV)" || { echo "this deletes the backups of '$(ENV)': run it as make infra-destroy ENV=$(ENV) CONFIRM=$(ENV)"; exit 1; }
 	$(call infra_dispatch,destroy)
+
+sleep: ## Stop the nodes of ENV (the cluster and its disks stay); make wake brings them back
+	$(call infra_dispatch,sleep)
+
+wake: ## Start the nodes of ENV again and wait for them
+	$(call infra_dispatch,wake)
 
 # ---- Platform layer: provider-agnostic, reads only the infra contract ---------
 

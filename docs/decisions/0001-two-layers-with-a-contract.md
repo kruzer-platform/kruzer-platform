@@ -22,6 +22,12 @@ The platform runs locally first (a VM on a Mac) and on AWS later. Whatever is bu
 
 "arm64 everywhere" no longer holds: `staging` runs on amd64 GKE nodes (E2, the cheapest that fits). `local` stays arm64, and our images stay multi-arch.
 
+## Update (2026-12-22, GKE migration T3)
+
+A second provider exists: `gke` (`infra/gke/`, Terraform plus our own Cilium), next to `rke2-local`. The contract is the same two files, with one new key in `cluster.yaml`: **`tls`**. `true` means the platform serves HTTPS with real certificates, so scripts build `https://` URLs; a missing key means `false` (`local`). On `gke` the kubeconfig points at GKE's DNS-based endpoint and holds no static credential: an exec plugin (`gke-gcloud-auth-plugin`) gets a short-lived token from `gcloud`.
+
+Provider-specific steps stay in `infra/<provider>/`, and the Makefile only dispatches: `up`, `down`, `destroy` (`gke` only, `CONFIRM=<env>`), `sleep`, `wake`, an optional `verify.sh` that `make verify` runs last, and a `tools` file that `make check-tools` adds to the common list.
+
 ## Consequences
 
 Adding EKS means a new infra layer plus `clusters/eks/`. A portability lint fails if anything RKE2- or Multipass-specific appears outside `infra/`. Local and EKS are still never identical (storage, identity, DNS).

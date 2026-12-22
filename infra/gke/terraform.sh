@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# Shared by infra/gke/{up,down,destroy}.sh: reads clusters/<env>/infra.yaml and runs Terraform
-# on one of the two root modules (plan §4). Source it; do not run it.
-# shellcheck source=scripts/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
-require_tools gcloud terraform yq
+# Shared by infra/gke/{up,down,destroy}.sh: runs Terraform on one of the two root modules
+# (plan §4), with the config read by gke.sh. Source it; do not run it.
+# shellcheck source=infra/gke/gke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/gke.sh"
+require_tools terraform
 
-GKE_DIR="$REPO_ROOT/infra/gke"
-PROJECT="$(infra_cfg '.gcp.project')"
-REGION="$(infra_cfg '.gcp.region')"
-# Both reach gcloud and Terraform as arguments: plain names only (lesson 0035).
-[[ "$PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || die "gcp.project in $INFRA_CONFIG is not a GCP project ID"
-[[ "$REGION" =~ ^[a-z]+-[a-z]+[0-9]+$ ]] || die "gcp.region in $INFRA_CONFIG is not a GCP region"
 STATE_BUCKET="$PROJECT-kruzer-tfstate"
 BILLING_FILE="$ENV_HOME/billing-account"
 

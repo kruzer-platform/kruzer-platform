@@ -537,3 +537,15 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
   - `make infra-up` recreated the cluster, with "No changes" for the foundation.
   - `make infra-destroy ENV=staging CONFIRM=staging` destroyed both modules (10 + 12); only the state bucket stayed.
   - `make infra-up` recreated everything, and a second run reported "No changes" for both modules.
+
+**T3 — Cilium, the contract and the make targets** (2026-12-22):
+
+- **Cilium 1.20.5** is installed by `infra/gke/up.sh` with `helm upgrade --install --wait`, from `infra/gke/cilium-values.yaml` (T1's GKE values, two operator replicas) plus `ipv4NativeRoutingCIDR` from `infra.yaml`'s `podsCidr`. It is upgraded only when the chart version or the values differ from the release's, so a re-run adds no Helm revision (1 revision after two runs). Its version is `cilium.chartVersion` in `infra.yaml`, checked as exact by `make lint`.
+- **The contract**: `get-credentials --dns-endpoint` writes to a temporary file through `KUBECONFIG`, so `~/.kube/config` is never touched (T1 found `gcloud` writes there by default). Its names become `kruzer-<env>`, as on `local`. The domain is `domain` in `infra.yaml` (`staging.kruzer.app`).
+- **Shared code**: `infra/gke/gke.sh` reads and checks the config (plain names before any `gcloud`, `kubectl` or `helm` argument, lesson 0035) and holds the kubeconfig and the waits; `terraform.sh` sources it.
+- **`make sleep` / `make wake`** resize every pool with `gcloud container clusters resize` (`sleep.sh` and `wake.sh`). Wake took 2 min 43 s to 2 `Ready` nodes with Cilium OK. `rke2-local` maps them to `multipass stop` and `start`.
+- **`make check-tools`** adds `infra/<provider>/tools` to the common list, which lost `multipass`.
+- **`make verify`** runs `infra/<provider>/verify.sh` last when it exists (`gke`'s comes with T7).
+- **From nothing in one run**: after `make infra-down ENV=staging`, one `make infra-up` created the cluster (10 resources), installed Cilium and wrote the contract: 2 nodes `Ready`, `cilium status` OK, kubeconfig mode 600 with no static credential.
+- **`gcloud get-credentials` backs up an existing kubeconfig**: given an empty `mktemp` file, it left an empty `kubeconfig.*.backup` in `~/.kruzer/staging/` on every run. `write_kubeconfig` now points `KUBECONFIG` at a file that does not exist yet, in a private temporary folder; a re-run leaves no backup and the kubeconfig unchanged.
+- **`make up ENV=local` still passes**: its first run after starting the stopped VM failed at the ExternalSecrets resync after the unseal (the External Secrets webhook timed out while the VM warmed up). That is the known flake from phase 2, seen the same morning before any T3 change. The infra layer had completed, and a second run passed. `make sleep` and `make wake ENV=local` stop and start the VM, and the node comes back `Ready`.

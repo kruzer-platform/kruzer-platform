@@ -1,11 +1,55 @@
 #!/usr/bin/env bash
 # Infra layer, provider "gke": creates or updates the environment's GCP resources with
 # Terraform (plan §4): the foundation (APIs, backup bucket, budget, nodes' identity), then the
-# cluster (VPC, zonal GKE, Spot node pools, static IP, Workload Identity grants).
-# Idempotent: a second run reports "No changes" for both modules.
+# cluster (VPC, zonal GKE, Spot node pools, static IP, Workload Identity grants). Then it
+# installs our own Cilium (plan §2), waits for the nodes, and writes the contract:
+#   ~/.kruzer/<env>/kubeconfig    DNS endpoint, exec plugin, no static credential (600)
+#   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, tls)
+# Idempotent: a second run reports "No changes" for both modules and leaves Cilium alone.
 # shellcheck source=infra/gke/terraform.sh
 source "$(dirname "$0")/terraform.sh"
+
+CILIUM_VERSION="$(infra_cfg '.cilium.chartVersion')"
+PODS_CIDR="$(infra_cfg '.cluster.network.podsCidr')"
+DOMAIN="$(infra_cfg '.domain')"
+[[ "$CILIUM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "cilium.chartVersion in $INFRA_CONFIG is not an exact version"
+[[ "$PODS_CIDR" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]] || die "cluster.network.podsCidr in $INFRA_CONFIG is not a CIDR"
+[[ "$DOMAIN" =~ ^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "domain in $INFRA_CONFIG is not a DNS name"
 
 bootstrap_project
 tf_run foundation apply
 tf_run cluster apply
+
+write_kubeconfig
+
+# Cilium: upgraded only when the chart version or the values changed, so a re-run adds no
+# Helm revision. The nodes carry Cilium's taint until its agent runs (T1 a).
+want_values="$(PODS_CIDR="$PODS_CIDR" yq -o json -I0 '.ipv4NativeRoutingCIDR = strenv(PODS_CIDR)' "$GKE_DIR/cilium-values.yaml" | jq -S .)"
+have_version="$(helm --kubeconfig "$KUBECONFIG_FILE" -n kube-system list -f '^cilium$' -o json | jq -r '.[0].chart // ""')"
+have_values="$(helm --kubeconfig "$KUBECONFIG_FILE" -n kube-system get values cilium -o json 2>/dev/null | jq -S . || true)"
+if [ "$have_version" = "cilium-$CILIUM_VERSION" ] && [ "$have_values" = "$want_values" ]; then
+  log "Cilium $CILIUM_VERSION already installed"
+else
+  log "Installing Cilium $CILIUM_VERSION"
+  helm --kubeconfig "$KUBECONFIG_FILE" upgrade --install cilium cilium \
+    --repo https://helm.cilium.io/ --version "$CILIUM_VERSION" -n kube-system \
+    -f <(printf '%s\n' "$want_values") --wait --timeout 15m >/dev/null
+fi
+k -n kube-system rollout status ds/cilium --timeout=600s >/dev/null
+
+wait_cluster_ready
+
+# Contract, part 2: non-sensitive cluster facts for the platform layer. tls: the platform
+# serves HTTPS with real certificates (plan §6); ingressIP is empty: no wildcard IP to name.
+contract="# Written by infra/gke/up.sh. Do not edit: it is regenerated on every run.
+provider: gke
+env: $ENV
+domain: $DOMAIN
+ingressIP: \"\"
+tls: true"
+[ "$(cat "$CLUSTER_FILE" 2>/dev/null)" = "$contract" ] || printf '%s\n' "$contract" > "$CLUSTER_FILE"
+
+log "Cluster ready: $CLUSTER ($ZONE)"
+echo "    kubeconfig: $KUBECONFIG_FILE"
+echo "    contract:   $CLUSTER_FILE"
+echo "    use it:     export KUBECONFIG=$KUBECONFIG_FILE"
