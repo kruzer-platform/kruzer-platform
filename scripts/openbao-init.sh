@@ -104,9 +104,9 @@ for policy in "$REPO_ROOT"/platform/openbao/policies/*.hcl; do
 done
 
 # One role per ClusterSecretStore (phase 1 plan D7), each with only its own policy:
-#   external-secrets          → store platform-secrets → platform/*: ESO's own account.
-#   external-secrets-services → store service-secrets  → services/<namespace>/* and
-#     services/shared/*: the `default` account of the namespace asking (phase 2 plan D13).
+#   external-secrets          → store platform-secrets → platform_*: ESO's own account.
+#   external-secrets-services → store service-secrets  → services_<namespace>_* and
+#     services_shared_*: the `default` account of the namespace asking (phase 2 plan D13).
 #     Any namespace may authenticate (this OpenBao has no namespace selector), and the
 #     templated policy limits each one to its own path; the store itself only serves
 #     namespaces labelled kruzer.io/service.

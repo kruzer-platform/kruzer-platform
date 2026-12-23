@@ -8,12 +8,12 @@ KRUZER_HOME ?= $(HOME)/.kruzer
 CLUSTER_DIR := clusters/$(ENV)
 PROVIDER     = $(shell yq -e '.provider' $(CLUSTER_DIR)/infra.yaml 2>/dev/null)
 # Common tools; each provider adds its own in infra/<provider>/tools (one per line).
-TOOLS       := kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl
+TOOLS       := kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl age
 
 export ENV KRUZER_HOME CONFIRM
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down infra-destroy sleep wake platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load home-backup home-restore-test home-restore portal-bump mcp-setup infra-up infra-down infra-destroy sleep wake platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -65,8 +65,17 @@ mcp-setup: ## Register the platform MCP in Claude Code (user scope; the token is
 portal-bump: ## Point the portal to a published image: latest from main, or SHA=<full sha>; verified in GHCR
 	@./scripts/portal-bump.sh $(SHA)
 
-secret-load: ## Load a provided value into OpenBao: NAME=<name> [FILE=<path>] (never printed)
+secret-load: ## Save a value on the Mac and load it into ENV's backend: NAME=<name> [FILE=<path>] (never printed)
 	@./scripts/secret-load.sh "$(NAME)" "$(FILE)"
+
+home-backup: ## Encrypted backup of ~/.kruzer/ with age (passphrase): FILE=<path outside the Mac>
+	@./scripts/home-backup.sh backup "$(FILE)"
+
+home-restore-test: ## Check a backup against ~/.kruzer/ (names only): FILE=<path>
+	@./scripts/home-backup.sh restore-test "$(FILE)"
+
+home-restore: ## Restore ~/.kruzer/ from a backup, only when it does not exist: FILE=<path>
+	@./scripts/home-backup.sh restore "$(FILE)"
 
 protect-main: ## Protect main of REPO (default: this repo) with a ruleset: PR + CI required, squash only
 	@./scripts/protect-main.sh "$$(yq -e '.github.owner' $(CLUSTER_DIR)/values.yaml)/$${REPO:-$$(yq -e '.repo.name' $(CLUSTER_DIR)/values.yaml)}"

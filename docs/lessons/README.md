@@ -82,3 +82,4 @@ PRs, plan sections, docs.
 | [0037](0037-commit-status-shared-by-prs.md) | A commit status is shared by every PR with that head commit | ci | 2026-12-21 |
 | [0038](0038-terraform-prints-billing-account-in-budget-id.md) | Terraform prints the billing account ID in the budget's resource ID | infra | 2026-12-22 |
 | [0039](0039-process-substitution-hides-failures.md) | A failure inside < <(...) does not stop the script | scripts | 2026-12-22 |
+| [0040](0040-kubeconform-stdin-flaky-on-large-crds.md) | kubeconform reports YAML errors at random in large CRDs read from stdin | lint | 2026-12-23 |
