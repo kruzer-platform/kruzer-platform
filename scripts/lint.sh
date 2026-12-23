@@ -117,8 +117,10 @@ fi
 # --- 4. Rendered manifests -----------------------------------------------------
 # Extended task by task as components are added (apps/ chart, platform/*).
 if [ -f scripts/render.sh ]; then
-  rendered="$(mktemp "${TMPDIR:-/tmp}/kruzer-rendered.XXXXXX")"
-  trap 'rm -f "$rendered"' EXIT
+  # A .yaml name: kubeconform skips files without a YAML extension (lesson 0040).
+  rendered_dir="$(mktemp -d "${TMPDIR:-/tmp}/kruzer-rendered.XXXXXX")"
+  rendered="$rendered_dir/rendered.yaml"
+  trap 'rm -rf "$rendered_dir"' EXIT
   "$REPO_ROOT/scripts/render.sh" > "$rendered" || fail "render.sh failed"
 
   # Every image that would run must have a fixed tag or digest, upstream charts included.
@@ -164,13 +166,20 @@ if [ -f scripts/render.sh ]; then
   # schema catalog has no schema for the CRD object itself.
   # The file by path, never on stdin: kubeconform 0.8.0 splits large stdin input wrongly at
   # random and reports YAML errors in big CRDs (lesson 0040).
-  if [ -z "$bad_gvk" ] && kubeconform -strict -summary -kubernetes-version 1.36.0 \
+  # The summary must count resources: a file kubeconform skips would pass with 0 checked.
+  if [ -z "$bad_gvk" ] && kc_out="$(kubeconform -strict -summary -kubernetes-version 1.36.0 \
       -skip CustomResourceDefinition \
       -schema-location "$k8s_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
       -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-      "$rendered"; then
-    pass "rendered manifests validate (kubeconform)"
+      "$rendered" 2>&1)"; then
+    kc_found="$(grep -oE 'Summary: [0-9]+ resources? found' <<<"$kc_out" | grep -oE '[0-9]+' || echo 0)"
+    if [ "$kc_found" -gt 0 ]; then
+      pass "rendered manifests validate (kubeconform, $kc_found resources)"
+    else
+      fail "kubeconform checked no resource (is the rendered file named *.yaml?)"
+    fi
   else
+    printf '%s\n' "$kc_out" | grep -v '^Summary' | tail -20
     fail "rendered manifests (kubeconform)"
   fi
 

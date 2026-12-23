@@ -90,7 +90,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
 - [ ] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
-  - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds").
+  - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds"). It builds on T5's minimal overlay (Argo CD, ESO, the stores, the demo) and removes `overrides/argocd.yaml`, which turns Argo CD's Ingress off until there is an ingress controller (amended 2026-12-23).
   - New generic components, each with an `enabled` toggle and off on `local`:
     - `cert-manager`, with the `ClusterIssuer`, the wildcard `Certificate` and the Cloudflare token via ExternalSecret.
     - `external-dns` (Cloudflare, domain filter, owner ID).
@@ -131,6 +131,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
+    - A sandbox pod in `agent-runs` cannot reach the metadata server on `staging` (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`).
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
