@@ -101,7 +101,7 @@ catalog_env_rows() { catalog_rows | awk -F'\t' -v e="$ENV" '{ n = split($9, a, "
 
 # Prints one line per problem in the catalog; prints nothing when it is valid.
 catalog_problems() {
-  local rows dup name scope source gen cw key prop fixed envs part e
+  local rows dup name scope source gen cw key prop fixed envs part e parts
   rows="$(catalog_rows)" || { echo "catalog: cannot read $CATALOG"; return; }
   [ -n "$rows" ] || { echo "catalog: no entries"; return; }
   dup="$(yq -r '.secrets[].name' "$CATALOG" | sort | uniq -d)"
@@ -123,7 +123,8 @@ catalog_problems() {
       platform_*_*|services_*_*) ;;
       *) echo "catalog: $name: key '$key' is not platform_<namespace>_<name> or services_<namespace>_<name>" ;;
     esac
-    for part in ${key//_/ }; do [[ $part =~ $PLAIN_NAME_RE ]] || echo "catalog: $name: key '$key' has a part that is not a plain name"; done
+    IFS=_ read -ra parts <<<"$key"   # no word splitting on spaces, no globbing
+    for part in "${parts[@]}"; do [[ $part =~ $PLAIN_NAME_RE ]] || echo "catalog: $name: key '$key' has a part that is not a plain name"; done
     [[ $key == *__* || $key == _* || $key == *_ ]] && echo "catalog: $name: key '$key' has an empty part"
     [[ $key == services_shared_* && $cw != true ]] && echo "catalog: $name: $key is readable by every pod of the cluster, so the entry must say clusterWide: true"
     [[ $cw == true && $key == services_* && $key != services_shared_* ]] && echo "catalog: $name: clusterWide values go to services_shared_*, not $key"
@@ -209,8 +210,8 @@ require_private_secrets() {
   local bad
   [ ! -e "$LEGACY_SECRETS_DIR" ] || die "$LEGACY_SECRETS_DIR is the old layout: run scripts/secrets-layout.sh once (it moves each value to shared/ or <env>/)"
   [ -d "$KRUZER_HOME" ] || return 0
-  bad="$(find "$KRUZER_HOME" \( -path '*/secrets' -o -path '*/secrets/*' \) \( \( -type f ! -perm 600 \) -o \( -type d ! -perm 700 \) \) -print)"
-  [ -z "$bad" ] || die "secrets files must be mode 600 and their folders 700; fix these: $(tr '\n' ' ' <<<"$bad")"
+  bad="$(find "$KRUZER_HOME" \( -path '*/secrets' -o -path '*/secrets/*' \) \( \( -type f ! -perm 600 \) -o \( -type d ! -perm 700 \) -o -type l \) -print)"
+  [ -z "$bad" ] || die "secrets files must be mode 600 and their folders 700, and no symlinks; fix these: $(tr '\n' ' ' <<<"$bad")"
 }
 
 # Warns when a secrets file changed after the last make home-backup (names only).
@@ -250,6 +251,7 @@ openbao_load_key() {
 # Usage: openbao_load [key...]   (no key: every key of the catalog)
 openbao_load() {
   local key missing result keys
+  catalog_require_valid   # keys reach a root shell in the pod (lesson 0035)
   keys="${*:-$(catalog_keys)}"
   for key in $keys; do
     missing="$(key_missing_names "$key")"

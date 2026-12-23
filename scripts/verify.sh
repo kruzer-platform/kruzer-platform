@@ -169,6 +169,8 @@ if [ "$(values_cfg '.components.openbao.enabled')" = true ]; then
   # provided value never loaded) is reported by name.
   bao_matches_mac() {
     local key want have bad=""
+    # Keys go into a command run with the root token: check them first (lesson 0035).
+    [ -z "$(catalog_problems)" ] || { echo "invalid catalog" >&2; return 1; }
     for key in $(catalog_keys); do
       [ -z "$(key_missing_names "$key")" ] || { bad="$bad $key(not on the Mac)"; continue; }
       want="$(key_payload "$key" | shasum -a 256 | cut -d' ' -f1)"

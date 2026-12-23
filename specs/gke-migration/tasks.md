@@ -131,7 +131,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
-    - A sandbox pod in `agent-runs` cannot reach the metadata server on `staging` (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`).
+    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). The sandboxes run as `agent-runs/default`, the principal of every `services_agent-runs_*` secret (all agents' LiteLLM keys, the MCP token) and, through the cluster's `principalSet`, of the GHCR token: only the egress policy keeps them from those secrets (T5's security review; plan §17).
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.

@@ -20,9 +20,13 @@ TOKEN_FILE="$(secret_file "$NAME")"
 
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
+# HTTPS where the platform serves it (the contract's tls): credentials never go over plain
+# HTTP there. local has no TLS (plan §1).
+scheme=http port=80
+[ "$(cluster_cfg '.tls // false')" = true ] && scheme=https port=443
 resolve=()
-[ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:80:$INGRESS_IP")
-api="http://argocd.$DOMAIN/api/v1"
+[ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:$port:$INGRESS_IP")
+api="$scheme://argocd.$DOMAIN/api/v1"
 
 # True when this Argo CD accepts the token saved on the Mac.
 token_valid() {

@@ -347,6 +347,9 @@ high docs/decisions/0001-two-layers-with-a-contract.md
 high specs/phase-1/plan.md
 high scripts/lib.sh
 high scripts/risk-tier.sh
+high scripts/secrets-generate.sh
+high scripts/home-backup.sh
+high platform/secret-stores/catalog.yaml
 high Makefile
 high scripts/lint.sh
 high scripts/render.sh

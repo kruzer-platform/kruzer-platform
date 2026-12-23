@@ -41,6 +41,7 @@ case "$MODE" in
     [ ! -e "$FILE" ] || die "$FILE exists: choose a new name (a backup is never overwritten)"
     log "Encrypting $KRUZER_HOME into $FILE (age asks for the passphrase; let it generate one and keep it in your password manager)"
     tmp="$FILE.partial"
+    [ ! -e "$tmp" ] && [ ! -L "$tmp" ] || die "$tmp exists: remove it first (it is never followed or overwritten)"
     trap 'rm -f "$tmp"' EXIT
     tar -C "$HOME_PARENT" -cf - "$HOME_NAME" | age -p -o "$tmp" || die "backup failed: nothing written"
     mv "$tmp" "$FILE"
