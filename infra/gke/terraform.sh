@@ -39,7 +39,7 @@ tf() {
 
 tf_vars() {
   case "$1" in
-    foundation) printf '%s\n' -var="infra_config=$INFRA_CONFIG" ;;
+    foundation) printf '%s\n' -var="infra_config=$INFRA_CONFIG" -var="secrets_catalog=$CATALOG" -var="environment=$ENV" ;;
     cluster)    printf '%s\n' -var="infra_config=$INFRA_CONFIG" -var="state_bucket=$STATE_BUCKET" ;;
     *) die "unknown module $1" ;;
   esac

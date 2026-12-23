@@ -1,0 +1,43 @@
+# Platform layer config for the "staging" environment (GKE, plan §5).
+# Read by bootstrap/ and by Argo CD as the values of the root app (apps/ chart).
+# domain, ingressIP and gcp are NOT here: they come from the infra contract
+# (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
+#
+# Minimal for now (GKE T5, amended 2026-12-23): Argo CD, ESO, the two secret stores on GCP
+# Secret Manager and the demo secret. T4 adds storage, ingress, TLS, DNS and Tailscale, and
+# then the rest of the platform.
+env: staging
+
+# Identity of this cluster: the `cluster` label on every metric.
+cluster:
+  name: kruzer-staging
+
+# GitHub organization that owns every Kruzer repo. The ONLY place the owner is written per
+# environment: repo URLs and image names are derived from it (lint enforces it).
+github:
+  owner: kruzer-platform
+
+# Container registry host. Images are <registry>/<github.owner>/<name>.
+registry: ghcr.io
+
+# This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
+repo:
+  name: kruzer-platform
+  revision: main
+
+components:
+  argocd:
+    enabled: true
+    repo: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    version: 10.20.2   # Argo CD v3.6.3
+  externalSecrets:
+    enabled: true
+    repo: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 2.15.0
+  secretStores:
+    enabled: true
+    backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)
+  secretsDemo:
+    enabled: true

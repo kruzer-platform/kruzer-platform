@@ -20,6 +20,22 @@ locals {
   # delete another's backups (T9 points each ObjectStore at gs://<bucket>/<namespace>/).
   # legacyBucketReader (bucket metadata and listing, which Barman needs, T1 f) is a legacy role
   # and takes no condition: listing shows other prefixes' names, not their content.
+  wi_principal = "principal://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/subject"
+  # Every ServiceAccount of THIS cluster, never the pool-wide set (plan §7, D17).
+  wi_cluster_set = "principalSet://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/kubernetes.cluster/https://container.googleapis.com/v1/projects/${local.project}/locations/${local.zone}/clusters/${local.name}"
+
+  # One secretAccessor binding per secret, never project-wide (D17):
+  #   platform_*          → ESO's own ServiceAccount (store platform-secrets)
+  #   services_shared_*   → every ServiceAccount of this cluster (only clusterWide values)
+  #   services_<ns>_*     → that namespace's default ServiceAccount (store service-secrets)
+  secret_members = {
+    for k in local.foundation.secret_keys : k => (
+      startswith(k, "platform_") ? "${local.wi_principal}/ns/external-secrets/sa/external-secrets" :
+      startswith(k, "services_shared_") ? local.wi_cluster_set :
+      "${local.wi_principal}/ns/${split("_", k)[1]}/sa/default"
+    )
+  }
+
   backup_grants = {
     for pair in setproduct(local.cfg.backupWriters, [
       "roles/storage.objectUser",
@@ -203,7 +219,7 @@ resource "google_storage_bucket_iam_member" "backup_writers" {
 
   bucket = local.foundation.backup_bucket
   role   = each.value.role
-  member = "principal://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/subject/ns/${split("/", each.value.ksa)[0]}/sa/${split("/", each.value.ksa)[1]}"
+  member = "${local.wi_principal}/ns/${split("/", each.value.ksa)[0]}/sa/${split("/", each.value.ksa)[1]}"
 
   dynamic "condition" {
     for_each = each.value.role == "roles/storage.objectUser" ? [each.value.ns] : []
@@ -219,6 +235,27 @@ resource "google_storage_bucket_iam_member" "backup_writers" {
     precondition {
       condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-a-z0-9]*[a-z0-9])?$", each.value.ksa))
       error_message = "backupWriters entries are <namespace>/<serviceaccount>, plain DNS labels."
+    }
+  }
+}
+
+# Secret Manager: who reads each secret (plan §7, D17). After the cluster, like the bucket
+# grants: the pool exists only with the cluster. A binding names a ServiceAccount in every
+# cluster of the project, so the project hosts exactly one cluster (infra/gke/verify.sh, T7).
+resource "google_secret_manager_secret_iam_member" "catalog" {
+  for_each = local.secret_members
+
+  project   = local.project
+  secret_id = each.key
+  role      = "roles/secretmanager.secretAccessor"
+  member    = each.value
+
+  depends_on = [google_container_cluster.this]
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^(platform|services)(_[a-z0-9]([-a-z0-9]*[a-z0-9])?){2,}$", each.key))
+      error_message = "catalog keys are platform_<namespace>_<name> or services_<namespace>_<name>, plain-name parts."
     }
   }
 }

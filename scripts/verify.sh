@@ -162,9 +162,23 @@ if [ "$(values_cfg '.components.openbao.enabled')" = true ]; then
   bao_root_q()    { { jq -r '.root_token' "$init_file"; } | kubectl -n openbao exec -i openbao-0 -- sh -c "read -r BAO_TOKEN; export BAO_TOKEN; $1"; }
   bao_kv2()       { bao_root_q 'bao secrets list -format=json' | jq -e '."secret/".options.version == "2"'; }
   bao_k8s_auth()  { bao_root_q 'bao auth list -format=json' | jq -e 'has("kubernetes/")'; }
-  bao_policy()    { bao_root_q 'bao policy read external-secrets' | grep 'secret/data/platform/\*'; }
+  bao_policy()    { bao_root_q 'bao policy read external-secrets' | grep 'secret/data/platform_\*'; }
   bao_role()      { bao_root_q 'bao read -format=json auth/kubernetes/role/external-secrets' | jq -e '.data.policies | index("external-secrets")'; }
-  bao_seeded()    { bao_root_q 'bao kv metadata get -mount=secret platform/monitoring/grafana-admin' && bao_root_q 'bao kv metadata get -mount=secret platform/demo/example'; }
+  # Every catalog key of this environment holds exactly the Mac's values (GKE plan §7, D14),
+  # compared by hash; values are never shown. A key whose value is not on the Mac yet (a
+  # provided value never loaded) is reported by name.
+  bao_matches_mac() {
+    local key want have bad=""
+    for key in $(catalog_keys); do
+      [ -z "$(key_missing_names "$key")" ] || { bad="$bad $key(not on the Mac)"; continue; }
+      want="$(key_payload "$key" | shasum -a 256 | cut -d' ' -f1)"
+      have="$(bao_root_q "bao kv get -mount=secret -format=json $key 2>/dev/null" | jq -cjS '.data.data // empty' | shasum -a 256 | cut -d' ' -f1)"
+      [ "$want" = "$have" ] || bad="$bad $key"
+    done
+    [ -z "$bad" ] || { echo "differs from the Mac:$bad" >&2; return 1; }
+  }
+  # Only flat keys (D16): the paths before 2026-12-23 are gone.
+  bao_flat_only() { [ "$(bao_root_q 'bao kv list -mount=secret -format=json' | jq '[.[] | select(endswith("/"))] | length')" = 0 ]; }
 
   echo "Secrets backend (OpenBao)"
   check "data volume Bound (local-path provisions)" bao_pvc
@@ -175,9 +189,10 @@ if [ "$(values_cfg '.components.openbao.enabled')" = true ]; then
   check "UI → 200 (http://bao.$DOMAIN/ui/)" bao_ui 6
   check "KV v2 mounted at secret/" bao_kv2
   check "Kubernetes auth enabled" bao_k8s_auth
-  check "policy external-secrets (read-only on platform/*) loaded from Git" bao_policy
+  check "policy external-secrets (read-only on platform_*) loaded from Git" bao_policy
   check "role external-secrets bound to the policy" bao_role
-  check "seed paths exist (values not shown)" bao_seeded
+  check "every catalog key equals the Mac's values (by hash, not shown)" bao_matches_mac
+  check "only flat keys under secret/ (D16: no platform/ or services/ folders)" bao_flat_only
 fi
 
 # --- External Secrets Operator (T12) ----------------------------------------------
@@ -221,16 +236,16 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
 
   # Isolation (D7): a throwaway namespace labelled as a service may use service-secrets
   # but not platform-secrets. Both directions are tested for real:
-  #   - allowed: a throwaway value at services/verify/example must reach a Secret there;
+  #   - allowed: a throwaway value at services_<namespace>_example must reach a Secret there;
   #   - denied: no Secret from platform-secrets, and ESO logs that the store's namespace
   #     condition rejected it (the ExternalSecret status only says "could not get secret
   #     data from provider", so the status alone cannot tell this apart from other errors).
   # The namespace and the throwaway value are deleted afterwards.
   ISO_NS=kruzer-verify-isolation
-  # Its own path: service-secrets reads only services/<namespace>/* (phase 2 plan D13).
-  ISO_PATH=services/$ISO_NS/example
+  # Its own key: service-secrets reads only services_<namespace>_* (phase 2 plan D13, D16).
+  ISO_PATH=services_${ISO_NS}_example
   # Another namespace's secret it must never read (the sandboxes' LiteLLM key).
-  ISO_OTHER=services/agent-runs/litellm-create-pr
+  ISO_OTHER=services_agent-runs_litellm-create-pr
   iso_value_put() {
     [ "$(values_cfg '.components.openbao.enabled')" = true ] || return 0
     printf 'verify-%s' "$(openssl rand -hex 4)" | bao_root "bao kv put -mount=secret $ISO_PATH message=- >/dev/null"
@@ -245,10 +260,10 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
       | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - >/dev/null
     for store in platform-secrets service-secrets other shared; do
       case "$store" in
-        platform-secrets) ref="platform/demo/example"; prop=message; via=platform-secrets ;;
+        platform-secrets) ref="platform_demo_example"; prop=message; via=platform-secrets ;;
         service-secrets)  ref="$ISO_PATH"; prop=message; via=service-secrets ;;
         other)            ref="$ISO_OTHER"; prop=key; via=service-secrets ;;
-        shared)           ref="services/shared/ghcr-pull"; prop=token; via=service-secrets ;;
+        shared)           ref="services_shared_ghcr-pull"; prop=token; via=service-secrets ;;
       esac
       kubectl apply -f - >/dev/null <<EOF
 apiVersion: external-secrets.io/v1
@@ -289,7 +304,7 @@ EOF
   iso_setup
   check "a service namespace can use service-secrets (a value at $ISO_PATH reaches a Secret)" iso_services_allowed 24
   check "a service namespace cannot use platform-secrets (no Secret; ESO: denied by the store's condition)" iso_platform_denied 12
-  check "a service namespace reads services/shared/* (ghcr-pull)" iso_shared_allowed 24
+  check "a service namespace reads services_shared_* (ghcr-pull)" iso_shared_allowed 24
   check "a service namespace cannot read another's secrets ($ISO_OTHER: no Secret, OpenBao 403)" iso_other_denied 12
   kubectl delete namespace "$ISO_NS" --wait=false >/dev/null 2>&1 || true
   iso_value_delete
@@ -557,12 +572,16 @@ if [ "$(values_cfg '.components.secretsDemo.enabled')" = true ] && [ "$(values_c
   expected_sha="$(printf '%s' "$new_value" | sha)"
   # Like bao_root_q, but forwards the caller's stdin after the token line.
   bao_root_in() { { jq -r '.root_token' "$init_file"; cat; } | kubectl -n openbao exec -i openbao-0 -- sh -c "read -r BAO_TOKEN; export BAO_TOKEN; $1"; }
-  if printf '%s' "$new_value" | bao_root_in 'bao kv put -mount=secret platform/demo/example message=-' >/dev/null 2>&1; then
+  if printf '%s' "$new_value" | bao_root_in 'bao kv put -mount=secret platform_demo_example message=-' >/dev/null 2>&1; then
     unset new_value
     check "a new value in OpenBao reaches the Secret (≤ 2 min, compared by hash)" demo_matches 24
   else
     fail "could not write a new value to OpenBao"
   fi
+  # The Mac is the source of truth: put its value back, so OpenBao matches it again.
+  expected_sha="$(sha < "$(secret_file demo-message)")"
+  openbao_load platform_demo_example >/dev/null
+  check "the Mac's demo value is back in OpenBao and reaches the Secret" demo_matches 24
 fi
 
 # --- Observability: Prometheus, Grafana, Alertmanager (T15, criteria 6 and 8) -------
@@ -662,7 +681,7 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
       # plain names, so a values file (medium tier) cannot inject a command.
       [[ "$agent" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || return 1
       first=""
-      for path in "platform/litellm/keys/$agent" "services/agent-runs/litellm-$agent" "services/kruzer-agent-runtime/litellm-$agent"; do
+      for path in "platform_litellm_keys_$agent" "services_agent-runs_litellm-$agent" "services_kruzer-agent-runtime_litellm-$agent"; do
         h="$(bao_root_q "bao kv get -mount=secret -field=key $path" | openssl dgst -sha256 -r | cut -d' ' -f1)"
         [ "$h" != "$empty" ] || return 1
         [ -n "$first" ] || first=$h

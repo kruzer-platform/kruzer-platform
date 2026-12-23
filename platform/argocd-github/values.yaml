@@ -4,4 +4,4 @@ appId: ""
 installationId: ""
 
 # OpenBao path (platform-secrets) of the App's private key: `make secret-load NAME=github-app-key`.
-privateKeyPath: platform/argocd/github-app
+privateKeyPath: platform_argocd_github-app

@@ -1,32 +1,42 @@
 #!/usr/bin/env bash
-# Generates the API token of Argo CD's read-only local account "backstage" and stores it
-# in OpenBao at platform/backstage/argocd-token (plan §8, T10). Idempotent: if the path
-# already exists it does nothing, so the token never rotates on its own (to rotate it,
-# delete the path and run make up). Called by bootstrap.sh once Argo CD is synced: the
-# account only exists after Argo CD applied platform/argocd/values.yaml.
+# Issues the API token of Argo CD's read-only local account "backstage" (phase 1 plan §8,
+# T10), saves it on the Mac (catalog name argocd-backstage-token, issued: GKE plan §7) and
+# loads it into the environment's secrets backend. Idempotent: a token on the Mac that
+# this Argo CD still accepts is kept (it never rotates on its own; to rotate it, delete
+# the file and run make up). A new cluster rejects the old token, so it gets a new one.
+# Called by bootstrap.sh once Argo CD is synced: the account only exists after Argo CD
+# applied platform/argocd/values.yaml.
 # Never prints the admin password, the session or the token: they go through stdin.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
-require_tools kubectl jq curl
+require_tools kubectl jq yq curl
+catalog_require_valid
+umask 077
 
 export KUBECONFIG="$KUBECONFIG_FILE"
-TOKEN_PATH=platform/backstage/argocd-token
+NAME=argocd-backstage-token
 ACCOUNT=backstage
-
-if [ "$(values_cfg '.components.openbao.enabled')" != true ]; then
-  warn "Argo CD token for the portal: OpenBao is not this environment's backend; skipped"
-  exit 0
-fi
-if bao_path_exists "$TOKEN_PATH"; then
-  log "Argo CD token for the portal: already in OpenBao (kept)"
-  exit 0
-fi
+TOKEN_FILE="$(secret_file "$NAME")"
 
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
 resolve=()
 [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:80:$INGRESS_IP")
 api="http://argocd.$DOMAIN/api/v1"
+
+# True when this Argo CD accepts the token saved on the Mac.
+token_valid() {
+  [ -s "$TOKEN_FILE" ] || return 1
+  bearer_config < "$TOKEN_FILE" \
+    | curl -sf --max-time 15 -K - ${resolve[@]+"${resolve[@]}"} "$api/session/userinfo" \
+    | jq -e --arg a "$ACCOUNT" '.loggedIn == true and .username == $a' >/dev/null
+}
+if token_valid; then
+  # shellcheck disable=SC2046  # one argument per key (plain names, checked by the catalog)
+  secrets_load_keys $(catalog_name_keys "$NAME")
+  log "Argo CD token for the portal: the Mac's token is still valid (kept)"
+  exit 0
+fi
 
 # Argo CD manages itself (wave -3): give it up to 5 min to apply the account.
 account_ready() { [ "$(kubectl -n argocd get configmap argocd-cm -o jsonpath='{.data.accounts\.backstage}' 2>/dev/null)" = apiKey ]; }
@@ -50,8 +60,14 @@ token="$(printf 'header = "Authorization: Bearer %s"\n' "$session" \
   | jq -r '.token // empty')" || true
 unset session
 [ -n "$token" ] || die "Argo CD token for the portal: Argo CD returned no token for account '$ACCOUNT'"
-printf '%s' "$token" | bao_root "bao kv put -mount=secret $TOKEN_PATH token=- >/dev/null"
+# Saved on the Mac first (the source of truth), then loaded.
+ensure_private_dir "$(dirname "$TOKEN_FILE")"
+tmp="$(mktemp "$(dirname "$TOKEN_FILE")/.$NAME.XXXXXX")"
+printf '%s' "$token" > "$tmp"
 unset token
-
-bao_path_exists "$TOKEN_PATH" || die "Argo CD token for the portal: not stored"
-log "Argo CD token for the portal: generated for account '$ACCOUNT' and stored at $TOKEN_PATH (not shown)"
+chmod 600 "$tmp"
+mv "$tmp" "$TOKEN_FILE"
+token_valid || die "Argo CD token for the portal: the new token is not accepted"
+# shellcheck disable=SC2046
+secrets_load_keys $(catalog_name_keys "$NAME")
+log "Argo CD token for the portal: issued for account '$ACCOUNT', saved at $TOKEN_FILE and loaded (not shown)"

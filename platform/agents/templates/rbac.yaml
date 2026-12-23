@@ -1,6 +1,6 @@
 # The runtime may manage Jobs, read their Pods and logs, and keep one Secret per run (its
 # result token) in agent-runs only (plan D10). `get` on Secrets also reaches litellm-keys:
-# no new exposure, the runtime holds its own copies (services/kruzer-agent-runtime/*). Created here, not in the runtime's repo:
+# no new exposure, the runtime holds its own copies (services_kruzer-agent-runtime_*). Created here, not in the runtime's repo:
 # the AppProjects of services and platform components forbid RBAC.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

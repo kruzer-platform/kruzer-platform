@@ -162,14 +162,41 @@ if [ -f scripts/render.sh ]; then
   crd_schemas="https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08"
   # CustomResourceDefinitions are skipped: they come from upstream charts and the
   # schema catalog has no schema for the CRD object itself.
+  # The file by path, never on stdin: kubeconform 0.8.0 splits large stdin input wrongly at
+  # random and reports YAML errors in big CRDs (lesson 0040).
   if [ -z "$bad_gvk" ] && kubeconform -strict -summary -kubernetes-version 1.36.0 \
       -skip CustomResourceDefinition \
       -schema-location "$k8s_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
       -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-      < "$rendered"; then
+      "$rendered"; then
     pass "rendered manifests validate (kubeconform)"
   else
     fail "rendered manifests (kubeconform)"
+  fi
+
+  # Every key an ExternalSecret reads is a catalog target, and every field it picks is one
+  # of that key's fields (GKE plan §7): a key outside the catalog would never be loaded.
+  if ! fields="$(catalog_rows | awk -F'\t' '{ print $6 "\t" $7; n = split($8, f, ","); for (i = 1; i <= n; i++) if (f[i] != "-") { split(f[i], kv, "="); print $6 "\t" kv[1] } }' | sort -u)" || [ -z "$fields" ]; then
+    fail "could not read the secrets catalog's keys"
+  elif ! refs="$(yq ea -r 'select(.kind == "ExternalSecret" or .kind == "ClusterExternalSecret")
+      | ((.. | select(tag == "!!map" and has("remoteRef")) | .remoteRef.key + "\t" + (.remoteRef.property // "-")),
+         (.. | select(tag == "!!map" and has("extract")) | .extract.key + "\t-"))' "$rendered" | grep -vx -- '---' | sort -u)"; then
+    fail "could not read the rendered ExternalSecrets"
+  else
+    bad_refs=""
+    while IFS=$'\t' read -r key prop; do
+      [ -n "$key" ] || continue
+      if [ "$prop" = - ]; then
+        cut -f1 <<<"$fields" | grep -qxF -- "$key" || bad_refs="$bad_refs $key"
+      else
+        grep -qxF "$key"$'\t'"$prop" <<<"$fields" || bad_refs="$bad_refs $key.$prop"
+      fi
+    done <<<"$refs"
+    if [ -n "$bad_refs" ]; then
+      fail "ExternalSecrets read keys or fields that are not in platform/secret-stores/catalog.yaml:$bad_refs"
+    else
+      pass "every ExternalSecret key and field is in the secrets catalog ($(grep -c . <<<"$refs") references)"
+    fi
   fi
 fi
 
@@ -266,12 +293,12 @@ for kind in lessons decisions; do
 done
 [ "$kb_ok" = 1 ] && pass "knowledge base indexed ($(find docs/lessons docs/decisions -name '[0-9]*.md' 2>/dev/null | grep -c .) entries)"
 
-# --- 9b. Provided secrets: one OpenBao path holds one value (bao kv put replaces it) ----
-shared_paths="$(awk '{n = split($2, a, ","); for (i = 1; i <= n; i++) print a[i]}' <<<"$PROVIDED_SECRETS" | sort | uniq -d)"
-if [ -n "$shared_paths" ]; then
-  fail "PROVIDED_SECRETS: these OpenBao paths are used by two names (one would overwrite the other): $(tr '\n' ' ' <<<"$shared_paths")"
+# --- 9b. Secrets catalog (GKE plan §7, D16): plain names, valid fields --------------------
+catalog_out="$(catalog_problems)"
+if [ -n "$catalog_out" ]; then
+  while IFS= read -r line; do fail "$line"; done <<<"$catalog_out"
 else
-  pass "PROVIDED_SECRETS: every OpenBao path holds one value"
+  pass "secrets catalog valid ($(yq -r '.secrets | length' "$CATALOG") values, plain names, services_shared_* only clusterWide)"
 fi
 
 # --- 9c. Agents: every sandbox agent has a LiteLLM key (phase 2, T7) -------------------
@@ -288,6 +315,8 @@ $keyed_agents")"; then
     fail "agent names must be plain (a-z, 0-9, -): $(tr '\n' ' ' <<<"$bad_names")"
   elif [ -n "$no_key" ]; then
     fail "agents without a LiteLLM key (add them to platform/litellm/values.yaml): $(tr '\n' ' ' <<<"$no_key")"
+  elif no_entry="$(comm -23 <(awk '{ print "litellm-key-" $0 }' <<<"$keyed_agents" | sort) <(yq -r '.secrets[].name' "$CATALOG" | sort))" && [ -n "$no_entry" ]; then
+    fail "agents without a catalog entry (platform/secret-stores/catalog.yaml): $(tr '\n' ' ' <<<"$no_entry")"
   else
     pass "every sandbox agent has a LiteLLM key; agent names are plain"
   fi

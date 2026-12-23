@@ -46,12 +46,17 @@ wait_cluster_ready
 
 # Contract, part 2: non-sensitive cluster facts for the platform layer. tls: the platform
 # serves HTTPS with real certificates (plan §6); ingressIP is empty: no wildcard IP to name.
+# gcp: where the Secret Manager store authenticates (Workload Identity, plan §7), all from infra.yaml.
 contract="# Written by infra/gke/up.sh. Do not edit: it is regenerated on every run.
 provider: gke
 env: $ENV
 domain: $DOMAIN
 ingressIP: \"\"
-tls: true"
+tls: true
+gcp:
+  project: $PROJECT
+  location: $ZONE
+  cluster: $CLUSTER"
 [ "$(cat "$CLUSTER_FILE" 2>/dev/null)" = "$contract" ] || printf '%s\n' "$contract" > "$CLUSTER_FILE"
 
 log "Cluster ready: $CLUSTER ($ZONE)"

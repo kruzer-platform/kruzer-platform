@@ -12,3 +12,8 @@ output "project_number" {
   description = "The project number (Workload Identity principals use it)."
   value       = data.google_project.this.number
 }
+
+output "secret_keys" {
+  description = "The Secret Manager secrets of the catalog (their IDs); the cluster module binds them."
+  value       = sort(keys(google_secret_manager_secret.catalog))
+}

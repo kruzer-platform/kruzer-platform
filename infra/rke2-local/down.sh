@@ -2,7 +2,8 @@
 # Infra layer, provider "rke2-local": destroys the VM and the local material that
 # only made sense for that cluster. The deploy key (~/.kruzer/deploy-key) is kept:
 # it is still registered on GitHub and is reused by the next cluster. So are the
-# provided values (~/.kruzer/secrets/): make up re-seeds them into the new OpenBao.
+# secrets (~/.kruzer/shared/secrets/, ~/.kruzer/local/secrets/): make up loads them
+# into the new OpenBao (GKE plan §7).
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/../../scripts/lib.sh"
 require_tools multipass
