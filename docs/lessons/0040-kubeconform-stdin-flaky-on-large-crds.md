@@ -1,7 +1,7 @@
 ---
 title: "kubeconform: random YAML errors on stdin, and a file without .yaml is skipped"
 date: 2026-12-23
-area: lint
+area: scripts
 tags: [kubeconform, lint, crd, flaky, stdin]
 ---
 

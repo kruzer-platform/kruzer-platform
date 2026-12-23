@@ -67,6 +67,7 @@ unset session
 # Saved on the Mac first (the source of truth), then loaded.
 ensure_private_dir "$(dirname "$TOKEN_FILE")"
 tmp="$(mktemp "$(dirname "$TOKEN_FILE")/.$NAME.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT   # never leave a partial token in the secrets folder (or a backup)
 printf '%s' "$token" > "$tmp"
 unset token
 chmod 600 "$tmp"

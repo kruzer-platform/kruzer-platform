@@ -55,7 +55,13 @@ fi
 
 # shellcheck disable=SC2046  # one argument per key (plain names, checked by the catalog)
 secrets_load_keys $(catalog_name_keys "$NAME")
-log "Loaded $NAME into $ENV ($(catalog_name_keys "$NAME" | paste -sd' ' -)). The value was not shown."
+# A key shared with a value not on the Mac yet was skipped by the loader: say so here too.
+loaded="" waiting=""
+for key in $(catalog_name_keys "$NAME"); do
+  if [ -n "$(key_missing_names "$key")" ]; then waiting="$waiting $key"; else loaded="$loaded $key"; fi
+done
+[ -z "$loaded" ] || log "Loaded $NAME into $ENV (${loaded# }). The value was not shown."
+[ -z "$waiting" ] || warn "Not loaded yet:${waiting} (each waits for the other values it holds, listed above; $NAME is saved on the Mac)"
 [ -n "$FILE" ] && [ "$FILE" != "$dest" ] && warn "You can delete $FILE now: $dest is the copy every environment loads from."
 warn_backup_stale
 exit 0

@@ -71,7 +71,6 @@ bao_root() {
   { jq -r '.root_token' "$OPENBAO_INIT_FILE"; cat; } |
     kubectl -n "$OPENBAO_NS" exec -i "$OPENBAO_POD" -- sh -c "read -r BAO_TOKEN; export BAO_TOKEN; $1"
 }
-bao_path_exists() { bao_root "bao kv metadata get -mount=secret $1" </dev/null >/dev/null 2>&1; }
 
 # stdin: a token; stdout: a curl config line with its Authorization header. The builtin
 # printf keeps the token off every command line (an external printf would show it in ps).
@@ -144,7 +143,8 @@ catalog_require_valid() {
 
 # Names the current ENV uses, optionally of one source.
 catalog_names() { catalog_env_rows | awk -F'\t' -v s="${1:-}" 's == "" || $3 == s { print $1 }' | awk '!seen[$0]++'; }
-catalog_has()   { [[ $1 =~ $PLAIN_NAME_RE ]] && catalog_names | grep -qxF "$1"; }
+# Captured first: grep -q after a pipe can SIGPIPE its writer under pipefail (lesson 0003).
+catalog_has()   { local names; [[ $1 =~ $PLAIN_NAME_RE ]] && names="$(catalog_names)" && grep -qxF -- "$1" <<<"$names"; }
 catalog_field() { catalog_env_rows | awk -F'\t' -v n="$1" -v c="$2" '$1 == n { print $c; exit }'; }   # catalog_field <name> <column>
 catalog_keys()  { catalog_env_rows | cut -f6 | sort -u; }
 # The keys one name writes to.
@@ -235,22 +235,23 @@ secrets_backend() {
 # --- Loading into OpenBao (local) -----------------------------------------------------
 # Writes one key from the Mac's files when its content differs (compared by hash, never
 # shown). bao kv put with - reads the JSON object from stdin.
+# Logs and returns non-zero on its own: it is called in a condition, where set -e is off.
 openbao_load_key() {
   local key=$1 want have
-  want="$(key_payload "$key" | shasum -a 256 | cut -d' ' -f1)"
-  have="$(bao_root "bao kv get -mount=secret -format=json $key 2>/dev/null" </dev/null | jq -cjS '.data.data // empty' | shasum -a 256 | cut -d' ' -f1)" || true
+  want="$(key_payload "$key" | shasum -a 256 | cut -d' ' -f1)" || return 1
+  have="$(bao_root "bao kv get -mount=secret -format=json $key 2>/dev/null" </dev/null | jq -cjS '.data.data // empty' | shasum -a 256 | cut -d' ' -f1)" || have=""
   if [ "$want" = "$have" ]; then
-    echo kept
-  else
-    key_payload "$key" | bao_root "bao kv put -mount=secret $key - >/dev/null"
-    echo written
+    log "OpenBao: $key kept"
+    return 0
   fi
+  key_payload "$key" | bao_root "bao kv put -mount=secret $key - >/dev/null" || return 1
+  log "OpenBao: $key written"
 }
 
 # Loads every key of the current ENV whose values are all on the Mac; reports the rest.
 # Usage: openbao_load [key...]   (no key: every key of the catalog)
 openbao_load() {
-  local key missing result keys
+  local key missing keys
   catalog_require_valid   # keys reach a root shell in the pod (lesson 0035)
   keys="${*:-$(catalog_keys)}"
   for key in $keys; do
@@ -259,8 +260,7 @@ openbao_load() {
       warn "OpenBao: $key not loaded, missing on the Mac: $(tr '\n' ' ' <<<"$missing")"
       continue
     fi
-    result="$(openbao_load_key "$key")"
-    log "OpenBao: $key $result"
+    openbao_load_key "$key" || die "OpenBao: could not write $key (is it unsealed? make unseal ENV=$ENV)"
   done
 }
 
@@ -268,7 +268,9 @@ openbao_load() {
 # Writes the given keys (all of the catalog when none) into ENV's backend. gcpsm's loader
 # lives in infra/gke/ because gcloud is only used there (spec criterion 3).
 secrets_load_keys() {
-  case "$(secrets_backend)" in
+  local backend
+  backend="$(secrets_backend)"   # captured first: a die inside case "$(...)" would not stop us (lesson 0039)
+  case "$backend" in
     openbao)
       export KUBECONFIG="$KUBECONFIG_FILE"
       [ -f "$OPENBAO_INIT_FILE" ] || die "OpenBao is not initialized ($OPENBAO_INIT_FILE missing): run make up ENV=$ENV first"

@@ -142,7 +142,8 @@ step_root_app
 step_oauth_callback
 
 # --- 5. Secrets: from the Mac into the backend (plan §7, D15) ---------------------------
-case "$(secrets_backend)" in
+backend="$(secrets_backend)"   # captured first (lesson 0039)
+case "$backend" in
   openbao)
     # Argo CD deploys it; init/unseal/config are not Kubernetes resources (plan D5).
     log "Waiting for Argo CD to create OpenBao"

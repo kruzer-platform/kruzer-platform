@@ -23,18 +23,26 @@ HOME_NAME="$(basename "$KRUZER_HOME")"
 
 # path mode sha256, one line per file; folders as path mode -. Relative to the root given.
 manifest() {
-  (cd "$1" && find . \( -type f -o -type d \) ! -path ./.last-backup -print | LC_ALL=C sort | while IFS= read -r p; do
+  # Below the top folder (its mode is checked on its own: home_mode_ok); stat -f is BSD,
+  # stat -c GNU (lesson 0002).
+  (cd "$1" && find . -mindepth 1 \( -type f -o -type d \) ! -path ./.last-backup -print | LC_ALL=C sort | while IFS= read -r p; do
+    mode="$(stat -f '%Lp' "$p" 2>/dev/null || stat -c '%a' "$p")"
+    [[ $mode =~ ^[0-7]{3,4}$ ]] || { echo "cannot read the mode of $p" >&2; exit 1; }
     if [ -d "$p" ]; then
-      printf '%s %s -\n' "$p" "$(stat -f '%Lp' "$p")"
+      printf '%s %s -\n' "$p" "$mode"
     else
-      printf '%s %s %s\n' "$p" "$(stat -f '%Lp' "$p")" "$(shasum -a 256 < "$p" | cut -d' ' -f1)"
+      printf '%s %s %s\n' "$p" "$mode" "$(shasum -a 256 < "$p" | cut -d' ' -f1)"
     fi
   done)
 }
 
+# ~/.kruzer itself must be private (700): the archive's top folder carries no checked mode.
+home_mode_ok() { [ "$(stat -f '%Lp' "$KRUZER_HOME" 2>/dev/null || stat -c '%a' "$KRUZER_HOME")" = 700 ]; }
+
 case "$MODE" in
   backup)
     [ -d "$KRUZER_HOME" ] || die "no $KRUZER_HOME to back up"
+    home_mode_ok || die "$KRUZER_HOME must be mode 700 (chmod 700 $KRUZER_HOME)"
     case "$(cd "$(dirname "$FILE")" 2>/dev/null && pwd -P)/" in
       "$(cd "$KRUZER_HOME" && pwd -P)"/*) die "the backup must not be inside $KRUZER_HOME" ;;
     esac
@@ -52,13 +60,14 @@ case "$MODE" in
   restore-test)
     [ -f "$FILE" ] || die "no backup at $FILE"
     [ -d "$KRUZER_HOME" ] || die "no $KRUZER_HOME to compare with (to restore it: make home-restore FILE=$FILE)"
+    home_mode_ok || die "$KRUZER_HOME must be mode 700 (chmod 700 $KRUZER_HOME)"
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/kruzer-restore-test.XXXXXX")"
     trap 'rm -rf "$tmp"' EXIT INT TERM
     mkdir "$tmp/home"
     # The archive holds one top folder (~/.kruzer); its contents go straight into home/.
     age -d "$FILE" | tar -C "$tmp/home" --strip-components 1 -xpf - || die "could not decrypt or unpack $FILE"
-    want="$(manifest "$KRUZER_HOME")"
-    got="$(manifest "$tmp/home")"
+    want="$(manifest "$KRUZER_HOME")" || die "cannot read $KRUZER_HOME"
+    got="$(manifest "$tmp/home")" || die "cannot read the restored copy"
     if [ "$want" = "$got" ]; then
       log "Restore test OK: every file identical ($(grep -c ' [0-9a-f]\{64\}$' <<<"$want") files, paths, modes and SHA-256)"
     else

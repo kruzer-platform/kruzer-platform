@@ -132,6 +132,8 @@ openbao_load
 legacy_paths() {   # legacy_paths <folder/>: every secret under it, recursively
   local entry
   for entry in $(bao_root "bao kv list -mount=secret -format=json $1 2>/dev/null" </dev/null | jq -r '.[]?'); do
+    # Entries reach a root shell below: only plain path parts (lesson 0035).
+    [[ $entry =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/?$ ]] || { warn "Old key left alone, not a plain name, under $1"; continue; }
     case "$entry" in
       */) legacy_paths "$1$entry" ;;
       *)  printf '%s%s\n' "$1" "$entry" ;;

@@ -185,6 +185,8 @@ if [ -f scripts/render.sh ]; then
 
   # Every key an ExternalSecret reads is a catalog target, and every field it picks is one
   # of that key's fields (GKE plan §7): a key outside the catalog would never be loaded.
+  # Matched against every environment's keys, not the rendered one's: a key the catalog
+  # leaves out of an environment shows as a not-Ready ExternalSecret there (make verify).
   if ! fields="$(catalog_rows | awk -F'\t' '{ print $6 "\t" $7; n = split($8, f, ","); for (i = 1; i <= n; i++) if (f[i] != "-") { split(f[i], kv, "="); print $6 "\t" kv[1] } }' | sort -u)" || [ -z "$fields" ]; then
     fail "could not read the secrets catalog's keys"
   elif ! refs="$(yq ea -r 'select(.kind == "ExternalSecret" or .kind == "ClusterExternalSecret")
@@ -196,7 +198,7 @@ if [ -f scripts/render.sh ]; then
     while IFS=$'\t' read -r key prop; do
       [ -n "$key" ] || continue
       if [ "$prop" = - ]; then
-        cut -f1 <<<"$fields" | grep -qxF -- "$key" || bad_refs="$bad_refs $key"
+        awk -F'\t' -v k="$key" '$1 == k { f = 1 } END { exit !f }' <<<"$fields" || bad_refs="$bad_refs $key"
       else
         grep -qxF "$key"$'\t'"$prop" <<<"$fields" || bad_refs="$bad_refs $key.$prop"
       fi

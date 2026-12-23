@@ -10,12 +10,12 @@ What Juank sets up by hand, once, before the phase 2 agents can run ([`specs/pha
 - The cluster must be up (`make up`).
 - Each service namespace reads only its own `services_<namespace>_*` keys and `services_shared_*` (phase 2 plan D13; flat keys since GKE plan D16).
 
-| Step | Names loaded | OpenBao path |
+| Step | Names loaded | Backend key (the catalog lists them all) |
 |---|---|---|
-| S1 Anthropic | `anthropic-api-key` | `platform/litellm/anthropic` |
-| S2 Slack | `slack-bot-token`, `slack-app-token` | `services/kruzer-agent-runtime/slack-bot`, `…/slack-app` |
-| S3 Relay | `smee-url` | `services/kruzer-agent-runtime/smee` |
-| S4 GitHub App | `agents-webhook-secret`, `agents-app-key` | `services/kruzer-agent-runtime/github-webhook`, `…/github-app` |
+| S1 Anthropic | `anthropic-api-key` | `platform_litellm_anthropic` |
+| S2 Slack | `slack-bot-token`, `slack-app-token` | `services_kruzer-agent-runtime_slack-bot`, `…_slack-app` |
+| S3 Relay | `smee-url` | `services_kruzer-agent-runtime_smee` |
+| S4 GitHub App | `agents-webhook-secret`, `agents-app-key` | `services_kruzer-agent-runtime_github-webhook`, `…_github-app` |
 
 ## S1 — Anthropic API key with prepaid credit
 

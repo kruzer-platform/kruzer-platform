@@ -6,8 +6,8 @@
 #   - it is compared by SHA-256 with the latest version, read straight into shasum; a new
 #     version is added only when they differ, through --data-file=- on stdin (never an
 #     argument: arguments show in ps and in shell history);
-#   - whenever the hashes match, every enabled version but the latest is destroyed, so each
-#     secret keeps one active (billed) version;
+#   - after each key (written or not), every enabled version but the latest is destroyed, so
+#     each secret keeps one active (billed) version;
 #   - the ExternalSecrets that read a changed key are resynced (ESO may be in its backoff
 #     after a missing value or binding, lesson 0005).
 # No value is ever printed. Usage: ENV=<env> infra/gke/secrets-load.sh [key...]
@@ -31,11 +31,14 @@ latest_sha() {   # the hash of the latest version's payload, or of nothing when 
 }
 # Destroys every enabled version but the latest (each is billed).
 prune_versions() {
-  local key=$1 latest v
+  local key=$1 latest v versions
   latest="$(gcloud secrets versions describe latest --secret "$key" --project "$PROJECT" --format='value(name)')"
   latest="${latest##*/}"
   [[ $latest =~ ^[0-9]+$ ]] || die "$key: cannot read its latest version"
-  for v in $(gcloud secrets versions list "$key" --project "$PROJECT" --filter='state=ENABLED' --format='value(name)'); do
+  # Captured first: a failed list inside for ... in $(...) would just prune nothing (lesson 0039).
+  versions="$(gcloud secrets versions list "$key" --project "$PROJECT" --filter='state=ENABLED' --format='value(name)')" ||
+    { warn "$key: cannot list its versions (none pruned; the next load retries)"; return 0; }
+  for v in $versions; do
     v="${v##*/}"
     [[ $v =~ ^[0-9]+$ ]] || continue
     [ "$v" = "$latest" ] && continue
