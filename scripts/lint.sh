@@ -51,6 +51,41 @@ else
   fail "shellcheck"
 fi
 
+# --- 2b. Terraform: formatted, valid, exact versions (plan §4) ------------------
+tf_dirs=""
+while IFS= read -r f; do
+  d="$(dirname "$f")"
+  case " $tf_dirs " in *" $d "*) ;; *) tf_dirs="$tf_dirs $d" ;; esac
+done < <(repo_files 'infra/*.tf')
+if [ -n "$tf_dirs" ] && ! command -v terraform >/dev/null 2>&1 && [ -z "${CI:-}" ]; then
+  # Terraform is a staging tool (infra/gke/tools); CI always runs this step.
+  printf '  \033[33m!\033[0m %s\n' "terraform not installed: Terraform checks skipped here (CI runs them)"
+elif [ -n "$tf_dirs" ]; then
+  require_tools terraform
+  tf_ok=1 tf_versions=""
+  for d in $tf_dirs; do
+    v="$(sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"(.*)".*/\1/p' "$d"/*.tf | tr -d ' ')"
+    [ -n "$v" ] || { fail "$d: no required_version (CI and the Mac would not agree on Terraform)"; tf_ok=0; }
+    tf_versions="$tf_versions $v"
+    # Exact pins only: every required_version and provider version, also inside a one-line map,
+    # is "= x.y.z".
+    if grep -nE '(^|[^_[:alnum:]])(required_version|version)[[:space:]]*=[[:space:]]*"' "$d"/*.tf \
+        | grep -vE '(^|[^_[:alnum:]])(required_version|version)[[:space:]]*=[[:space:]]*"= ?[0-9]+\.[0-9]+\.[0-9]+"'; then
+      fail "$d: Terraform or provider version not exact (\"= x.y.z\")"; tf_ok=0
+    fi
+    terraform -chdir="$d" fmt -check >/dev/null || { fail "$d: terraform fmt -check (run terraform fmt)"; tf_ok=0; }
+    # The committed lock file decides the providers; no backend, so no cloud access.
+    if ! terraform -chdir="$d" init -backend=false -input=false -lockfile=readonly >/dev/null; then
+      fail "$d: terraform init (lock file)"; tf_ok=0; continue
+    fi
+    terraform -chdir="$d" validate -no-color >/dev/null || { fail "$d: terraform validate"; tf_ok=0; }
+  done
+  # CI installs the version of infra/gke/foundation: every module must ask for the same one.
+  [ "$(tr " " "\n" <<<"$tf_versions" | grep -v "^$" | sort -u | wc -l | tr -d " ")" = 1 ] \
+    || { fail "Terraform modules ask for different required_version:$tf_versions"; tf_ok=0; }
+  [ "$tf_ok" = 1 ] && pass "terraform fmt, validate and exact versions ($(echo "$tf_dirs" | wc -w | tr -d ' ') modules)"
+fi
+
 # --- 3. Pinned versions (CLAUDE.md: nothing floating) -------------------------
 pin_ok=1
 for env_dir in clusters/*/; do
@@ -68,6 +103,10 @@ for infra in clusters/*/infra.yaml; do
   case "$(yq -r '.rke2.version // "none"' "$infra")" in
     ""|latest|stable|null) fail "$infra: floating RKE2 version"; pin_ok=0 ;;
   esac
+  cilium_version="$(yq -r '.cilium.chartVersion // "none"' "$infra")"
+  if [ "$cilium_version" != none ] && [[ ! "$cilium_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    fail "$infra: cilium.chartVersion is not an exact version"; pin_ok=0
+  fi
 done
 # Floating image tags or revisions anywhere in the manifests we own.
 if repo_files '*.yaml' '*.yml' | xargs -r grep -nE '(:latest\b|tag:\s*"?latest"?|targetRevision:\s*"?HEAD"?)' 2>/dev/null; then
@@ -174,6 +213,7 @@ fi
 # github.owner in clusters/<env>/values.yaml. Docs and specs may mention it.
 owner_ok=1
 for env_dir in clusters/*/; do
+  [ -f "$env_dir/values.yaml" ] || continue   # infra only so far (its overlay comes later)
   owner="$(yq -r '.github.owner // ""' "$env_dir/values.yaml" 2>/dev/null)"
   [ -n "$owner" ] || { fail "$env_dir/values.yaml: github.owner is missing"; owner_ok=0; continue; }
   while IFS= read -r f; do
@@ -189,6 +229,7 @@ done
 # --- 7. Environment identity: every environment names itself (plan §5.1) --------
 ident_ok=1
 for env_dir in clusters/*/; do
+  [ -f "$env_dir/values.yaml" ] || continue
   for key in .env .cluster.name; do
     [ -n "$(yq -r "$key // \"\"" "$env_dir/values.yaml")" ] || { fail "$env_dir/values.yaml: $key is missing"; ident_ok=0; }
   done

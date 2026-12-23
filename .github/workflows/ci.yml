@@ -65,5 +65,17 @@ jobs:
           dl shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" "$SHELLCHECK_SHA256"
           tar -xJf shellcheck.tar.xz && sudo mv "shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/
           rm -rf ./*.tar.* "shellcheck-${SHELLCHECK_VERSION}" linux-amd64
+      # make lint checks that every module asks for the same required_version as foundation's.
+      - name: Terraform version (required_version of infra/gke)
+        id: tf
+        run: |
+          set -euo pipefail
+          v="$(sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"= ?([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' infra/gke/foundation/versions.tf)"
+          [ -n "$v" ] || { echo "no exact required_version in infra/gke/foundation/versions.tf"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
       - name: make lint
         run: make lint

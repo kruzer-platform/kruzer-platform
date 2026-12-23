@@ -521,3 +521,50 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Cleanup**: deleting the Tailscale operator leaves its own device on the tailnet. The spike removed it through the API, with the same OAuth client.
 
 **Spike cleanup**: the cluster, the VPC and its firewall rules, the PVC disks (namespaces deleted before the cluster), the bucket (with its IAM bindings), the KMS key's IAM bindings, the key version (`DESTROY_SCHEDULED`; the empty key ring `kruzer-spike` stays, at no cost), the tailnet devices, and the `kruzer-spike` entry `gcloud` wrote to `~/.kube/config`.
+
+**T2 — `infra/gke/` in Terraform** (2026-12-22, Terraform 1.17.3, google provider 8.12.0). The cluster came up as 1.36.6-gke.1403000 on `regular`. Spot prices in the catalog on the day: $0.00337 per vCPU-hour and $0.000454 per GiB-hour in `us-west4`, as §3 says. Deviations and findings:
+
+- **The parameters live only in `clusters/staging/infra.yaml`**: both modules read it with `yamldecode(file(var.infra_config))`. No tfvars file, and nothing repeated. It also holds the VPC's CIDRs (pods `10.48.0.0/14`, T3's `ipv4NativeRoutingCIDR`) and the CNPG ServiceAccounts that write backups (`backupWriters`). The cluster module reads the foundation's outputs (bucket, project number, nodes' identity) through `terraform_remote_state`.
+- **The nodes have their own service account** (`kruzer-nodes`, `roles/container.defaultNodeServiceAccount` only, in the foundation), not the Compute Engine default one, which can hold Editor on the project. Not in §4: a hardening default, for Juank to confirm in the PR.
+- **A maintenance window**: a maintenance exclusion is refused without one. The window is daily, 4 h from 08:00 UTC (05:00 in Buenos Aires). The "no minor upgrades" exclusion ends at 1.36's end of support, 2027-08-09 (`UNTIL_END_OF_SUPPORT`).
+- **No default node pool**: on 1.36.4+ `remove_default_node_pool` is deprecated; leaving out `initial_node_count` and `node_config` creates none.
+- **`up.sh` enables the Cloud Resource Manager API with `gcloud`** before Terraform, next to the state bucket: the provider reads the project through it before it can enable anything.
+- **Budget credit types**: the API refuses `FEE_UTILIZATION_OFFSET`, and silently drops `RESELLER_MARGIN` (a reseller-only type), so a second run re-added it every time. The list is the six that hold: committed-use (both), `DISCOUNT`, `FREE_TIER`, `SUBSCRIPTION_BENEFIT` and sustained-use. `PROMOTION` stays out. Which type the GKE free tier credit shows up as is read in the billing report once a month has cost (T7).
+- **The billing account ID leaked through the budget's resource ID** (`billingAccounts/<ID>/budgets/<uuid>`), which `sensitive` does not cover: lesson 0038. The foundation's Terraform output goes through a filter.
+- **`make lint` steps 6 and 7 skip an environment with only `infra.yaml`**: `staging` has no `values.yaml` until T4.
+- **Criterion 1's cycle, run once before any data**:
+  - `make infra-down` destroyed the cluster module's 10 resources, and the foundation and its budget stayed.
+  - `make infra-up` recreated the cluster, with "No changes" for the foundation.
+  - `make infra-destroy ENV=staging CONFIRM=staging` destroyed both modules (10 + 12); only the state bucket stayed.
+  - `make infra-up` recreated everything, and a second run reported "No changes" for both modules.
+
+**T3 — Cilium, the contract and the make targets** (2026-12-22):
+
+- **Cilium 1.20.5** is installed by `infra/gke/up.sh` with `helm upgrade --install --wait`, from `infra/gke/cilium-values.yaml` (T1's GKE values, two operator replicas) plus `ipv4NativeRoutingCIDR` from `infra.yaml`'s `podsCidr`. It is upgraded only when the chart version or the values differ from the release's, so a re-run adds no Helm revision (1 revision after two runs). Its version is `cilium.chartVersion` in `infra.yaml`, checked as exact by `make lint`.
+- **The contract**: `get-credentials --dns-endpoint` writes to a temporary file through `KUBECONFIG`, so `~/.kube/config` is never touched (T1 found `gcloud` writes there by default). Its names become `kruzer-<env>`, as on `local`. The domain is `domain` in `infra.yaml` (`staging.kruzer.app`).
+- **Shared code**: `infra/gke/gke.sh` reads and checks the config (plain names before any `gcloud`, `kubectl` or `helm` argument, lesson 0035) and holds the kubeconfig and the waits; `terraform.sh` sources it.
+- **`make sleep` / `make wake`** resize every pool with `gcloud container clusters resize` (`sleep.sh` and `wake.sh`). Wake took 2 min 43 s to 2 `Ready` nodes with Cilium OK. `rke2-local` maps them to `multipass stop` and `start`.
+- **`make check-tools`** adds `infra/<provider>/tools` to the common list, which lost `multipass`.
+- **`make verify`** runs `infra/<provider>/verify.sh` last when it exists (`gke`'s comes with T7).
+- **From nothing in one run**: after `make infra-down ENV=staging`, one `make infra-up` created the cluster (10 resources), installed Cilium and wrote the contract: 2 nodes `Ready`, `cilium status` OK, kubeconfig mode 600 with no static credential.
+- **`gcloud get-credentials` backs up an existing kubeconfig**: given an empty `mktemp` file, it left an empty `kubeconfig.*.backup` in `~/.kruzer/staging/` on every run. `write_kubeconfig` now points `KUBECONFIG` at a file that does not exist yet, in a private temporary folder; a re-run leaves no backup and the kubeconfig unchanged.
+- **`make up ENV=local` still passes**: its first run after starting the stopped VM failed at the ExternalSecrets resync after the unseal (the External Secrets webhook timed out while the VM warmed up). That is the known flake from phase 2, seen the same morning before any T3 change. The infra layer had completed, and a second run passed. `make sleep` and `make wake ENV=local` stop and start the VM, and the node comes back `Ready`.
+
+**Review of PR 2** (reviewer and security reviewer, 0 blockers; every should-fix and nit applied, each new check seen failing once):
+
+- **Each database writes only under its own prefix of the backup bucket.** `roles/storage.objectUser` carries an IAM condition, `resource.name.startsWith("projects/_/buckets/<bucket>/objects/<namespace>/")`. `legacyBucketReader` is a legacy role and takes no condition: it lets Barman read the bucket's metadata and list names, not other prefixes' content. Tested from a pod as `litellm/litellm-db`: writing `litellm/probe` 200, writing `backstage/probe` 403, list and bucket get 200, deleting its own object 204.
+- **Backups that are deleted or overwritten are recoverable for a while, then gone**: noncurrent versions are deleted after 7 days (before, versioning kept them forever), and soft delete keeps a deleted object 7 more days.
+- **Nodes**: Shielded VM secure boot and integrity monitoring (the pools were recreated; Cilium came back OK).
+- **The billing ID stays in the foundation run**: it runs in a subshell with `TF_LOG`/`TF_LOG_PATH` unset (a debug log would hold the API requests unfiltered); `perl` is a required tool.
+- **`make infra-destroy` takes `CONFIRM` only from the command line** (`$(origin CONFIRM)`): one left in the shell's environment does not pass. Seen refusing.
+- **`node_pools` errors stop the script**: they were inside `< <(...)`, where `die` only ends the subshell. Seen: a bad pool name stops `make sleep` before any resize.
+- **`make infra-up` on a sleeping cluster** stops after Terraform with "asleep: run make wake" (33 s), instead of waiting 10 min for nodes.
+- **Cilium is skipped only when its release is `deployed`** with the same chart and values (Helm 4 has no `-a`: `--deployed --failed --pending`).
+- **The kubeconfig** is set to 600 on every run, and a `trap` removes the temporary folder on any failure.
+- **`make lint` without Terraform** (someone working only on `local`) skips the Terraform checks with a warning; CI always runs them. Lint also checks that every module asks for the same `required_version`, which CI reads from `foundation/`. Seen failing: a module on `= 1.17.2`, a Cilium version `1.x.2.3`; and the CI step's `sed` on `>= 1.17` gives no version, so the step exits 1. `verify.sh`'s plain-name check on `provider` was seen failing on `../x` with the same code run on its own (no cluster on `staging` for `make verify` yet).
+- `docs/architecture.md` now names both providers and the `tls` key.
+- **Second round**: `node_pools` reads `yq` before looping and refuses an empty pool list (`up.sh` checks it before Terraform, and Terraform has the same precondition on the cluster resource, not on the `for_each` node pools, where an empty map means it never runs); lint fails a module with no `required_version` and a non-exact version inside a one-line provider map; `perl` is in `infra/gke/tools`. Seen failing: an empty `nodePools` stops `make sleep` before any resize; both lint cases. Lesson 0039 records why `< <(...)` hid the failures.
+
+**What changes in later tasks** (from this review):
+- **T9**: each CloudNativePG `ObjectStore` uses `gs://<bucket>/<namespace>/` as its destination: the IAM condition refuses anything else.
+- **T4**: `down.sh` deletes the LoadBalancer Services and the PVCs before destroying the cluster module. GKE creates forwarding rules, firewall rules and disks for them, which would outlive the cluster and block the VPC's destroy (the T1 spike's cleanup found the same).

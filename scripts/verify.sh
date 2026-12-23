@@ -870,6 +870,15 @@ else
   warn_check "*.$DOMAIN doesn't resolve here (not a cluster problem): run 'make dns-check'"
 fi
 
+# Provider-specific checks that need its cloud API (plan §4): infra/<provider>/verify.sh.
+provider="$(yq -r '.provider // ""' "$INFRA_CONFIG")"
+if [[ ! "$provider" =~ ^[a-z0-9-]+$ ]]; then
+  fail "provider in $INFRA_CONFIG is not a plain name"
+elif [ -x "$REPO_ROOT/infra/$provider/verify.sh" ]; then
+  echo "Infra ($provider)"
+  "$REPO_ROOT/infra/$provider/verify.sh" || fail "infra/$provider/verify.sh"
+fi
+
 echo
 if ((failed)); then echo "verify FAILED"; exit 1; fi
 echo "verify OK"

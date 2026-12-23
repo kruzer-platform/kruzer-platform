@@ -24,7 +24,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - The spike's IAM bindings are removed.
     - Every spike KMS key version is `DESTROY_SCHEDULED`.
 
-- [ ] **T2 — `infra/gke/` in Terraform: foundation and cluster** (plan §4, §7, §9)
+- [x] **T2 — `infra/gke/` in Terraform: foundation and cluster** (plan §4, §7, §9)
   - **`foundation/`**: APIs (Secret Manager's included; no KMS since the 2026-12-22 amendment: the secrets themselves come with T5), the backup bucket (versioning, lifecycle, public access prevention), and the budget (USD 70 from D9, excluding only the promotional credit so it tracks the real cost while the credit lasts: `INCLUDE_SPECIFIED_CREDITS` with every credit type but `PROMOTION`, never `EXCLUDE_ALL_CREDITS`, which would also drop GKE's free tier credit (plan §9); billing account from `~/.kruzer/staging/billing-account` as a `sensitive` variable; `user_project_override`).
   - **`cluster/`**: VPC, the zonal cluster (no Dataplane V2, IP endpoint off and DNS endpoint on, Workload Identity, system-only logging, no managed Prometheus, a "no minor upgrades" maintenance exclusion), the two Spot node pools of plan §3 with the Cilium taint and pd-balanced boot disks, the static IP, and the Workload Identity grants (after the cluster).
   - The state bucket is created by `up.sh` if missing. `clusters/staging/infra.yaml` holds every non-secret parameter. Versions are pinned (providers, `required_version`), and `.terraform.lock.hcl` is committed.
@@ -41,7 +41,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - Criterion 1, the whole cycle, run once now while there is no data: `make infra-destroy ENV=staging CONFIRM=staging` removes the cluster, bucket and budget. `make infra-up` then recreates everything.
     - gitleaks is clean, and `git ls-files | grep -c tfstate` = 0.
 
-- [ ] **T3 — Cilium, the contract and the make targets** (plan §2, §4, §9)
+- [x] **T3 — Cilium, the contract and the make targets** (plan §2, §4, §9)
   - `infra/gke/up.sh` installs Cilium (pinned chart, GKE values) with `helm upgrade --install`, waits for the nodes and system pods like `rke2-local/up.sh`, then writes the contract: the kubeconfig via `get-credentials --dns-endpoint`, and `cluster.yaml` with `tls: true` and `domain: staging.<domain>`.
   - `infra/gke/down.sh` runs the cluster module's destroy.
   - New targets: `make infra-destroy ENV=staging CONFIRM=staging`, `make sleep` and `make wake`, dispatched to `infra/<provider>/` like `infra-up`. `rke2-local` gets `sleep.sh` and `wake.sh` too. `infra/<provider>/tools` lists the provider's tools, and `check-tools` reads it, so `multipass` leaves the common list. `make verify` runs `infra/<provider>/verify.sh` if it exists.
