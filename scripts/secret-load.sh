@@ -55,7 +55,7 @@ fi
 
 # shellcheck disable=SC2046  # one argument per key (plain names, checked by the catalog)
 secrets_load_keys $(catalog_name_keys "$NAME")
-log "Loaded $NAME into $ENV ($(catalog_name_keys "$NAME" | tr '\n' ' ')). The value was not shown."
+log "Loaded $NAME into $ENV ($(catalog_name_keys "$NAME" | paste -sd' ' -)). The value was not shown."
 [ -n "$FILE" ] && [ "$FILE" != "$dest" ] && warn "You can delete $FILE now: $dest is the copy every environment loads from."
 warn_backup_stale
 exit 0
