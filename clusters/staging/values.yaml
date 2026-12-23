@@ -23,7 +23,7 @@ registry: ghcr.io
 # This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
 repo:
   name: kruzer-platform
-  revision: main
+  revision: infra/gke-secrets   # TEMPORARY for T5 testing: revert to main before merge
 
 components:
   argocd:
