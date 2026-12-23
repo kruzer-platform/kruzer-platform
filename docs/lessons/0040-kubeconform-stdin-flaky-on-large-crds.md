@@ -1,11 +1,11 @@
 ---
-title: "kubeconform reports YAML errors at random in large CRDs read from stdin"
+title: "kubeconform: random YAML errors on stdin, and a file without .yaml is skipped"
 date: 2026-12-23
 area: lint
 tags: [kubeconform, lint, crd, flaky, stdin]
 ---
 
-# 0040. kubeconform reports YAML errors at random in large CRDs read from stdin
+# 0040. kubeconform: random YAML errors on stdin, and a file without `.yaml` is skipped
 
 ## Symptom
 
@@ -13,15 +13,19 @@ In GKE T5, once `clusters/staging/values.yaml` existed, `make lint` failed almos
 
 ## Root cause
 
-kubeconform 0.8.0 reading from stdin splits large input into documents wrongly at random: it cuts inside a big CRD, so the YAML it parses is broken. `-n 1` (one worker) does not help. Rendering a second environment doubled the CRDs in the stream (about 145,000 lines), so the flake went from rare to almost certain. Read by path, the same file gave 0 errors in 5 runs.
+kubeconform 0.8.0 reading from stdin splits large input into documents wrongly at random: it cuts inside a big CRD, so the YAML it parses is broken. `-n 1` (one worker) does not help. Rendering a second environment doubled the CRDs in the stream (about 145,000 lines), so the flake went from rare to almost certain. Read by path, the same file (`r2.yaml`) gave 395 resources and 0 parse errors on every run.
+
+A second trap, found by `qa` right after the first fix: **kubeconform skips a file without a YAML extension, silently.** Lint's temp file was `kruzer-rendered.XXXXXX`, so passing it by path made kubeconform report `0 resource found` and exit 0: "rendered manifests validate" passed without checking anything.
 
 ## Fix
 
-`scripts/lint.sh` passes the rendered file to kubeconform as a path argument (`kubeconform … "$rendered"`), never on stdin.
+`scripts/lint.sh` writes the render to `rendered.yaml` in a private temporary folder and passes that path to kubeconform, never stdin. It fails when kubeconform's summary counts 0 resources.
 
 ## Prevention
 
-- The comment over the kubeconform call in `scripts/lint.sh` says why it reads a path.
+- The comment over the kubeconform call in `scripts/lint.sh` says why it reads a `.yaml` path.
+- Lint fails on "kubeconform checked no resource" (seen failing with the file renamed without `.yaml`), and a broken manifest still fails it (seen with an unknown field planted in an `ExternalSecret`).
+- When a check's input changes from stdin to a file, look at what the tool reports it read, not only at its exit code.
 - A check that fails on the same input at random is a bug in the check: run it 3–5 times on a saved input before blaming the input.
 
 ## References
