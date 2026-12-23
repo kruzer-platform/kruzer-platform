@@ -53,12 +53,14 @@ else
   [ -s "$dest" ] || die "$NAME is $source_kind and $dest does not exist yet: run make up ENV=$ENV"
 fi
 
-# shellcheck disable=SC2046  # one argument per key (plain names, checked by the catalog)
-secrets_load_keys $(catalog_name_keys "$NAME")
+name_keys="$(catalog_name_keys "$NAME")" || die "cannot read $NAME's keys from the catalog"
+# shellcheck disable=SC2086  # one argument per key (plain names, checked by the catalog)
+secrets_load_keys $name_keys
 # A key shared with a value not on the Mac yet was skipped by the loader: say so here too.
 loaded="" waiting=""
-for key in $(catalog_name_keys "$NAME"); do
-  if [ -n "$(key_missing_names "$key")" ]; then waiting="$waiting $key"; else loaded="$loaded $key"; fi
+for key in $name_keys; do
+  needs="$(key_missing_names "$key")" || die "cannot check $key's values on the Mac"
+  if [ -n "$needs" ]; then waiting="$waiting $key"; else loaded="$loaded $key"; fi
 done
 [ -z "$loaded" ] || log "Loaded $NAME into $ENV (${loaded# }). The value was not shown."
 [ -z "$waiting" ] || warn "Not loaded yet:${waiting} (each waits for the other values it holds, listed above; $NAME is saved on the Mac)"

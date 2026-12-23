@@ -22,8 +22,12 @@ DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
 # HTTPS where the platform serves it (the contract's tls): credentials never go over plain
 # HTTP there. local has no TLS (plan §1).
-scheme=http port=80
-[ "$(cluster_cfg '.tls // false')" = true ] && scheme=https port=443
+tls="$(yq -r '.tls // false' "$CLUSTER_FILE")" || die "cannot read tls from $CLUSTER_FILE"
+case "$tls" in
+  true)  scheme=https port=443 ;;
+  false) scheme=http port=80 ;;
+  *)     die "tls in $CLUSTER_FILE must be true or false, not '$tls'" ;;
+esac
 resolve=()
 [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:$port:$INGRESS_IP")
 api="$scheme://argocd.$DOMAIN/api/v1"

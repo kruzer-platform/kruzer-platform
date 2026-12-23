@@ -200,7 +200,7 @@ if [ -f scripts/render.sh ]; then
       if [ "$prop" = - ]; then
         awk -F'\t' -v k="$key" '$1 == k { f = 1 } END { exit !f }' <<<"$fields" || bad_refs="$bad_refs $key"
       else
-        grep -qxF "$key"$'\t'"$prop" <<<"$fields" || bad_refs="$bad_refs $key.$prop"
+        grep -qxF -- "$key"$'\t'"$prop" <<<"$fields" || bad_refs="$bad_refs $key.$prop"
       fi
     done <<<"$refs"
     if [ -n "$bad_refs" ]; then
@@ -351,6 +351,7 @@ high scripts/lib.sh
 high scripts/risk-tier.sh
 high scripts/secrets-generate.sh
 high scripts/home-backup.sh
+high scripts/secrets-layout.sh
 high platform/secret-stores/catalog.yaml
 high Makefile
 high scripts/lint.sh

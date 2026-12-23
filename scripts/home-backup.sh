@@ -23,10 +23,9 @@ HOME_NAME="$(basename "$KRUZER_HOME")"
 
 # path mode sha256, one line per file; folders as path mode -. Relative to the root given.
 manifest() {
-  # Below the top folder (its mode is checked on its own: home_mode_ok); stat -f is BSD,
-  # stat -c GNU (lesson 0002).
+  # Below the top folder (its mode is checked on its own: home_mode_ok); file_mode is in lib.sh.
   (cd "$1" && find . -mindepth 1 \( -type f -o -type d \) ! -path ./.last-backup -print | LC_ALL=C sort | while IFS= read -r p; do
-    mode="$(stat -f '%Lp' "$p" 2>/dev/null || stat -c '%a' "$p")"
+    mode="$(file_mode "$p")"
     [[ $mode =~ ^[0-7]{3,4}$ ]] || { echo "cannot read the mode of $p" >&2; exit 1; }
     if [ -d "$p" ]; then
       printf '%s %s -\n' "$p" "$mode"
@@ -37,7 +36,7 @@ manifest() {
 }
 
 # ~/.kruzer itself must be private (700): the archive's top folder carries no checked mode.
-home_mode_ok() { [ "$(stat -f '%Lp' "$KRUZER_HOME" 2>/dev/null || stat -c '%a' "$KRUZER_HOME")" = 700 ]; }
+home_mode_ok() { [ "$(file_mode "$KRUZER_HOME")" = 700 ]; }
 
 case "$MODE" in
   backup)

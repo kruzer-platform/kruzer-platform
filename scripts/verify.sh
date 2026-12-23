@@ -56,10 +56,9 @@ http_code() {
 }
 
 app_status() { kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}'; }
-file_mode()  { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }   # octal permissions (macOS or GNU stat)
 
 # --- Infra contract (T5) ------------------------------------------------------
-contract_files()  { [ "$(stat -f '%Lp' "$KUBECONFIG_FILE" 2>/dev/null || stat -c '%a' "$KUBECONFIG_FILE")" = 600 ] && [ -f "$CLUSTER_FILE" ]; }
+contract_files()  { [ "$(file_mode "$KUBECONFIG_FILE")" = 600 ] && [ -f "$CLUSTER_FILE" ]; }
 api_ready()       { kubectl get --raw /readyz; }
 nodes_ready()     { ! kubectl get nodes --no-headers | awk '{print $2}' | grep -v '^Ready$'; }
 k8s_minor()       { kubectl version -o json | jq -e '.serverVersion.minor | startswith("36")'; }

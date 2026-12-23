@@ -206,10 +206,18 @@ generate_value() {
 
 # Refuses secrets files or folders that others can read (files 600, folders 700), and the
 # old layout. Prints names only.
+# Octal permissions of a path. GNU's stat first: GNU reads BSD's -f as --file-system and
+# prints to stdout before failing, while BSD's stat rejects -c with no output (lesson 0002).
+file_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+
 require_private_secrets() {
   local bad
   [ ! -e "$LEGACY_SECRETS_DIR" ] || die "$LEGACY_SECRETS_DIR is the old layout: run scripts/secrets-layout.sh once (it moves each value to shared/ or <env>/)"
   [ -d "$KRUZER_HOME" ] || return 0
+  # find does not follow links: a linked home, <env> or shared folder would hide what is below.
+  [ ! -L "$KRUZER_HOME" ] || die "$KRUZER_HOME must be a folder, not a symlink"
+  bad="$(find "$KRUZER_HOME" -mindepth 1 -maxdepth 1 -type l -print)"
+  [ -z "$bad" ] || die "no symlinks at the top of $KRUZER_HOME; fix these: $(tr '\n' ' ' <<<"$bad")"
   bad="$(find "$KRUZER_HOME" \( -path '*/secrets' -o -path '*/secrets/*' \) \( \( -type f ! -perm 600 \) -o \( -type d ! -perm 700 \) -o -type l \) -print)"
   [ -z "$bad" ] || die "secrets files must be mode 600 and their folders 700, and no symlinks; fix these: $(tr '\n' ' ' <<<"$bad")"
 }
