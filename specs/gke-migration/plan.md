@@ -29,7 +29,8 @@ PRs (few and large; risk tier in brackets):
 | 1 | kruzer-platform | `infra/gke-migration` | spec, plan, tasks (this PR) | high (plan) |
 | 1b | kruzer-platform | `infra/gke-secrets-plan` | T1 results and the secrets amendment (§7, ADR 0024) | high (plan, ADR) |
 | 2 | kruzer-platform | `infra/gke-cluster` | ~~T1 spike~~ (in 1b), T2 Terraform, T3 Cilium + contract + make targets | high (`infra/`) |
-| 3 | kruzer-platform | `infra/gke-platform` | T4 overlay, ingress, TLS, DNS, Tailscale; T5 secrets: the Mac as source of truth, Secret Manager on `staging` (§7); T6 Prometheus + capacity dashboard; T7 `make up`/`verify` green on GKE | high (`clusters/`, `platform/secret-stores`, `scripts/lib.sh`) |
+| 3a | kruzer-platform | `infra/gke-secrets` | T5 secrets: the Mac as source of truth, Secret Manager on `staging` (§7). First, because T4's `ExternalSecret`s need its store (amended 2026-12-23) | high (`platform/secret-stores`, `scripts/lib.sh`, `infra/`) |
+| 3b | kruzer-platform | `infra/gke-platform` | T4 overlay, ingress, TLS, DNS, Tailscale; T6 Prometheus + capacity dashboard; T7 `make up`/`verify` green on GKE | high (`clusters/`) |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
 | 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
