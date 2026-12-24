@@ -125,7 +125,7 @@ catalog_problems() {
     IFS=_ read -ra parts <<<"$key"   # no word splitting on spaces, no globbing
     for part in "${parts[@]}"; do [[ $part =~ $PLAIN_NAME_RE ]] || echo "catalog: $name: key '$key' has a part that is not a plain name"; done
     [[ $key == *__* || $key == _* || $key == *_ ]] && echo "catalog: $name: key '$key' has an empty part"
-    [[ $key == services_shared_* && $cw != true ]] && echo "catalog: $name: $key is readable by every pod of the cluster, so the entry must say clusterWide: true"
+    [[ $key == services_shared_* && $cw != true ]] && echo "catalog: $name: $key is readable by every service namespace, so the entry must say clusterWide: true"
     [[ $cw == true && $key == services_* && $key != services_shared_* ]] && echo "catalog: $name: clusterWide values go to services_shared_*, not $key"
     if [ "$fixed" != - ]; then
       for part in ${fixed//,/ }; do

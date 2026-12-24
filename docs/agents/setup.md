@@ -8,7 +8,7 @@ What Juank sets up by hand, once, before the phase 2 agents can run ([`specs/pha
 - `make secret-load` saves it on the Mac (`~/.kruzer/shared/secrets/<name>` or `~/.kruzer/<env>/secrets/<name>`, mode 600, outside the repo: the source of truth, [Secrets](../secrets.md)) and writes it to the environment's backend, so `make up` restores it after a rebuild.
 - Identifiers that are not secret (an App ID, an installation ID, a Slack member ID) go to `clusters/local/values.yaml` through a PR: tell Claude.
 - The cluster must be up (`make up`).
-- Each service namespace reads only its own `services_<namespace>_*` keys and `services_shared_*` (phase 2 plan D13; flat keys since GKE plan D16).
+- Each service namespace reads only its own `services_<namespace>_*` keys, and `services_shared_*` through the `shared-secrets` store (phase 2 plan D13; flat keys since GKE plan D16; ADR 0027).
 
 | Step | Names loaded | Backend key (the catalog lists them all) |
 |---|---|---|

@@ -30,7 +30,7 @@ Where secrets came from was also split:
   - Files are mode 600 and folders 700.
 - **Generated values are generated on the Mac**, saved there, then loaded. Nothing is generated only inside a cluster. An issued value (Argo CD's token for Backstage) is saved on the Mac as soon as it is issued.
 - **One catalog** (`platform/secret-stores/catalog.yaml`) lists every value: its scope, its source and the backend keys it is written to.
-- **One backend per environment**, behind the same two stores (`platform-secrets`, `service-secrets`):
+- **One backend per environment**, behind the same two stores (three since [ADR 0027](0027-shared-secrets-store.md)) (`platform-secrets`, `service-secrets`):
   - `local`: OpenBao;
   - `staging`: **GCP Secret Manager**, read through Workload Identity;
   - `prod`: AWS Secrets Manager, when `prod` is planned.
@@ -38,7 +38,7 @@ Where secrets came from was also split:
 - **Keys use `_` between their parts on every backend** (plan D16, proposed by Claude and approved by Juank's merge of this ADR) (`platform_litellm_postgres`), because Secret Manager IDs cannot hold `/`. The `ExternalSecret`s are the same files in every environment.
 - **Isolation as in ADR 0006** (plan D17, proposed by Claude and approved by Juank's merge of this ADR):
   - On Secret Manager, each secret is bound to one principal: ESO's ServiceAccount for `platform_*`, and the service's own `default` ServiceAccount for `services_<ns>_*`.
-  - `services_shared_*` is readable by the ServiceAccounts of this one cluster, and only catalog entries marked `clusterWide` may go there.
+  - `services_shared_*` is readable by the ServiceAccounts of this one cluster (since [ADR 0027](0027-shared-secrets-store.md), only by a dedicated reader no pod runs as), and only catalog entries marked `clusterWide` may go there.
   - No project-wide role. The bindings, not the stores, are the boundary: any pod running as a bound ServiceAccount can call Secret Manager directly, so untrusted workloads keep egress to the metadata server blocked.
   - The `staging` project hosts exactly one cluster, because a binding to a Kubernetes ServiceAccount holds in every cluster of the project.
 - **An encrypted backup of `~/.kruzer/`** (`age`, with a passphrase) with a tested restore, because the Mac becomes a single point of failure for every secret.

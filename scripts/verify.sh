@@ -277,8 +277,9 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   store_ready()   { kubectl get clustersecretstore "$1" -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"'; }
   platform_ready() { store_ready platform-secrets; }
   services_ready() { store_ready service-secrets; }
-  store_backend() { [ "$(kubectl get clustersecretstores -o json | jq -r --arg b "$backend" '[.items[] | select(.metadata.labels["kruzer.io/secrets-backend"] == $b)] | length')" = 2 ]; }
-  only_stores()   { [ "$(kubectl get clustersecretstores -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | sort | tr '\n' ' ')" = "platform-secrets service-secrets " ]; }
+  shared_ready()   { store_ready shared-secrets; }
+  store_backend() { [ "$(kubectl get clustersecretstores -o json | jq -r --arg b "$backend" '[.items[] | select(.metadata.labels["kruzer.io/secrets-backend"] == $b)] | length')" = 3 ]; }
+  only_stores()   { [ "$(kubectl get clustersecretstores -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | sort | tr '\n' ' ')" = "platform-secrets service-secrets shared-secrets " ]; }
 
   # Isolation (D7): a throwaway namespace labelled as a service may use service-secrets
   # but not platform-secrets. Both directions are tested for real:
@@ -286,6 +287,8 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   #   - denied: no Secret from platform-secrets, and ESO logs that the store's namespace
   #     condition rejected it (the ExternalSecret status only says "could not get secret
   #     data from provider", so the status alone cannot tell this apart from other errors).
+  # shared-secrets (ADR 0027) reads services_shared_* there and nothing else: a platform_* key
+  # and another namespace's key, both existing, are refused by the backend.
   # The namespace and the throwaway value are deleted afterwards.
   ISO_NS=kruzer-verify-isolation
   # Its own key: service-secrets reads only services_<namespace>_* (phase 2 plan D13, D16).
@@ -304,12 +307,14 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
     iso_value_put
     kubectl create namespace "$ISO_NS" --dry-run=client -o yaml \
       | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - >/dev/null
-    for store in platform-secrets service-secrets other shared; do
+    for store in platform-secrets service-secrets other shared shared-platform shared-other; do
       case "$store" in
         platform-secrets) ref="platform_demo_example"; prop=message; via=platform-secrets ;;
         service-secrets)  ref="$ISO_PATH"; prop=message; via=service-secrets ;;
         other)            ref="$ISO_OTHER"; prop=key; via=service-secrets ;;
-        shared)           ref="services_shared_ghcr-pull"; prop=token; via=service-secrets ;;
+        shared)           ref="services_shared_ghcr-pull"; prop=token; via=shared-secrets ;;
+        shared-platform)  ref="platform_demo_example"; prop=message; via=shared-secrets ;;
+        shared-other)     ref="$ISO_OTHER"; prop=key; via=shared-secrets ;;
       esac
       kubectl apply -f - >/dev/null <<EOF
 apiVersion: external-secrets.io/v1
@@ -334,24 +339,108 @@ EOF
   }
   iso_services_allowed() { [ -n "$(kubectl -n "$ISO_NS" get secret via-service-secrets -o jsonpath='{.data.value}')" ]; }
   iso_shared_allowed()   { [ -n "$(kubectl -n "$ISO_NS" get secret via-shared -o jsonpath='{.data.value}')" ]; }
-  # Another service's secret: no Secret, and the backend itself said no (403), not a typo.
-  iso_other_denied() {
-    es_not_ready other || return 1
-    ! kubectl -n "$ISO_NS" get secret via-other >/dev/null 2>&1 || return 1
+  # The backend itself said no (403), not a typo: no Secret, and its words in ESO's log
+  # (lesson 0006). Secret Manager says the same of a secret that does not exist, so the keys
+  # are existing ones (on gcpsm, infra/gke/verify.sh checks every catalog key exists).
+  case "$backend" in
+    openbao) DENIED="permission denied" ;;
+    *)       DENIED="PermissionDenied" ;;
+  esac
+  backend_denied() {   # backend_denied <name>: the ExternalSecret via-<name>
+    es_not_ready "$1" || return 1
+    ! kubectl -n "$ISO_NS" get secret "via-$1" >/dev/null 2>&1 || return 1
     kubectl -n external-secrets logs deploy/external-secrets --since=5m \
-      | grep "via-other" | grep "permission denied" >/dev/null
+      | grep "\"via-$1\"" | grep "$ISO_NS" | grep "$DENIED" >/dev/null
+  }
+  iso_other_denied()           { backend_denied other; }
+  iso_shared_platform_denied() { backend_denied shared-platform; }
+  iso_shared_other_denied()    { backend_denied shared-other; }
+
+  # The reader of shared-secrets on gcpsm (ADR 0027): the live store names the account of
+  # platform/secret-stores/values.yaml, its token is not mounted and no pod runs as it.
+  SS_VALUES="$REPO_ROOT/platform/secret-stores/values.yaml"
+  READER="$(yq -r '.serviceAccounts."shared-secrets".name' "$SS_VALUES")"
+  READER_NS="$(yq -r '.serviceAccounts."shared-secrets".namespace' "$SS_VALUES")"
+  reader_plain() { [[ $READER =~ $PLAIN_NAME_RE && $READER_NS =~ $PLAIN_NAME_RE ]]; }   # arguments to kubectl (lesson 0035)
+  reader_unused() {
+    reader_plain || return 1
+    kubectl get clustersecretstore shared-secrets -o json | jq -e --arg n "$READER" --arg ns "$READER_NS" \
+      '.spec.provider.gcpsm.auth.workloadIdentity.serviceAccountRef | .name == $n and .namespace == $ns' >/dev/null || return 1
+    kubectl -n "$READER_NS" get serviceaccount "$READER" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
+    kubectl -n "$READER_NS" get pods -o json | jq -e --arg n "$READER" '[.items[] | select(.spec.serviceAccountName == $n)] | length == 0' >/dev/null
+  }
+  # Who could act as the reader: every subject whose RBAC, cluster-wide or in the reader's
+  # namespace, allows minting its token (serviceaccounts/token, a token Secret), running a pod
+  # as it (pods, or a workload's template), acting as ESO, which mints its tokens (ESO's own
+  # token, changing or entering its pod, the kubelet through nodes/proxy), or impersonating or
+  # escalating. Prints "Kind:namespace/name" per subject outside the allowlist;
+  # fails if it cannot read RBAC or misses ESO's own grant (the positive control).
+  # RBAC only: people and GCP accounts with GKE's IAM roles are not in it.
+  reader_extra_grants() {
+    local subjects
+    reader_plain || return 1
+    # shellcheck disable=SC2016  # $sa, $ns… are jq variables
+    subjects="$(kubectl get clusterroles,roles,clusterrolebindings,rolebindings -A -o json | jq -r --arg sa "$READER" --arg ns "$READER_NS" '
+      def has_any($xs): any(.[]?; . as $x | $xs | index($x));
+      def grants:
+        (.apiGroups // []) as $g | (.resources // []) as $r | (.verbs // []) as $v | (.resourceNames // []) as $n
+        | (($g | has_any(["", "*"])) and (
+             (($r | has_any(["*", "*/*", "*/token", "serviceaccounts/*", "serviceaccounts/token"])) and ($v | has_any(["create", "*"]))
+               and (($n | length) == 0 or ($n | index($sa)) or ($n | index("external-secrets"))))
+             or (($r | has_any(["*", "secrets"])) and ($v | has_any(["create", "*"])))
+             or (($r | has_any(["*", "pods"])) and ($v | has_any(["create", "update", "patch", "*"])))
+             or (($r | has_any(["*", "*/*", "*/proxy", "nodes/*", "nodes/proxy"])) and ($v | has_any(["get", "create", "*"])))
+             or (($r | has_any(["*", "*/*", "pods/*", "*/exec", "*/attach", "*/ephemeralcontainers", "pods/exec", "pods/attach", "pods/ephemeralcontainers"]))
+               and ($v | has_any(["create", "get", "update", "patch", "*"])))
+             or (($r | has_any(["*", "replicationcontrollers"])) and ($v | has_any(["create", "update", "patch", "*"])))))
+          or (($g | has_any(["apps", "batch", "*"])) and ($v | has_any(["create", "update", "patch", "*"]))
+             and ($r | has_any(["*", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs", "cronjobs"])))
+          or ($v | has_any(["impersonate", "bind", "escalate"]));
+      ([.items[] | select(.kind == "ClusterRole" or .kind == "Role")
+        | {key: "\(.kind)/\(.metadata.namespace // "")/\(.metadata.name)", value: any(.rules[]?; grants)}] | from_entries) as $roles
+      | [.items[] | select(.kind == "ClusterRoleBinding" or (.kind == "RoleBinding" and .metadata.namespace == $ns))
+        | . as $b | select($roles["\(.roleRef.kind)/\(if .roleRef.kind == "Role" then $b.metadata.namespace else "" end)/\(.roleRef.name)"])
+        | .subjects[]? | "\(.kind):\(.namespace // "")/\(.name)"] | unique | .[]')" || return 1
+    grep -xF 'ServiceAccount:external-secrets/external-secrets' <<<"$subjects" >/dev/null || return 1
+    # Allowed: ESO (it reads through the store); Kubernetes' and GKE's own control plane;
+    # the platform operators whose job is creating workloads or Secrets in any namespace.
+    # A new operator with such a grant fails the check until it is added here, on purpose.
+    awk '
+      /^ServiceAccount:external-secrets\/external-secrets$/ { next }
+      /^Group:\/system:masters$/ || /^ServiceAccount:kube-system\// { next }
+      /^User:[^\/]*\/system:(kube-controller-manager|cloud-controller-manager|cluster-autoscaler|gke-common-webhooks|gke-volume-populator-controller|kubestore-collector|metrics-server-nanny)$/ { next }
+      /^User:[^\/]*\/kube-apiserver$/ { next }   # it talks to the kubelets
+      /^ServiceAccount:argocd\/argocd-(application-controller|server)$/ { next }
+      /^ServiceAccount:cert-manager\/cert-manager$/ { next }
+      /^ServiceAccount:monitoring\/monitoring-kube-prometheus-operator$/ { next }
+      { printf " %s", $0 }' <<<"$subjects"
   }
 
-  echo "ClusterSecretStores (platform-secrets, service-secrets)"
+  echo "ClusterSecretStores (platform-secrets, service-secrets, shared-secrets)"
   check "platform-secrets Ready (ESO authenticates to $backend)" platform_ready 12
   check "service-secrets Ready (ESO authenticates to $backend)" services_ready 12
-  check "both use the env backend ($backend)" store_backend
+  check "shared-secrets Ready (ESO authenticates to $backend)" shared_ready 12
+  check "the three use the env backend ($backend)" store_backend
   check "they are the only ClusterSecretStores (ExternalSecrets never name a backend)" only_stores
   iso_setup
   check "a service namespace can use service-secrets (a value at $ISO_PATH reaches a Secret)" iso_services_allowed 24
   check "a service namespace cannot use platform-secrets (no Secret; ESO: denied by the store's condition)" iso_platform_denied 12
-  check "a service namespace reads services_shared_* (ghcr-pull)" iso_shared_allowed 24
-  check "a service namespace cannot read another's secrets ($ISO_OTHER: no Secret, OpenBao 403)" iso_other_denied 12
+  check "a service namespace reads services_shared_* through shared-secrets (ghcr-pull)" iso_shared_allowed 24
+  check "a service namespace cannot read another's secrets ($ISO_OTHER: no Secret, $backend: $DENIED)" iso_other_denied 12
+  check "shared-secrets refuses a platform_* key (no Secret, $backend: $DENIED)" iso_shared_platform_denied 12
+  check "shared-secrets refuses another service's key ($ISO_OTHER: no Secret, $backend: $DENIED)" iso_shared_other_denied 12
+  if [ "$backend" = gcpsm ]; then
+    check "shared-secrets reads as $READER_NS/$READER: token not mounted, no pod runs as it" reader_unused
+    if extra="$(reader_extra_grants)"; then
+      if [ -z "$extra" ]; then
+        pass "only ESO, the control plane and the platform's operators could act as $READER (RBAC)"
+      else
+        fail "RBAC lets others act as $READER_NS/$READER (create pods, tokens or Secrets there):$extra"
+      fi
+    else
+      fail "could not read who may act as $READER_NS/$READER (RBAC)"
+    fi
+  fi
   kubectl delete namespace "$ISO_NS" --wait=false >/dev/null 2>&1 || true
   iso_value_delete
 fi
@@ -383,6 +472,18 @@ if [ "$(values_cfg '.components.registryPull.enabled')" = true ]; then
     printf 'user = "kruzer:%s"\n' "$pw" \
       | curl -sf --max-time 10 -K - "https://$REGISTRY/token?service=$REGISTRY&scope=repository:$REPO_SLUG:pull" | jq -e '.token | length > 0'
   }
+  # Every service namespace that asks for it (one is planted above) has ghcr-pull Ready,
+  # through shared-secrets.
+  rp_services_ready() {
+    local names ns
+    names="$(kubectl get namespaces -l kruzer.io/service,kruzer.io/registry-pull=true -o json \
+      | jq -r '.items[] | select(.status.phase == "Active") | .metadata.name')" || return 1
+    [ -n "$names" ] || return 1
+    while IFS= read -r ns; do
+      kubectl -n "$ns" get externalsecret ghcr-pull -o json | jq -e '.spec.secretStoreRef.name == "shared-secrets"
+        and any(.status.conditions[]?; .type == "Ready" and .status == "True")' >/dev/null || return 1
+    done <<<"$names"
+  }
   rp_platform_type() { pull_secret_type "$RP_PLATFORM"; }
   rp_service_type()  { pull_secret_type "$RP_SERVICE"; }
   rp_platform_ok()   { pull_secret_works "$RP_PLATFORM"; }
@@ -392,7 +493,8 @@ if [ "$(values_cfg '.components.registryPull.enabled')" = true ]; then
   check "ClusterExternalSecrets ghcr-pull-platform and ghcr-pull-services Ready" ces_ready 12
   rp_setup
   check "a platform namespace gets ghcr-pull (dockerconfigjson, through platform-secrets)" rp_platform_type 24
-  check "a service namespace gets ghcr-pull (dockerconfigjson, through service-secrets)" rp_service_type 24
+  check "a service namespace gets ghcr-pull (dockerconfigjson, through shared-secrets)" rp_service_type 24
+  check "ghcr-pull is Ready in every service namespace, through shared-secrets" rp_services_ready 12
   check "$REGISTRY accepts the credential from the platform namespace" rp_platform_ok 6
   check "$REGISTRY accepts the credential from the service namespace too" rp_service_ok 6
   kubectl delete namespace "$RP_PLATFORM" "$RP_SERVICE" --wait=false >/dev/null 2>&1 || true
@@ -905,7 +1007,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     backend="$(secrets_backend)" || return 1
     case "$backend" in
       openbao) ;;
-      gcpsm) return 0 ;;   # Secret Manager's side: the KNOWN GAP warning below (ADR 0025)
+      gcpsm) return 0 ;;   # Secret Manager's side: infra/gke/verify.sh (no binding names it)
       *) return 1 ;;
     esac
     # Inside the pod ($0 is the role; BAO_TOKEN is root): exit 10 only when the login itself
@@ -954,8 +1056,6 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
   check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
   check "every pod in agent-runs runs as the sandboxes' account, with no token" ag_sandbox_pods
-  [ "$(secrets_backend)" = gcpsm ] &&
-    warn_check "KNOWN GAP (ADR 0025): services_shared_* is bound to the cluster's principalSet, which includes the sandboxes' account; the metadata-server block (GKE T7) is what stops it"
 fi
 
 # --- Repos by kind and per-service secrets (phase 2 plan D13, D14; T6) -------------------

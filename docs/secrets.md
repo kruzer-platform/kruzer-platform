@@ -25,7 +25,7 @@ Every secret of every environment lives **on the Mac**, one file per value (mode
 the Mac                backend                      ClusterSecretStore      ExternalSecret          Secret
 ~/.kruzer/…/secrets → (OpenBao on local,       →   platform-secrets   →   (in Git, keys      →   (Kubernetes)
  make up,              GCP Secret Manager on        service-secrets         only)
- make secret-load      staging, AWS later)
+ make secret-load      staging, AWS later)          shared-secrets
 ```
 
 | Environment | Backend | ESO authenticates with |
@@ -34,14 +34,16 @@ the Mac                backend                      ClusterSecretStore      Exte
 | `staging` | GCP Secret Manager | Workload Identity, no static key (one IAM binding per secret) |
 | `prod` | AWS Secrets Manager, planned | IRSA or Pod Identity |
 
-- There are two `ClusterSecretStore`s on the environment's backend. No `ExternalSecret` names the backend, and the keys are the same everywhere: an `ExternalSecret` is the same file in every environment.
+- There are three `ClusterSecretStore`s on the environment's backend. No `ExternalSecret` names the backend, and the keys are the same everywhere: an `ExternalSecret` is the same file in every environment.
 
   | Store | Usable from | Reads |
   |---|---|---|
   | **`platform-secrets`** | namespaces **without** the `kruzer.io/service` label (the platform) | `platform_*` |
-  | **`service-secrets`** | namespaces **with** the `kruzer.io/service` label (the services) | `services_<its namespace>_*` and `services_shared_*` |
+  | **`service-secrets`** | namespaces **with** the `kruzer.io/service` label (the services) | `services_<its namespace>_*` |
+  | **`shared-secrets`** ([ADR 0027](decisions/0027-shared-secrets-store.md)) | the same namespaces as `service-secrets` | `services_shared_*`, nothing else |
 
-- **A service can never read a platform secret, nor another service's.** The store's namespace condition stops it in the cluster, and the backend enforces it again: on OpenBao each store logs in with its own role, whose policy only covers its own keys ([`platform/openbao/policies/`](../platform/openbao/policies/)); on Secret Manager each secret has one binding, for ESO's ServiceAccount (`platform_*`) or for the service namespace's `default` ServiceAccount (`services_<ns>_*`). `make verify` checks it with a throwaway service namespace.
+- **A service can never read a platform secret, nor another service's.** The store's namespace condition stops it in the cluster, and the backend enforces it again: on OpenBao each store logs in with its own role, whose policy only covers its own keys ([`platform/openbao/policies/`](../platform/openbao/policies/)); on Secret Manager each secret has one binding, for ESO's ServiceAccount (`platform_*`), for the service namespace's `default` ServiceAccount (`services_<ns>_*`), or for `external-secrets/shared-secrets-reader` (`services_shared_*`). `make verify` checks it with a throwaway service namespace, and on `staging` it checks every secret's binding (`infra/gke/verify.sh`).
+- **No pod can read a shared secret from the backend on `staging`.** `shared-secrets` reads as `shared-secrets-reader`, an identity no pod runs as; ESO requests its tokens. On `local` (frozen, [ADR 0026](decisions/0026-local-frozen-staging-first.md)) `shared-secrets` logs in like `service-secrets`, whose OpenBao policy also covers `services_shared_*`.
 
 ## Key convention
 
@@ -51,7 +53,7 @@ Keys have `_` between their parts, on every backend (GCP Secret Manager allows n
 |---|---|
 | Platform components | `platform_<namespace>_<name>` (through `platform-secrets`) |
 | Services | `services_<service>_<name>` (through `service-secrets`) |
-| Every pod of the cluster | `services_shared_<name>`: only catalog entries marked `clusterWide: true` (today the GHCR pull token) |
+| Every service namespace | `services_shared_<name>` (through `shared-secrets`; `make lint` checks it): only catalog entries marked `clusterWide: true` (today the GHCR pull token) |
 
 Each key holds a JSON object: one field per value (`property` in the `ExternalSecret`), plus fixed fields that are not secret (a database `username`).
 

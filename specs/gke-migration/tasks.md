@@ -106,9 +106,9 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 
 - T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there.
 
-- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing. Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
+- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5e (added 2026-12-24): the network policy and the admission rules of the service namespaces reach `local` through Git, unchecked. When it comes back: its existing service namespaces need the Pod Security label, and `make verify ENV=local` runs T5e's checks.
-- T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. Until then, `staging` has only the KNOWN GAP warning.
+- T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. T5d replaced the KNOWN GAP warning with `infra/gke/verify.sh`.
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
@@ -161,12 +161,13 @@ After T4, before T7 (ADR 0026: checked on `staging`).
   - Verify (`staging`):
     - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
     - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
-    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC beyond ESO's own grants allows creating pods or tokens for that account (the T5b allowlist pattern).
+    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC allows creating pods or tokens for that account, or acting as ESO, beyond an explicit allowlist: ESO, the control plane, Argo CD, cert-manager and the Prometheus operator (amended 2026-12-24, for Juank to approve with PR 3e: "beyond ESO's own grants" could not hold, plan §17).
     - `ghcr-pull` is Ready in every service namespace, and there is at least one.
     - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs, on keys that **exist** (Secret Manager also answers PermissionDenied for a missing secret, lesson 0006): a real `platform_*` key, and another namespace's `services_<ns>_*` key (planted for the test if no other service has one). Each seen Ready once with a binding added, then removed.
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
-    - `local`: `make verify ENV=local` still passes.
+    - `local`: its render keeps `service-secrets`' role and account (amended 2026-12-24, for Juank to approve with PR 3e: it said `make verify ENV=local`, but `local` is stopped, ADR 0026; that run is on the Local debt list).
+  - qa (2026-12-24): 7 ✅, 0 ❌, 6 👤: the three "seen failing once" records (plan §17; qa is read-only), the two amended lines, and `ghcr-pull` in a service namespace, which passed in the `make verify ENV=staging` run after it (65 ✔; 3 ✘: T7's two OpenBao-only checks, and CI before the PR existed). Ticked once Juank approves the amended lines (PR 3e).
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 
@@ -219,13 +220,14 @@ After PR 3e and PR 3g.
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
   - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
+  - `make verify`'s list of who may act as `shared-secrets-reader` (T5d, `scripts/verify.sh`) gains each operator this task turns on that creates pods or Secrets in every namespace (CloudNativePG); the check fails and names it until then.
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
-  - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
+  - `infra/gke/verify.sh` (created by T5d with the IAM checks) gains: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
   - Verify:
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
-    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
+    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). Since T5d no Secret Manager binding covers it either (`infra/gke/verify.sh` checks every secret's binding and the project's policy), so the block is defense in depth against the metadata server's other uses. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
     - **A gate before `services` or the agents run on `staging`** (security review of PR 3b, proposed in plan §17; waits for Juank's decision): a service namespace cannot make itself public or take a platform host. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`; the two Service cases are built in T5e): an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, a Service of `type: LoadBalancer`, a Service with any `loadBalancerClass`, and `external-dns.kubernetes.io/*` or `tailscale.com/*` annotations. A compliant Ingress is admitted. The new `make verify` check is seen failing once.
     - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).

@@ -15,7 +15,7 @@ Declarative definition of the **Kruzer** platform (AI software factory). This re
 | [Getting started](getting-started.md) | Requirements, the one-time GitHub setup, first `make up` |
 | [Operations](operations.md) | Commands, URLs and credentials, unseal and restarts, local sensitive material |
 | [Configuration](configuration.md) | How it is built, where to change each thing, how to add an environment |
-| [Secrets](secrets.md) | The two secret stores, path convention, values loaded by hand |
+| [Secrets](secrets.md) | The three secret stores, path convention, values loaded by hand |
 | [Troubleshooting](troubleshooting.md) | Known problems and their fix |
 | [Architecture](architecture.md) | Kruzer's vision and decision record |
 

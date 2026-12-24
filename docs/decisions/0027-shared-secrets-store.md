@@ -3,7 +3,7 @@
 - **Status**: Accepted
 - **Date**: 2026-12-23
 - **Amends**: [0024](0024-secrets-source-on-the-mac-backend-per-environment.md) (D17: `services_shared_*` readable by every ServiceAccount of the cluster); closes [0025](0025-sandbox-service-account.md)'s open point on `staging`.
-- **Current state**: planned in the [GKE migration plan](../../specs/gke-migration/plan.md) §7, D18; built in task T5d. Not built yet.
+- **Current state**: [`docs/secrets.md`](../secrets.md); built in GKE task T5d (2026-12-24, [plan](../../specs/gke-migration/plan.md) §7 D18 and §17)
 
 ## Context
 

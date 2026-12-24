@@ -13,11 +13,12 @@
 #   source        provided (Juank loads it) | generated (on the Mac, with generator) |
 #                 issued (a component in the cluster issues it; saved on the Mac first)
 #   generator     password | token | litellm-key | demo (a fixed set; any other name fails)
-#   clusterWide   true only for values every pod of the cluster may read (services_shared_*)
+#   clusterWide   true only for values every service namespace may be given (services_shared_*):
+#                 any of them can name the key through the shared-secrets store (ADR 0027)
 #   targets       backend keys and the field the value is written to. A key is
 #                 <store>_<namespace>_<name> with _ between parts (D16): platform_* for the
-#                 platform-secrets store, services_<namespace>_* and services_shared_* for
-#                 service-secrets. Several values may share a key (one field each).
+#                 platform-secrets store, services_<namespace>_* for service-secrets,
+#                 services_shared_* for shared-secrets. Several values may share a key (one field each).
 #                 fixed: fields that are not secret, written next to it.
 #   description   what it is, for people
 secrets:

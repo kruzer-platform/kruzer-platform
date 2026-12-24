@@ -30,6 +30,10 @@ Until phase 2, `service-secrets` let any service namespace read all of `services
 
 [ADR 0024](0024-secrets-source-on-the-mac-backend-per-environment.md): `staging` uses GCP Secret Manager behind the same two stores, `local` keeps OpenBao, and `prod` AWS Secrets Manager. Keys use `_` between their parts on every backend (`platform_litellm_postgres`), so "same paths in both" becomes "same keys everywhere". Every value's source of truth is the Mac (`~/.kruzer/`). The isolation above holds on Secret Manager through one binding per secret.
 
+## Update (2026-12-24): a third store for shared secrets
+
+[ADR 0027](0027-shared-secrets-store.md): `services_shared_*` is read only through a third store, `shared-secrets`. On `staging` it reads as a dedicated identity that no pod runs as, so `service-secrets` covers only `services_<namespace>_*` there.
+
 ## Consequences
 
 

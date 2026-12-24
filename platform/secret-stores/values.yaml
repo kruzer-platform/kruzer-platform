@@ -5,10 +5,13 @@
 # The only store names ExternalSecrets ever reference. Changing backend never changes them.
 #   platform-secrets → platform_<namespace>_<name>, for namespaces WITHOUT the service label
 #   service-secrets  → services_<service>_<name>,  for namespaces WITH the service label
+#   shared-secrets   → services_shared_<name>, nothing else, for the same namespaces (ADR 0027)
 stores:
   platform-secrets:
     scope: platform
   service-secrets:
+    scope: services
+  shared-secrets:
     scope: services
 
 # Set on every service namespace by the services ApplicationSet (plan §6).
@@ -19,12 +22,18 @@ backend: ""
 
 # The account ESO authenticates with, per store, on every backend. Without a namespace, ESO
 # uses the namespace of the ExternalSecret (phase 2 plan D13: each service reads only its own).
+# shared-secrets-reader: an identity no pod runs as; ESO requests its tokens (ADR 0027). This
+# chart creates it on gcpsm; infra/gke/cluster/main.tf binds it to each services_shared_*
+# secret (infra/gke/verify.sh checks that both name the same account).
 serviceAccounts:
   platform-secrets:
     name: external-secrets
     namespace: external-secrets
   service-secrets:
     name: default
+  shared-secrets:
+    name: shared-secrets-reader
+    namespace: external-secrets
 
 # GCP Secret Manager: filled from the infra contract by the secret-stores Application.
 gcpsm:

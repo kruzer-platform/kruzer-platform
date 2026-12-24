@@ -213,6 +213,12 @@ if [ -f scripts/render.sh ]; then
       pass "every namespace of a platform app is reserved for the platform ($(grep -c . <<<"$used") namespaces)"
     fi
   fi
+  # A service namespace called "shared" would read services_shared_* as its own keys (ADR 0027).
+  if grep -xF shared <<<"$reserved" >/dev/null; then
+    pass "the namespace name 'shared' is reserved"
+  else
+    fail "reservedNamespaces in platform/services/values.yaml must list 'shared' (ADR 0027)"
+  fi
 
   # Every key an ExternalSecret reads is a catalog target, and every field it picks is one
   # of that key's fields (GKE plan §7): a key outside the catalog would never be loaded.
@@ -239,6 +245,23 @@ if [ -f scripts/render.sh ]; then
     else
       pass "every ExternalSecret key and field is in the secrets catalog ($(grep -c . <<<"$refs") references)"
     fi
+  fi
+
+  # services_shared_* is read only through the store shared-secrets, and that store reads
+  # nothing else (ADR 0027). An entry's own sourceRef.storeRef wins over spec.secretStoreRef;
+  # shared-secrets may not search (find), which names no key.
+  if ! es_json="$(yq ea -o json -I0 'select(.kind == "ExternalSecret" or .kind == "ClusterExternalSecret")' "$rendered")" ||
+     ! store_refs="$(jq -r '(.spec.externalSecretSpec // .spec) as $s
+        | (.kind + "/" + .metadata.name) as $id
+        | (($s.data // [])[] | [(.sourceRef.storeRef.name // $s.secretStoreRef.name // "-"), .remoteRef.key]),
+          (($s.dataFrom // [])[] | select(.extract or .find)
+            | [(.sourceRef.storeRef.name // $s.secretStoreRef.name // "-"), (.extract.key // "(find)")])
+        | [$id] + . | @tsv' <<<"$es_json")" || [ -z "$store_refs" ]; then
+    fail "could not read the stores of the rendered ExternalSecrets"
+  elif bad_stores="$(awk -F'\t' '($3 ~ /^services_shared_/) != ($2 == "shared-secrets") { printf " %s(%s through %s)", $1, $3, $2 }' <<<"$store_refs")" && [ -n "$bad_stores" ]; then
+    fail "services_shared_* must be read through shared-secrets, which may read nothing else:$bad_stores"
+  else
+    pass "services_shared_* is read only through shared-secrets, and shared-secrets reads nothing else"
   fi
 fi
 
