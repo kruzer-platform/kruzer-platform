@@ -1,6 +1,6 @@
 # Root Application (app of apps). Applied by bootstrap/bootstrap.sh, which fills in
 # the repo, the environment and the infra contract values (cluster.domain,
-# cluster.ingressIP). Everything it renders comes from Git (apps/ chart).
+# cluster.ingressIP, cluster.publicIP, cluster.tls, cluster.gcp). Everything it renders comes from Git (apps/ chart).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -19,6 +19,8 @@ spec:
         cluster:
           domain: REPLACED_BY_BOOTSTRAP
           ingressIP: REPLACED_BY_BOOTSTRAP
+          publicIP: REPLACED_BY_BOOTSTRAP
+          tls: REPLACED_BY_BOOTSTRAP
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

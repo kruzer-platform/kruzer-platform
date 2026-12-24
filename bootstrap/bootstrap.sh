@@ -21,6 +21,10 @@ export KUBECONFIG="$KUBECONFIG_FILE"
 [ -f "$KUBECONFIG" ] || die "no kubeconfig at $KUBECONFIG: run 'make infra-up ENV=$ENV' first"
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
+PUBLIC_IP="$(cluster_cfg '.publicIP // ""')"   # only on providers with a public entrypoint (gke)
+TLS="$(yq -r '.tls // false' "$CLUSTER_FILE")" || die "cannot read tls from $CLUSTER_FILE"   # local has no key: no TLS
+case "$TLS" in true|false) ;; *) die "tls in $CLUSTER_FILE must be true or false, not '$TLS'" ;; esac
+[ -z "$PUBLIC_IP" ] || [[ "$PUBLIC_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "publicIP in $CLUSTER_FILE is not an IPv4 address"
 REVISION="$(values_cfg '.repo.revision')"
 
 REPO_URL="$(platform_repo_url)"     # derived from github.owner + repo.name
@@ -106,12 +110,14 @@ step_repo_secret() {
 step_root_app() {
   log "Applying root app (env=$ENV, domain=$DOMAIN, revision=$REVISION)"
   REPO_URL="$REPO_URL" REVISION="$REVISION" VALUES_FILE="../clusters/$ENV/values.yaml" \
-  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" GCP="$(yq -o=json -I=0 '.gcp // {}' "$CLUSTER_FILE")" \
+  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" PUBLIC_IP="$PUBLIC_IP" TLS="$TLS" GCP="$(yq -o=json -I=0 '.gcp // {}' "$CLUSTER_FILE")" \
     yq '.spec.source.repoURL = strenv(REPO_URL)
         | .spec.source.targetRevision = strenv(REVISION)
         | .spec.source.helm.valueFiles = [strenv(VALUES_FILE)]
         | .spec.source.helm.valuesObject.cluster.domain = strenv(DOMAIN)
         | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)
+        | .spec.source.helm.valuesObject.cluster.publicIP = strenv(PUBLIC_IP)
+        | .spec.source.helm.valuesObject.cluster.tls = (strenv(TLS) == "true")
         | .spec.source.helm.valuesObject.cluster.gcp = (strenv(GCP) | from_json)' \
       "$REPO_ROOT/bootstrap/root-app.yaml" \
     | kubectl apply --server-side --force-conflicts --field-manager=kruzer-bootstrap -f - >/dev/null

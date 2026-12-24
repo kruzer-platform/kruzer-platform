@@ -26,7 +26,7 @@ spec:
     - https://github.com/{{ $owner }}/*
   destinations:
     {{- if eq $project "services" }}
-    {{- range concat $.Values.reservedNamespaces $.Values.platformComponents }}
+    {{- range concat $.Values.reservedNamespaces $.Values.systemNamespaces $.Values.platformComponents }}
     - server: https://kubernetes.default.svc
       namespace: "!{{ . }}"
     {{- end }}

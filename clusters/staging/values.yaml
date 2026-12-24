@@ -3,9 +3,9 @@
 # domain, ingressIP and gcp are NOT here: they come from the infra contract
 # (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
 #
-# Minimal for now (GKE T5, amended 2026-12-23): Argo CD, ESO, the two secret stores on GCP
-# Secret Manager and the demo secret. T4 adds storage, ingress, TLS, DNS and Tailscale, and
-# then the rest of the platform.
+# Growing towards local's component list (plan §5): Argo CD, ESO, the two secret stores on
+# GCP Secret Manager and the demo secret (T5); Traefik, cert-manager, external-dns and
+# Tailscale (T4). Storage is GKE's default standard-rwo StorageClass (no local-path).
 env: staging
 
 # Identity of this cluster: the `cluster` label on every metric.
@@ -23,7 +23,13 @@ registry: ghcr.io
 # This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
 repo:
   name: kruzer-platform
-  revision: main
+  revision: infra/gke-platform   # TEMPORARY for testing T4: back to main before merge
+
+# GKE's own namespaces: reserved in the services AppProject, so no service deploys there
+# (GKE plan §7). Globs.
+systemNamespaces:
+  - gke-*
+  - gmp-*
 
 components:
   argocd:
@@ -31,6 +37,28 @@ components:
     repo: https://argoproj.github.io/argo-helm
     chart: argo-cd
     version: 10.20.2   # Argo CD v3.6.3
+  traefik:
+    enabled: true
+    repo: https://traefik.github.io/charts
+    chart: traefik
+    version: 42.4.3
+  certManager:
+    enabled: true
+    repo: https://charts.jetstack.io
+    chart: cert-manager
+    version: v1.22.0
+  externalDns:
+    enabled: true
+    repo: https://kubernetes-sigs.github.io/external-dns/
+    chart: external-dns
+    version: 1.24.0    # external-dns v0.24.0
+    # The Cloudflare zone of the domain (not a secret; external-dns needs it, T1 g).
+    cloudflareZoneId: 97fe920463f394194103b44e853c20a1
+  tailscale:
+    enabled: true
+    repo: https://pkgs.tailscale.com/helmcharts
+    chart: tailscale-operator
+    version: 1.106.6
   externalSecrets:
     enabled: true
     repo: https://charts.external-secrets.io

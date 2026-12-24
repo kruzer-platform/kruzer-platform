@@ -4,6 +4,8 @@
 # (ExternalSecrets, the CloudNativePG Cluster, RBAC of the Kubernetes plugin).
 # After CloudNativePG (wave -1), both stores (wave 0) and ghcr-pull (wave 1).
 {{- $domain := include "apps.domain" $ }}
+{{- /* The browser's links follow the contract's tls (local: none, so http). */}}
+{{- $scheme := ternary "https" "http" (eq (toString $.Values.cluster.tls) "true") }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -31,7 +33,7 @@ spec:
             # Environment of this cluster; secrets come from backstage-secrets (ESO).
             extraEnvVars:
               - name: PORTAL_BASE_URL
-                value: http://portal.{{ $domain }}
+                value: {{ $scheme }}://portal.{{ $domain }}
               - name: KRUZER_GITHUB_ORG
                 value: {{ $.Values.github.owner | quote }}
               - name: GITHUB_APP_ID
@@ -45,15 +47,18 @@ spec:
               - name: AUTH_GITHUB_CLIENT_ID
                 value: {{ $.Values.github.oauthClientId | quote }}
               - name: ARGOCD_URL
-                value: http://argocd.{{ $domain }}
+                value: {{ $scheme }}://argocd.{{ $domain }}
               # The portal's backend talks to Argo CD inside the cluster; ARGOCD_URL is
               # what the browser opens.
               - name: ARGOCD_API_URL
                 value: http://argocd-server.argocd.svc
               - name: GRAFANA_URL
-                value: http://grafana.{{ $domain }}
+                value: {{ $scheme }}://grafana.{{ $domain }}
+              {{- if dig "openbao" "enabled" false $.Values.components }}
+              # Only where OpenBao runs (local; staging uses Secret Manager, ADR 0024).
               - name: OPENBAO_URL
-                value: http://bao.{{ $domain }}/ui/
+                value: {{ $scheme }}://bao.{{ $domain }}/ui/
+              {{- end }}
               - name: POSTGRES_HOST
                 value: portal-db-rw
               - name: POSTGRES_PORT

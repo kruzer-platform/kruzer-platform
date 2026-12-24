@@ -116,6 +116,43 @@ apps_automated() {
 }
 check "every Application syncs automatically (prune + self-heal)" apps_automated
 
+# --- Reserved namespaces (GKE plan §7) ---------------------------------------------
+# Every namespace on the cluster without the service label is reserved in the services
+# AppProject: platform/services/values.yaml (reservedNamespaces, platformComponents) plus the
+# environment's systemNamespaces, matched as globs as the AppProject does. One that is not
+# (a provider's new system namespace, a platform app's new namespace) could receive a
+# service's deployment. The patterns are data from medium files: only plain names and '*'.
+# Prints the unreserved namespaces; fails if it cannot read them.
+unreserved_namespaces() {
+  local base sys reserved names ns pat matched out=""
+  base="$(yq -r '(.reservedNamespaces + .platformComponents)[]' "$REPO_ROOT/platform/services/values.yaml")" || return 1
+  sys="$(yq -r '(.systemNamespaces // [])[]' "$PLATFORM_VALUES")" || return 1
+  reserved="$(printf '%s\n%s\n' "$base" "$sys" | grep -v '^$')" || return 1
+  ! grep -vxE '[a-z0-9*]([a-z0-9*-]*[a-z0-9*])?' <<<"$reserved" >/dev/null || return 1
+  names="$(kubectl get namespaces -l '!kruzer.io/service' -o json | jq -r '.items[].metadata.name')" || return 1
+  [ -n "$names" ] || return 1
+  while IFS= read -r ns; do
+    matched=0
+    while IFS= read -r pat; do
+      # shellcheck disable=SC2053  # the pattern is a glob on purpose
+      [[ "$ns" == $pat ]] && { matched=1; break; }
+    done <<<"$reserved"
+    [ "$matched" = 1 ] || out="$out $ns"
+  done <<<"$names"
+  printf '%s' "$out"
+}
+
+echo "Platform namespaces"
+if unreserved="$(unreserved_namespaces)"; then
+  if [ -z "$unreserved" ]; then
+    pass "every namespace without the service label is reserved in the services AppProject"
+  else
+    fail "namespaces without the service label that the services AppProject does not reserve:$unreserved"
+  fi
+else
+  fail "could not compare the cluster's namespaces with the reserved ones (platform/services/values.yaml, systemNamespaces)"
+fi
+
 # --- Ingress (T8) ----------------------------------------------------------------
 ingress_address() {
   local want=${INGRESS_IP:-.} addrs

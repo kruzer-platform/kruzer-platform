@@ -22,21 +22,32 @@ platformComponentTopic: kruzer-platform-component
 platformComponents:
   - kruzer-agent-runtime
 
-# Platform namespaces a service may never deploy into, whatever its repo is called.
+# Platform namespaces a service may never deploy into, whatever its repo is called. Globs
+# work (Argo CD matches destinations as globs). make lint checks that every namespace a
+# platform app uses is here or in platformComponents; make verify, that every namespace on
+# the cluster without the service label is (GKE plan §7).
+#   shared: no service may be called that, because services_shared_* are the keys every
+#   service namespace can be given (ADR 0027).
 reservedNamespaces:
+  - agent-runs
   - argocd
   - backstage
+  - cert-manager
   - cilium-secrets
   - cnpg-system
   - default
+  - external-dns
   - external-secrets
   - kruzer-demo
-  - kube-node-lease
-  - kube-public
-  - kube-system
-  - agent-runs
+  - kube-*
   - litellm
   - local-path-storage
   - monitoring
   - openbao
+  - shared
+  - tailscale
   - traefik
+
+# The provider's own namespaces (clusters/<env>/values.yaml, systemNamespaces): injected by
+# the services Application.
+systemNamespaces: []

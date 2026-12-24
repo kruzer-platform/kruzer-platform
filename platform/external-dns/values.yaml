@@ -1,0 +1,25 @@
+# external-dns (upstream chart), common values for every environment where it is on (plan §6).
+# Off on local (nip.io). domainFilters, txtOwnerId and the zone ID come from the Application.
+
+provider:
+  name: cloudflare
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-api-token
+        key: api-token
+
+# Only Services, and only those with the external-dns.kubernetes.io/hostname annotation:
+# Traefik's tailnet Service (*.<domain>) and its public one (hooks.<domain>).
+sources: [service]
+# The records follow the cluster: removed when the Service goes.
+policy: sync
+registry: txt
+extraArgs:
+  # A TXT owner record cannot carry the wildcard label itself (Cloudflare refuses "a-*.x").
+  txt-wildcard-replacement: wildcard
+
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+  limits: { memory: 128Mi }

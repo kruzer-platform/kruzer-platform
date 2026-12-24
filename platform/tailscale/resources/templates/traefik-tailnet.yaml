@@ -1,0 +1,28 @@
+{{- $domain := required "domain is required" .Values.domain }}
+{{- $cluster := required "clusterName is required" .Values.clusterName }}
+# Traefik's web and websecure entrypoints on the tailnet (plan §6): the operator gives this
+# Service a stable tailnet (100.x) IP, and external-dns points *.<domain> at it. It lives here,
+# not in Traefik's chart, because its address needs the operator: in Traefik's app it would
+# hold the early sync waves (Traefik, Argo CD) Progressing until this one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-tailnet
+  namespace: {{ .Values.traefik.namespace }}
+  annotations:
+    tailscale.com/hostname: {{ printf "%s-traefik" $cluster | quote }}
+    external-dns.kubernetes.io/hostname: {{ printf "*.%s" $domain | quote }}
+spec:
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+  selector:
+    {{- toYaml .Values.traefik.selector | nindent 4 }}
+  ports:
+    - name: web
+      port: 80
+      targetPort: web
+      protocol: TCP
+    - name: websecure
+      port: 443
+      targetPort: websecure
+      protocol: TCP
