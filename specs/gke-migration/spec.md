@@ -116,5 +116,5 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 - How the UIs are protected (login only, IAP, or a private network such as Tailscale) and what is public.
 - How the GitHub webhook for review-pr reaches the cluster now (ingress on the domain instead of the relay).
 - Terraform state: where it lives (a GCS bucket created by a bootstrap step).
-- How `make up` selects the environment and keeps `local` working (the Mac stays a valid, optional target).
+- How `make up` selects the environment and keeps `local` working (the Mac stays a valid, optional target). *(Answered 2026-12-23: `local` is frozen, ADR 0026.)*
 - Workload Identity setup for ~~OpenBao (KMS)~~ ESO (Secret Manager) *(amended 2026-12-22)* and CloudNativePG (GCS).

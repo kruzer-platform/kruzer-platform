@@ -293,14 +293,14 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
   - Reads: ESO reads every hour, plus the demo `ExternalSecret` every minute, so ~70,000 accesses a month. 10,000 are free and the rest cost $0.03 per 10,000: ~$0.2/month.
   - The KMS key's $0.06 goes away.
 
-### A separate store for shared secrets (D18, proposed 2026-12-23)
+### A separate store for shared secrets (D18, proposed 2026-12-23; ADR 0027)
 
 *Why*: on `staging`, `services_shared_*` (today only the GHCR pull token) is bound to the cluster's `principalSet` (D17), so **every** ServiceAccount of the cluster can read it through the metadata server, the sandboxes' `agent-sandbox` included (ADR 0025's open point). Only the egress policy and T7's metadata-server block stand in the way.
 
 *Design*:
 
 - **A third `ClusterSecretStore`, `shared-secrets`**, used for `services_shared_*` and nothing else.
-  - On `staging` (`gcpsm`) it authenticates as a dedicated ServiceAccount, **`external-secrets/shared-secrets-reader`**. The `secret-stores` chart creates it, with its token not mounted, and no pod runs as it. ESO requests its tokens through the store's `serviceAccountRef` (with `namespace`).
+  - On `staging` (`gcpsm`) it authenticates as a dedicated ServiceAccount, **`external-secrets/shared-secrets-reader`**. The `secret-stores` chart creates it, with its token not mounted. ESO requests its tokens through the store's `serviceAccountRef` (with `namespace`). `make verify` fails if any pod runs as it, or if RBAC beyond ESO's own grants allows creating pods or tokens for it in `external-secrets`.
   - Its `conditions` allow the namespaces labelled `kruzer.io/service`, like `service-secrets`.
 - **IAM (amends D17)**: each `services_shared_*` secret is bound to `principal://…/ns/external-secrets/sa/shared-secrets-reader` instead of the cluster `principalSet`. Nothing is bound to the `principalSet` anymore.
   - No pod identity in a service namespace, or in `agent-runs`, reads a shared secret.
@@ -310,8 +310,9 @@ The platform checks that need no cloud API (HTTPS, redirects, 404 on the public 
 - **`local` (frozen, D19)**: `shared-secrets` is rendered with `service-secrets`' OpenBao settings (the namespace's `default` account and the `external-secrets-services` role, whose policy already covers `services_shared_*`). What `local` can read does not change. A dedicated OpenBao role for the reader goes on the "Local debt" list.
 - **`make verify` on `staging`**:
   - each `services_shared_*` secret has exactly one member, the reader;
-  - no Secret Manager binding names a `principalSet` or `agent-sandbox`;
-  - an `ExternalSecret` planted in a service namespace on `shared-secrets` with a `platform_*` key is not Ready (seen failing once with a binding added).
+  - no Secret Manager binding names a `principalSet` or `agent-sandbox`, on the secrets or in the project IAM policy, and the reader holds only `secretAccessor` on the shared secrets;
+  - `ExternalSecret`s planted in a service namespace on `shared-secrets`, one with a `platform_*` key and one with another namespace's `services_<ns>_*` key, are not Ready, with PermissionDenied in ESO's logs (the status does not say why, lesson 0006); each seen failing once with a binding added;
+  - the namespace name `shared` is reserved by T5d at the latest (a service namespace called `shared` would read `services_shared_*` as its own keys).
   - The KNOWN GAP warning goes away. T7's metadata-server block stays as defense in depth.
 - **Cost**: none. One ServiceAccount, the same number of bindings.
 

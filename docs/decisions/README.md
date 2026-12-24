@@ -61,3 +61,4 @@ What becomes easier or harder; what it commits us to.
 | [0024](0024-secrets-source-on-the-mac-backend-per-environment.md) | Secrets: the source of truth on the Mac, a backend per environment | Accepted | 2026-12-22 |
 | [0025](0025-sandbox-service-account.md) | The agents' sandboxes run as their own ServiceAccount, with no access to secrets | Accepted | 2026-12-23 |
 | [0026](0026-local-frozen-staging-first.md) | `local` frozen during the GKE migration: staging-first | Accepted | 2026-12-23 |
+| [0027](0027-shared-secrets-store.md) | A separate store for shared secrets, read by a dedicated identity | Accepted | 2026-12-23 |

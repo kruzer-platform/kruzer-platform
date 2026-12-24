@@ -100,21 +100,33 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission` and `infra/shared-secrets`
 
-Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted.
+Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: T5c now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. T5d after PR 3b (T4) and before T7: it enables `registry-pull` on `staging` and needs a service namespace there.
 
 - [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
-  - A `ValidatingAdmissionPolicy` and its binding, in `platform/agents`. A pod created in `agent-runs` is rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is `false`, and it has no projected `serviceAccountToken` volume. Backend-neutral, so it reaches `local` at no cost.
-  - `make verify`: the policy and its binding exist and are enforced (`validationActions: [Deny]`).
-  - Verify:
-    - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`), on `staging` and on `local`.
-    - A pod that meets the rules is admitted (`--dry-run=server`).
-    - `make verify` passes on `local`. On `staging`, the agents section waits for T7.
+  - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
+    - **Pods** (CREATE and UPDATE) in `agent-runs` are rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is not `true`, and they have no projected `serviceAccountToken` volume. (The ServiceAccount already disables the token, and ServiceAccount admission runs first, so an injected token volume would be visible to the policy.)
+    - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
+    - The bindings match `agent-runs` by its immutable `kubernetes.io/metadata.name` label, not a label someone could remove. `failurePolicy: Fail`, `validationActions: [Deny]`.
+    - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them.
+  - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above.
+  - Verify (`local` now; `staging` in T7). A rejection counts only if `agent-runs` exists and the message names the policy:
+    - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`).
+    - A Job whose pod template uses `default` creates no pod and shows `FailedCreate` (then removed).
+    - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
+    - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
+    - The new `make verify` check fails once with the binding switched to `[Warn]` (then restored).
+    - `make verify ENV=local` passes.
 - [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
   - The store, the `shared-secrets-reader` ServiceAccount, the Terraform binding change (no `principalSet`), the `ghcr-pull` move, the lint rule, the `make verify` checks on `staging`, and removing the KNOWN GAP warning.
+  - Enables `registryPull` on `staging` (the only consumer). Checks run against a real labelled service namespace: one planted for the test if no service exists there yet.
+  - Records: `docs/secrets.md` (the store table; "every pod of the cluster"), the meaning of `clusterWide` in `platform/secret-stores/catalog.yaml` and `scripts/lib.sh`, `infra/gke/cluster/main.tf` (comments; `wi_cluster_set` removed), `platform/agents` (the "known gap" comments), T7's text below, and `scripts/verify.sh`'s `iso_shared_allowed` (through `shared-secrets`).
+  - Reserve the namespace name `shared` by this task at the latest (it was planned for T6): a service namespace called `shared` would read `services_shared_*` as its own keys.
   - Verify (`staging`):
     - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
-    - `ghcr-pull` is Ready in every service namespace.
-    - An `ExternalSecret` planted on `shared-secrets` with a `platform_*` key gives PermissionDenied (then removed).
+    - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
+    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC beyond ESO's own grants allows creating pods or tokens for that account (the T5b allowlist pattern).
+    - `ghcr-pull` is Ready in every service namespace, and there is at least one.
+    - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs: one with a `platform_*` key, one with another namespace's `services_<ns>_*` key (then removed).
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
     - `local`: `make verify ENV=local` still passes.
 
@@ -122,7 +134,8 @@ Staging-first (ADR 0026): each task is checked on `staging`; `local` only where 
 
 What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then.
 
-- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing.
+- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing. Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
+- T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. Until then, `staging` has only the KNOWN GAP warning.
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
@@ -170,6 +183,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
+    - T5c's admission checks on `staging`: a pod as `default` and a `service-account-token` Secret in `agent-runs` are rejected, with messages naming the policy; a compliant pod is admitted (`--dry-run=server`).
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.

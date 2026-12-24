@@ -3,6 +3,7 @@
 - **Status**: Accepted
 - **Date**: 2026-12-22
 - **Extends**: [0006](0006-secrets-eso-neutral-stores.md) with a backend per environment (its stores and their isolation stay). It replaces the GKE plan's first §7 (OpenBao on `staging`), which no ADR had recorded.
+- **Amended by**: [0027](0027-shared-secrets-store.md) (`services_shared_*` read by a dedicated identity, not the cluster's `principalSet`)
 - **Current state**: [`docs/architecture.md`, "Decisions made"](../architecture.md#decisions-made) (secrets); planned in the [GKE migration plan](../../specs/gke-migration/plan.md) §7, not built yet
 
 ## Context

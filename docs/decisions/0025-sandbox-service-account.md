@@ -36,4 +36,4 @@ Option (a), Juank's decision of 2026-12-23: the smallest change, and it takes th
 ## Consequences
 
 - On `local`, taking over a sandbox no longer gives an identity that reads secrets. The egress policy and the metadata-server block (GKE T7) remain as defense in depth.
-- **Open on `staging`**: `services_shared_*` is bound to the whole cluster's `principalSet` (D17), which includes `agent-sandbox`. Until that changes, the metadata-server block is what keeps the sandboxes from the GHCR token there (GKE plan §17).
+- **Open on `staging`**: `services_shared_*` is bound to the whole cluster's `principalSet` (D17), which includes `agent-sandbox`. Until that changes, the metadata-server block is what keeps the sandboxes from the GHCR token there (GKE plan §17). Closed by [ADR 0027](0027-shared-secrets-store.md) once T5d is built.
