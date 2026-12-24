@@ -2,6 +2,8 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
+**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
+
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
 ## PR 2 — `kruzer-platform` · `infra/gke-cluster`
@@ -98,30 +100,11 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - `make verify ENV=local` passes, including the new check.
     - The checks were seen failing once on each planted fault (then removed): a RoleBinding that lets `agent-sandbox` get Secrets in `agent-runs`; one that only allows `create pods/exec`; a new OpenBao role naming `agent-sandbox`; OpenBao's `external-secrets-services` role widened to `agent-sandbox`; a pod in `agent-runs` running as `default`.
 
-## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
-
-Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: PR 3d (T5c) now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. Then PR 3b (T4, T6), PR 3e (T5d) and PR 3f (T7), in that order: T5d it enables `registry-pull` on `staging` and needs a service namespace there.
-
-- [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
-  - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
-    - **Pods** (CREATE and UPDATE) in `agent-runs` are rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is not `true`, and they have no projected `serviceAccountToken` volume. (The ServiceAccount already disables the token, and ServiceAccount admission runs first, so an injected token volume would be visible to the policy.)
-    - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
-    - The bindings match `agent-runs` by its immutable `kubernetes.io/metadata.name` label, not a label someone could remove. `failurePolicy: Fail`, `validationActions: [Deny]`.
-    - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them: `make verify` checks that no account besides cluster admins can create `pods/ephemeralcontainers` in `agent-runs`.
-  - Records: `docs/architecture.md` ("Agent isolation": prevented, not only detected), ADR 0025's Consequences, plan §17.
-  - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above; `agent-runs` holds no `kubernetes.io/service-account-token` Secret (one made before the policy would stay).
-  - Verify (`local` now; `staging` in T7). A rejection counts only if `agent-runs` exists and the message names the policy:
-    - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`).
-    - A Job whose pod template uses `default` creates no pod and shows `FailedCreate` (then removed).
-    - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
-    - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
-    - A pod as `agent-sandbox` with `automountServiceAccountToken` unset and an explicit projected `serviceAccountToken` volume is rejected by the volume rule (`--dry-run=server`; the message names it). On the T5c test branch, with the ServiceAccount's `automountServiceAccountToken: true`, an automount-unset pod is rejected by the same rule: the policy sees the volume ServiceAccount admission injects, which the relaxed rule relies on.
-    - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `local` follows for the test (a hand edit would be undone by the `agents` app's self-heal), On the same branch, the "no token Secret in `agent-runs`" check fails on a token Secret planted while the binding is at `[Warn]` (then removed). The ephemeral-containers check fails on a planted RoleBinding granting `create pods/ephemeralcontainers` in `agent-runs` (then removed). Then `local` back on `main`.
-    - `make verify ENV=local` passes.
-
 ## Local debt (ADR 0026)
 
-What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then.
+What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then. **`local` is stopped** (`make sleep ENV=local`, 2026-12-24): before it is woken, check this list, and run `make up ENV=local` and `make verify ENV=local`.
+
+- T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there.
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing. Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. Until then, `staging` has only the KNOWN GAP warning.
@@ -180,6 +163,28 @@ After T4, before T7 (ADR 0026: checked on `staging`).
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
     - `local`: `make verify ENV=local` still passes.
+
+## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
+
+After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `agent-runs` exists there.
+
+
+- [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
+  - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
+    - **Pods** (CREATE and UPDATE) in `agent-runs` are rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is not `true`, and they have no projected `serviceAccountToken` volume. (The ServiceAccount already disables the token, and ServiceAccount admission runs first, so an injected token volume would be visible to the policy.)
+    - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
+    - The bindings match `agent-runs` by its immutable `kubernetes.io/metadata.name` label, not a label someone could remove. `failurePolicy: Fail`, `validationActions: [Deny]`.
+    - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them: `make verify` checks that no account besides cluster admins can create `pods/ephemeralcontainers` in `agent-runs`.
+  - Records: `docs/architecture.md` ("Agent isolation": prevented, not only detected), ADR 0025's Consequences, plan §17.
+  - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above; `agent-runs` holds no `kubernetes.io/service-account-token` Secret (one made before the policy would stay).
+  - Verify (on `staging`, in T7). A rejection counts only if `agent-runs` exists and the message names the policy:
+    - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`).
+    - A Job whose pod template uses `default` creates no pod and shows `FailedCreate` (then removed).
+    - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
+    - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
+    - A pod as `agent-sandbox` with `automountServiceAccountToken` unset and an explicit projected `serviceAccountToken` volume is rejected by the volume rule (`--dry-run=server`; the message names it). On the T5c test branch, with the ServiceAccount's `automountServiceAccountToken: true`, an automount-unset pod is rejected by the same rule: the policy sees the volume ServiceAccount admission injects, which the relaxed rule relies on.
+    - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `staging` follows for the test (a hand edit would be undone by the `agents` app's self-heal), On the same branch, the "no token Secret in `agent-runs`" check fails on a token Secret planted while the binding is at `[Warn]` (then removed). The ephemeral-containers check fails on a planted RoleBinding granting `create pods/ephemeralcontainers` in `agent-runs` (then removed). Then `staging` back on `main`.
+    - `make verify ENV=staging` passes (T7).
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 

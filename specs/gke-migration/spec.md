@@ -6,7 +6,7 @@
 >
 > **Amended on 2026-12-22** (Juank, after T1): **secrets** ([plan](plan.md) D14–D17, [ADR 0024](../../docs/decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)). The Mac (`~/.kruzer/`) is the source of truth for every secret of every environment, and clusters only hold copies. `staging` uses **GCP Secret Manager**, read by ESO through Workload Identity, instead of OpenBao: no OpenBao, no Cloud KMS key and no auto-unseal on `staging`. `local` keeps OpenBao. Every mention below of OpenBao on GKE, the KMS key or auto-unseal is replaced by the plan's §7. The rows and criteria changed by this amendment are marked *(amended 2026-12-22)*.
 
-> **Amended on 2026-12-23** (Juank): **`local` is frozen, staging-first** ([ADR 0026](../../docs/decisions/0026-local-frozen-staging-first.md)). What works on `local` at `main` 9c8afe4 stays working, but new work is designed and checked on `staging` only, and what `local` misses goes on the "Local debt" list in [`tasks.md`](tasks.md). Criterion 6's "`local` keeps working on OpenBao" now means "is not broken". The open question on keeping `local` working is answered by this amendment.
+> **Amended on 2026-12-23** (Juank): **`local` is frozen, staging-first** ([ADR 0026](../../docs/decisions/0026-local-frozen-staging-first.md)). What works on `local` at `main` 9c8afe4 stays working, and `local` is stopped (2026-12-24). New work is designed and checked on `staging` only, and what `local` misses goes on the "Local debt" list in [`tasks.md`](tasks.md). Criterion 6's "`local` keeps working on OpenBao" now means "is not broken". The open question on keeping `local` working is answered by this amendment.
 
 ## Goal
 

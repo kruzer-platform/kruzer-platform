@@ -31,9 +31,9 @@ PRs (few and large; risk tier in brackets):
 | 2 | kruzer-platform | `infra/gke-cluster` | ~~T1 spike~~ (in 1b), T2 Terraform, T3 Cilium + contract + make targets | high (`infra/`) |
 | 3a | kruzer-platform | `infra/gke-secrets` | T5 secrets: the Mac as source of truth, Secret Manager on `staging` (§7). First, because T4's `ExternalSecret`s need its store (amended 2026-12-23) | high (`platform/secret-stores`, `scripts/lib.sh`, `infra/`) |
 | 3c | kruzer-platform | `infra/sandbox-identity` | T5b the sandboxes' own ServiceAccount (ADR 0025; added 2026-12-23, merged as #63) | high (`scripts/verify.sh`) |
-| 3d | kruzer-platform | `infra/sandbox-admission` | T5c the admission policy for `agent-runs` (added 2026-12-23) | high (`scripts/verify.sh`) |
 | 3b | kruzer-platform | `infra/gke-platform` | T4 overlay, ingress, TLS, DNS, Tailscale; T6 Prometheus + capacity dashboard (T7 moved to 3f on 2026-12-23) | high (`clusters/`) |
 | 3e | kruzer-platform | `infra/shared-secrets` | T5d the `shared-secrets` store (D18, ADR 0027; added 2026-12-23), after T4 | high (`infra/`, `platform/secret-stores/`) |
+| 3d | kruzer-platform | `infra/sandbox-admission` | T5c the admission policy for `agent-runs` (added 2026-12-23; after 3e, checked on `staging` in T7) | high (`scripts/verify.sh`) |
 | 3f | kruzer-platform | `infra/gke-verify` | T7 `make up`/`verify` green on GKE, after 3e | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
@@ -523,7 +523,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D16 | Secret key naming | Proposed by Claude, approved by Juank's merge of the amendment PR (ADR 0024): `_` between a key's parts on every backend (`platform_litellm_postgres`), the local OpenBao included, so `ExternalSecret`s are identical in every environment (§7) |
 | D17 | IAM per store on Secret Manager | Proposed by Claude, approved by Juank's merge of the amendment PR (ADR 0024): one `secretAccessor` binding per secret; `platform_*` to ESO's ServiceAccount; `services_<ns>_*` to that namespace's `default` ServiceAccount; `services_shared_*` to the cluster's ServiceAccounts. Secrets in Terraform `foundation/`, bindings in `cluster/`, values only from the Mac (§7) |
 | D18 | Store for `services_shared_*` | Proposed by Claude on 2026-12-23, approved by Juank's merge of this amendment: a third store, `shared-secrets`, reading as `external-secrets/shared-secrets-reader`; each `services_shared_*` secret bound to that reader instead of the cluster `principalSet` (amends D17); on `local`, rendered with `service-secrets`' OpenBao settings (§7) |
-| D19 | `local` during the migration | Juank's decision of 2026-12-23 (ADR 0026): **frozen, staging-first**. What works at `main` 9c8afe4 stays working; new work is designed and checked on `staging`; what `local` misses goes on the "Local debt" list in `tasks.md` |
+| D19 | `local` during the migration | Juank's decision of 2026-12-23 (ADR 0026): **frozen, staging-first**, and **stopped** from 2026-12-24. What works at `main` 9c8afe4 stays working; new work is designed and checked on `staging`; what `local` misses goes on the "Local debt" list in `tasks.md` |
 | D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu, for every infra layer (`infra/gke/` now, the future `infra/eks/`) (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
 
 ## 17. Implementation results: deviations and findings

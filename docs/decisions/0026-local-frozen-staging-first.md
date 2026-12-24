@@ -30,7 +30,7 @@ Freeze `local`, Juank's decision of 2026-12-23.
 - **What `local` misses goes on the "Local debt" list** in `specs/gke-migration/tasks.md`, so it is paid when `local` gets its lightweight profile, or dropped then.
 - **A task's Verify lines name `staging`.** `local` checks are needed only where the task changes something `local` runs. Tasks written before this ADR (T4, T6) keep their `local` lines only where they check that `local` is not broken; a line that would need new `local`-only work is dropped when the task starts, and recorded on the debt list.
 - **It lasts until `local` gets its lightweight profile** (ADR 0022). The migration's close (T12) does not thaw it; the retro reviews it.
-- **Security fixes are not frozen.** `local` is still deployed and runs `agent-runs` with real keys. A fix to anything it runs goes to `local` too, or `local` is stopped (`make sleep ENV=local`) until it does. It never goes on the debt list.
+- **`local` is stopped** (`make sleep ENV=local`, Juank's decision of 2026-12-24), so nothing runs there with real keys while it misses fixes. Before it is woken, every security fix since the freeze is applied and checked there: `make up ENV=local`, then `make verify ENV=local`. Security fixes are on the debt list only for that reason, never left out.
 
 ## Consequences
 
