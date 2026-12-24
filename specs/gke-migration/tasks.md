@@ -145,6 +145,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - The new `make verify` check fails with the dashboard ConfigMap removed (seen once).
     - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off.
     - 👤 Juank looks at the dashboard.
+  - qa (2026-12-24): 6 ✅, 0 ❌, 1 👤 (Juank looks at the dashboard), 2 ⏳ (`local` is stopped, ADR 0026: the render stands in; Prometheus' memory after 24 h, then this task is ticked). Results in plan §17.
 
 ## PR 3e — `kruzer-platform` · `infra/shared-secrets`
 
