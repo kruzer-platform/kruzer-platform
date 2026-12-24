@@ -106,7 +106,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 
 - T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there.
 
-- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing. Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
+- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. T5d replaced the KNOWN GAP warning with `infra/gke/verify.sh`.
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
