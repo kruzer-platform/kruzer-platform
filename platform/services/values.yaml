@@ -28,6 +28,8 @@ platformComponents:
 # the cluster without the service label is (GKE plan §7).
 #   shared: no service may be called that, because services_shared_* are the keys every
 #   service namespace can be given (ADR 0027).
+#   kruzer-verify-*: the namespaces make verify creates for its tests (one has no service
+#   label, and a run can leave it Terminating).
 reservedNamespaces:
   - agent-runs
   - argocd
@@ -40,6 +42,7 @@ reservedNamespaces:
   - external-secrets
   - kruzer-demo
   - kube-*
+  - kruzer-verify-*
   - litellm
   - local-path-storage
   - monitoring

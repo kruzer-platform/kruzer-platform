@@ -680,6 +680,9 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   if [ -f "$MON_OVERRIDE" ] && [ "$(yq -r '.prometheus.prometheusSpec.storageSpec != null' "$MON_OVERRIDE")" = true ]; then
     PROM_RETENTION="$(yq -r '.prometheus.prometheusSpec.retention // ""' "$MON_OVERRIDE")"
     PROM_RETENTION_SIZE="$(yq -r '.prometheus.prometheusSpec.retentionSize // ""' "$MON_OVERRIDE")"
+    # A volume without both limits could fill up: the check needs both.
+    [ -n "$PROM_RETENTION" ] && [ -n "$PROM_RETENTION_SIZE" ] \
+      || { fail "$MON_OVERRIDE gives Prometheus a volume but not both retention and retentionSize"; PROM_RETENTION=""; }
   fi
   prom_pvc_bound() {
     local phases

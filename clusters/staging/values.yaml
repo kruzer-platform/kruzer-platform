@@ -1,6 +1,6 @@
 # Platform layer config for the "staging" environment (GKE, plan §5).
 # Read by bootstrap/ and by Argo CD as the values of the root app (apps/ chart).
-# domain, ingressIP and gcp are NOT here: they come from the infra contract
+# domain, ingressIP, publicIP, tls and gcp are NOT here: they come from the infra contract
 # (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
 #
 # Growing towards local's component list (plan §5): Argo CD, ESO, the two secret stores on

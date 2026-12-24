@@ -17,6 +17,9 @@ sources: [service]
 policy: sync
 registry: txt
 extraArgs:
+  # Only Traefik's namespace: a Service elsewhere (a service's) cannot publish a record in
+  # the zone, for example one that takes a platform host from the tailnet wildcard.
+  namespace: traefik
   # A TXT owner record cannot carry the wildcard label itself (Cloudflare refuses "a-*.x").
   txt-wildcard-replacement: wildcard
 

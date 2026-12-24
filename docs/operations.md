@@ -51,6 +51,16 @@ The operator needs these tags in the tailnet's access controls (Tailscale admin 
 }
 ```
 
+The default policy lets every device of the tailnet reach every other. Replace it, so only the admins reach the cluster's proxies (Prometheus and Alertmanager have no login of their own):
+
+```json
+"grants": [
+  { "src": ["autogroup:admin"], "dst": ["tag:k8s"], "ip": ["tcp:80", "tcp:443"] }
+]
+```
+
+Remove the default `{"src": ["*"], "dst": ["*"], "ip": ["*"]}` grant (or the old `acls` allow-all) when you add it. Devices you add later reach the UIs only if they belong to an admin.
+
 The operator joins the tailnet as `<cluster>-operator` and Traefik's proxy as `<cluster>-traefik`. Deleting the operator leaves its devices in the tailnet: remove them in the admin console (Machines).
 
 ## OpenBao: unseal and restarts

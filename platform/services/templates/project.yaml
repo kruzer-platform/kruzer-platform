@@ -50,4 +50,15 @@ spec:
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
+    # Certificates and Traefik's own routes are platform business (GKE T4): a service could
+    # otherwise get a valid certificate for a platform host from the cluster's issuer, or
+    # attach a route to an entrypoint it should not use. Services use plain Ingresses.
+    - group: cert-manager.io
+      kind: "*"
+    - group: acme.cert-manager.io
+      kind: "*"
+    - group: traefik.io
+      kind: "*"
+    - group: traefik.containo.us
+      kind: "*"
 {{- end }}
