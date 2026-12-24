@@ -321,7 +321,7 @@ if [ -f platform/agents/values.yaml ] && [ -f platform/litellm/values.yaml ]; th
   no_key="$(comm -23 <(printf '%s\n' "$sandbox_agents") <(printf '%s\n' "$keyed_agents"))"
   if [ -z "$sandbox_agents" ] || [ -z "$keyed_agents" ]; then
     fail "could not read the agents of platform/agents or platform/litellm"
-  elif ! [[ $sandbox_sa =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+  elif ! [[ $sandbox_sa =~ $PLAIN_NAME_RE ]]; then
     # make verify passes it to kubectl as an argument: '--server=…' would be a flag (lesson 0035).
     fail "platform/agents sandbox.serviceAccount must be a plain name (a-z, 0-9, -): '$sandbox_sa'"
   elif bad_names="$(grep -Ev '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' <<<"$sandbox_agents

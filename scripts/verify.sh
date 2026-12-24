@@ -791,11 +791,11 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   #   - OpenBao: no role names it (or *), and each role refuses its token, while
   #     agent-runs/default still logs in, before and after (the positive control: a refusal
   #     is the role's, not a broken exec or a sealed OpenBao).
-  # Logins made here are revoked at once; no token is ever printed or kept in a variable.
+  # Logins made here are revoked at once; no token is printed or kept in this script's variables.
   ag_sandbox_sa() {
     local name sa ns namespaces rules roles role login backend rc
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")" || return 1
-    [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || return 1   # an argument to kubectl: never a flag (lesson 0035)
+    [[ $name =~ $PLAIN_NAME_RE ]] || return 1   # an argument to kubectl: never a flag (lesson 0035)
     sa="system:serviceaccount:agent-runs:$name"
     kubectl -n agent-runs get serviceaccount "$name" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
     namespaces="$(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}')" || return 1
@@ -813,10 +813,11 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       *) return 1 ;;
     esac
     # Inside the pod ($0 is the role; BAO_TOKEN is root): exit 10 only when the login itself
-    # is refused. An accepted login is revoked as root, its token on stdin, and exits 0 (or
-    # 11 if the revoke fails): either way it is not a refusal.
+    # is refused. An accepted login is revoked as root, its token on stdin, then looked up:
+    # exit 0 once it is gone, 11 if it still resolves. `bao token revoke -` exits 0 and
+    # revokes nothing (seen 2026-12-23); `bao write auth/token/revoke token=-` works.
     # shellcheck disable=SC2016  # expanded inside the pod's shell
-    login='t="$(bao write -field=token auth/kubernetes/login role="$0" jwt=-)" || exit 10; printf "%s" "$t" | bao token revoke - >/dev/null || exit 11'
+    login='t="$(bao write -field=token auth/kubernetes/login role="$0" jwt=-)" || exit 10; printf "%s" "$t" | bao write auth/token/revoke token=- >/dev/null || exit 11; ! BAO_TOKEN="$t" bao token lookup >/dev/null 2>&1 || exit 11'
     # The only auth mount that trusts the cluster's tokens is kubernetes/: another kubernetes,
     # jwt or oidc mount would hold roles this check never reads.
     bao_root "bao auth list -format=json" </dev/null \
@@ -846,7 +847,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   ag_sandbox_pods() {
     local name
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")" || return 1
-    [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || return 1   # an argument to kubectl: never a flag (lesson 0035)
+    [[ $name =~ $PLAIN_NAME_RE ]] || return 1   # an argument to kubectl: never a flag (lesson 0035)
     kubectl -n agent-runs get pods -o json | jq -e --arg n "$name" '[.items[].spec
       | select(.serviceAccountName != $n or .automountServiceAccountToken == true
           or any(.volumes[]?; .projected.sources[]?.serviceAccountToken != null))] | length == 0' >/dev/null
