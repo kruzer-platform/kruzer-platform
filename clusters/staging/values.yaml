@@ -23,7 +23,7 @@ registry: ghcr.io
 # This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
 repo:
   name: kruzer-platform
-  revision: main
+  revision: infra/shared-secrets
 
 # GKE's own namespaces: reserved in the services AppProject, so no service deploys there
 # (GKE plan §7). Globs.

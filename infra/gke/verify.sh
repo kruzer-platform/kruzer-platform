@@ -75,10 +75,10 @@ else
   else
     pass "every other secret has exactly one reader, its store's account ($((total - shared)) secrets)"
   fi
-  if [ -n "$keys" ] && [ -z "$missing" ]; then
+  if [ -n "$keys" ] && [ -z "$absent" ]; then
     pass "every catalog key of $ENV exists in Secret Manager"
   else
-    fail "catalog keys with no secret in Secret Manager (make infra-up ENV=$ENV): $missing"
+    fail "catalog keys with no secret in Secret Manager (make infra-up ENV=$ENV): $absent"
   fi
 fi
 
