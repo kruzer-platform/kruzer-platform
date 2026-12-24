@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
-**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
+**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3h (T5f) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
 
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
@@ -215,9 +215,31 @@ After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR
     - `ghcr-pull` is Ready in a real service namespace with the admission rules on.
     - `make verify-e2e ENV=staging` passes with everything on.
 
+## PR 3h — `kruzer-platform` · `infra/service-projects`
+
+After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it. Added on 2026-12-24 (Juank's decision, from the security review of T5e).
+
+- [ ] **T5f — One AppProject per service** (ADR 0028)
+  - Why: every service shares the AppProject `services`, whose destinations are all the namespaces that are not reserved. A hook, or `Force=true,Replace=true`, on an object named like one in another service's namespace makes Argo CD delete that object first; only then do T5e's admission rules refuse the new one. Admission cannot tell which application asks, but a project can.
+  - Goal: each service's Application runs in its own AppProject, whose only destination is the namespace with the service's name. It keeps everything `services` refuses today. `platform-components` stays as it is while it has one component; a second one needs the same treatment.
+  - **First, the mechanism, in plan §10, approved by Juank before any code.** An ApplicationSet only creates Applications, so something else has to create the projects, with no PR here per service (ADR 0012). The candidate: a second ApplicationSet over the same repos, whose Applications (project `platform`) render one AppProject each from this repo. To settle there:
+    - Order on creation: the service's Application may exist before its project, and must recover by itself.
+    - Order on archive: the project must outlive the service's Application, or its resources may never be deleted.
+    - Names: no repo name may produce a project or an Application that already exists (`platform`, `services`, another service's). Reserved namespaces stay refused.
+    - The cost of the second generator in GitHub API calls.
+    - What happens to the shared project `services`: nothing should be able to land in it.
+  - `make verify`: `project_guarded` and T5e's check of the projects read `services` by name today. They check every service's project instead: its single destination, its source and its refused kinds. No service's Application is in a shared project.
+  - Records: `docs/architecture.md`, ADR 0028 (the open point is closed) and ADR 0012's consequences if the mechanism changes them, plan §17.
+  - Verify, before the merge, on a throwaway kind cluster with the real Argo CD. Each attack is first seen working with the shared project:
+    - From one service's repo, on an existing object of another service's namespace: a `PreSync` hook with its name, and a `Force=true,Replace=true` resource with its name. Both are refused by the project, and the object keeps its UID.
+    - A compliant service syncs, also when its Application is created before its project.
+    - Archiving a service removes its Application, its resources and its project, and leaves nothing stuck on a finalizer.
+    - Each new or changed `make verify` check fails once on its own planted fault, at least: a second destination in a service's project, a refused kind removed, and an Application in the shared project.
+  - Verify, in T7, with `services` on `staging`: the hook case is refused between two real services, and `make verify-e2e ENV=staging` creates and archives a service with nothing left behind.
+
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
-After PR 3e and PR 3g.
+After PR 3e, PR 3g and PR 3h.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
   - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
