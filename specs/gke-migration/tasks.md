@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
-**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
+**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
 
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
@@ -107,6 +107,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 - T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there.
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
+- T5e (added 2026-12-24): the network policy and the admission rules of the service namespaces reach `local` through Git, unchecked. When it comes back: its existing service namespaces need the Pod Security label, and `make verify ENV=local` runs T5e's checks.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. T5d replaced the KNOWN GAP warning with `infra/gke/verify.sh`.
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
@@ -190,12 +191,34 @@ After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `ag
     - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `staging` follows for the test (a hand edit would be undone by the `agents` app's self-heal), On the same branch, the "no token Secret in `agent-runs`" check fails on a token Secret planted while the binding is at `[Warn]` (then removed). The ephemeral-containers check fails on a planted RoleBinding granting `create pods/ephemeralcontainers` in `agent-runs` (then removed). Then `staging` back on `main`.
     - `make verify ENV=staging` passes (T7).
 
+## PR 3g — `kruzer-platform` · `infra/services-network`
+
+After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it.
+
+- [ ] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
+  - `platform/services`: the `CiliumClusterwideNetworkPolicy` (without `agent-runs`); `NetworkPolicy` and `cilium.io/*` in both AppProjects' `namespaceResourceBlacklist`; the admission policies for Namespaces, Services, Ingresses and the tracking annotation (a service's repo only touches its own namespace); the Pod Security label in `managedNamespaceMetadata`. `platform/agents`: the runtime's exception, cluster-wide too.
+  - `make verify`:
+    - The policy has its selector (`agent-runs` excluded), its default deny and its excluded ranges. The cluster's `CiliumClusterwideNetworkPolicies` are exactly the expected set, and no service namespace has a `NetworkPolicy` or `CiliumNetworkPolicy` (`agent-runs` keeps its own).
+    - Both AppProjects refuse the kinds (`project_guarded` reads only `services` today).
+    - The admission policies and their bindings exist, with `Fail` and `Deny`, and every namespace that is not reserved has both labels.
+  - Records: `docs/architecture.md` ("Network of the services": built, not planned), ADR 0028's current state, plan §17.
+  - Verify, before the merge, on `staging`, with the rendered resources applied by hand and planted namespaces (all removed afterwards). Each refusal is first seen working without the policy, so the policy is what blocks it:
+    - From a pod in a service namespace: DNS resolves and `https://api.github.com` answers. Another service's pod, Prometheus' Service, the metadata server (`169.254.169.254`), the Kubernetes API (its Service and its IP address), a node's kubelet and a public host on port 80 do not.
+    - Into it (the outside namespaces are called `kruzer-verify-*`, which is reserved, so admission lets them be unlabelled): a pod of an unlabelled namespace gets no answer, nor does one with Traefik's pod labels outside Traefik's namespace. Traefik (through an Ingress) does, Prometheus' target is `up`, and the pod's probes stay green.
+    - In a planted `agent-runs` with `agent-run-base` and the label `kruzer.io/service`: `https://github.com` answers; `https://example.com` and `https://api.anthropic.com` do not, with the new policy on. They do with the exclusion removed (seen once).
+    - Refused (`--dry-run=server`, the message names the policy): a Namespace without the label, with another service's name in it, or without Pod Security `restricted`; a `hostNetwork` pod; a `LoadBalancer` Service, a `NodePort` one and one with `externalIPs`; an Ingress of another class, and an update that adds the `kubernetes.io/ingress.class` annotation. The rendered template (Namespace, `deploy/overlays/staging`) is admitted.
+  - Verify, in T7, with `services` and the agents on `staging`. **Needs both PRs of T8 merged** (done on 2026-12-24) and a portal image that has the template's:
+    - A service repo's `NetworkPolicy` is refused by Argo CD, with a message naming the project, and these by the admission policies: a `Namespace` without the label, a `Namespace: agent-runs`, and an `ExternalSecret` in another service's namespace.
+    - A pod started by hand in `agent-runs` gets an answer from the runtime's port. A pod started by hand in `kruzer-agent-runtime` with the runtime's pod labels gets an HTTP answer from the Kubernetes API (a 401 or 403 counts: the runtime launches no Job until phase 2's T10, which checks that). A service's pod reaches neither.
+    - Each new `make verify` check fails once on its own planted fault, on a test branch that `staging` follows where self-heal would undo a hand edit: an excluded range removed, `agent-runs` no longer excluded, a kind removed from a project's list, a binding at `[Warn]`, an extra cluster-wide policy, and a `NetworkPolicy` in a service namespace.
+    - `make verify-e2e ENV=staging` passes with everything on.
+
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
-After PR 3e.
+After PR 3e and PR 3g.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
-  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
+  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
   - `make verify`'s list of who may act as `shared-secrets-reader` (T5d, `scripts/verify.sh`) gains each operator this task turns on that creates pods or Secrets in every namespace (CloudNativePG); the check fails and names it until then.
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
@@ -205,7 +228,7 @@ After PR 3e.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). Since T5d no Secret Manager binding covers it either (`infra/gke/verify.sh` checks every secret's binding and the project's policy), so the block is defense in depth against the metadata server's other uses. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
-    - **A gate before `services` or the agents run on `staging`** (security review of PR 3b, proposed in plan §17; waits for Juank's decision): a service namespace cannot make itself public or take a platform host. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`): an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, a Service of `type: LoadBalancer`, a Service with any `loadBalancerClass`, and `external-dns.kubernetes.io/*` or `tailscale.com/*` annotations. A compliant Ingress is admitted. The new `make verify` check is seen failing once.
+    - **A gate before `services` or the agents run on `staging`** (security review of PR 3b, proposed in plan §17; waits for Juank's decision): a service namespace cannot make itself public or take a platform host. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`; the two Service cases are built in T5e): an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, a Service of `type: LoadBalancer`, a Service with any `loadBalancerClass`, and `external-dns.kubernetes.io/*` or `tailscale.com/*` annotations. A compliant Ingress is admitted. The new `make verify` check is seen failing once.
     - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
