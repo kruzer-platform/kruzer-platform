@@ -107,13 +107,14 @@ Staging-first (ADR 0026): each task is checked on `staging`; `local` only where 
     - **Pods** (CREATE and UPDATE) in `agent-runs` are rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is not `true`, and they have no projected `serviceAccountToken` volume. (The ServiceAccount already disables the token, and ServiceAccount admission runs first, so an injected token volume would be visible to the policy.)
     - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
     - The bindings match `agent-runs` by its immutable `kubernetes.io/metadata.name` label, not a label someone could remove. `failurePolicy: Fail`, `validationActions: [Deny]`.
-    - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them.
-  - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above.
+    - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them: `make verify` checks that no account besides cluster admins can create `pods/ephemeralcontainers` in `agent-runs`.
+  - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above; `agent-runs` holds no `kubernetes.io/service-account-token` Secret (one made before the policy would stay).
   - Verify (`local` now; `staging` in T7). A rejection counts only if `agent-runs` exists and the message names the policy:
     - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`).
     - A Job whose pod template uses `default` creates no pod and shows `FailedCreate` (then removed).
     - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
     - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
+    - A pod as `agent-sandbox` with `automountServiceAccountToken: true` is rejected (`--dry-run=server`): the policy sees the token volume ServiceAccount admission injects, which the relaxed rule relies on.
     - The new `make verify` check fails once with the binding switched to `[Warn]` (then restored).
     - `make verify ENV=local` passes.
 - [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
