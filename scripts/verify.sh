@@ -371,8 +371,9 @@ EOF
   }
   # Who could act as the reader: every subject whose RBAC, cluster-wide or in the reader's
   # namespace, allows minting its token (serviceaccounts/token, a token Secret), running a pod
-  # as it (pods, or a workload's template), entering a pod there (ESO's own mints tokens), or
-  # impersonating or escalating. Prints "Kind:namespace/name" per subject outside the allowlist;
+  # as it (pods, or a workload's template), acting as ESO, which mints its tokens (ESO's own
+  # token, changing or entering its pod, the kubelet through nodes/proxy), or impersonating or
+  # escalating. Prints "Kind:namespace/name" per subject outside the allowlist;
   # fails if it cannot read RBAC or misses ESO's own grant (the positive control).
   # RBAC only: people and GCP accounts with GKE's IAM roles are not in it.
   reader_extra_grants() {
@@ -385,8 +386,10 @@ EOF
         (.apiGroups // []) as $g | (.resources // []) as $r | (.verbs // []) as $v | (.resourceNames // []) as $n
         | (($g | has_any(["", "*"])) and (
              (($r | has_any(["*", "*/*", "*/token", "serviceaccounts/*", "serviceaccounts/token"])) and ($v | has_any(["create", "*"]))
-               and (($n | length) == 0 or ($n | index($sa))))
-             or (($r | has_any(["*", "pods", "secrets"])) and ($v | has_any(["create", "*"])))
+               and (($n | length) == 0 or ($n | index($sa)) or ($n | index("external-secrets"))))
+             or (($r | has_any(["*", "secrets"])) and ($v | has_any(["create", "*"])))
+             or (($r | has_any(["*", "pods"])) and ($v | has_any(["create", "update", "patch", "*"])))
+             or (($r | has_any(["*", "*/*", "*/proxy", "nodes/*", "nodes/proxy"])) and ($v | has_any(["get", "create", "*"])))
              or (($r | has_any(["*", "*/*", "pods/*", "*/exec", "*/attach", "*/ephemeralcontainers", "pods/exec", "pods/attach", "pods/ephemeralcontainers"]))
                and ($v | has_any(["create", "get", "update", "patch", "*"])))
              or (($r | has_any(["*", "replicationcontrollers"])) and ($v | has_any(["create", "update", "patch", "*"])))))
@@ -406,6 +409,7 @@ EOF
       /^ServiceAccount:external-secrets\/external-secrets$/ { next }
       /^Group:\/system:masters$/ || /^ServiceAccount:kube-system\// { next }
       /^User:[^\/]*\/system:(kube-controller-manager|cloud-controller-manager|cluster-autoscaler|gke-common-webhooks|gke-volume-populator-controller|kubestore-collector|metrics-server-nanny)$/ { next }
+      /^User:[^\/]*\/kube-apiserver$/ { next }   # it talks to the kubelets
       /^ServiceAccount:argocd\/argocd-(application-controller|server)$/ { next }
       /^ServiceAccount:cert-manager\/cert-manager$/ { next }
       /^ServiceAccount:monitoring\/monitoring-kube-prometheus-operator$/ { next }

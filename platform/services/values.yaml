@@ -10,7 +10,7 @@ appSecretName: github-app-repo-creds
 # How often the generator lists the organization's repos.
 requeueAfterSeconds: 120
 
-# Labels of every service namespace: service-secrets only (D7) and ghcr-pull (D6).
+# Labels of every service namespace: service-secrets and shared-secrets (D7, ADR 0027) and ghcr-pull (D6).
 serviceLabel: kruzer.io/service
 registryPullLabel: kruzer.io/registry-pull
 

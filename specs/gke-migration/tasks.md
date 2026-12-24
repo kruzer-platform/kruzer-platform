@@ -160,12 +160,12 @@ After T4, before T7 (ADR 0026: checked on `staging`).
   - Verify (`staging`):
     - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
     - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
-    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC beyond ESO's own grants allows creating pods or tokens for that account (the T5b allowlist pattern).
+    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC allows creating pods or tokens for that account, or acting as ESO, beyond an explicit allowlist: ESO, the control plane, Argo CD, cert-manager and the Prometheus operator (amended 2026-12-24, for Juank to approve with PR 3e: "beyond ESO's own grants" could not hold, plan §17).
     - `ghcr-pull` is Ready in every service namespace, and there is at least one.
     - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs, on keys that **exist** (Secret Manager also answers PermissionDenied for a missing secret, lesson 0006): a real `platform_*` key, and another namespace's `services_<ns>_*` key (planted for the test if no other service has one). Each seen Ready once with a binding added, then removed.
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
-    - `local`: `make verify ENV=local` still passes.
+    - `local`: its render keeps `service-secrets`' role and account (amended 2026-12-24, for Juank to approve with PR 3e: it said `make verify ENV=local`, but `local` is stopped, ADR 0026; that run is on the Local debt list).
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 

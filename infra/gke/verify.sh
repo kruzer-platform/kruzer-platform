@@ -68,7 +68,7 @@ else
   if [ -n "$bad_shared" ] || [ "$shared" = 0 ]; then
     fail "services_shared_* must have exactly one reader, $READER:${bad_shared:- (no such secret)}"
   else
-    pass "services_shared_* is read by $READER and nobody else ($shared secret(s), no principalSet)"
+    pass "services_shared_* is bound to $READER and nobody else ($shared secret(s), no principalSet)"
   fi
   if [ -n "$bad" ]; then
     fail "secrets whose only reader is not their store's account:$bad"
@@ -83,17 +83,20 @@ else
 fi
 
 # The project's policy and its ancestors': no ServiceAccount of the cluster, alone or as a set,
-# holds any role there. A project-level secretAccessor would open every secret at once.
+# holds any role there; and no other account but a person holds one that can read secrets or
+# grant itself that (a project-level secretAccessor opens every secret at once; the nodes' own
+# account is one hostNetwork pod away). Custom roles count: what they hold is not known here.
 if ! ancestors="$(gcloud projects get-ancestors-iam-policy "$PROJECT" --format=json)" ||
    ! wide="$(jq -r --arg pool "$WI_POOL" '[.[] | (.type + "/" + .id) as $where | .policy.bindings[]? | .role as $r | .members[]
-       | select(contains($pool) or . == "allUsers" or . == "allAuthenticatedUsers")
+       | select(contains($pool) or . == "allUsers" or . == "allAuthenticatedUsers"
+           or ((startswith("user:") | not) and ($r | test("^roles/(owner|secretmanager\\..*|iam\\.securityAdmin|resourcemanager\\..*[aA]dmin)$|^(projects|organizations)/"))))
        | " \($r) for \(sub(".*/workloadIdentityPools/"; "")) on \($where)"] | join(";")' <<<"$ancestors")" ||
    ! jq -e 'any(.[]; .type == "project" and (.policy.bindings | length) > 0)' <<<"$ancestors" >/dev/null; then
   fail "could not read the project's IAM policy"
 elif [ -n "$wide" ]; then
-  fail "the project's IAM policy gives the cluster's ServiceAccounts a role:$wide"
+  fail "the project's IAM policy opens the secrets, or gives the cluster's ServiceAccounts a role:$wide"
 else
-  pass "no project-level role for any ServiceAccount of the cluster (nor the principalSet)"
+  pass "no project-level role for any ServiceAccount of the cluster (nor the principalSet), and none that reads secrets for a service account"
 fi
 
 exit "$failed"

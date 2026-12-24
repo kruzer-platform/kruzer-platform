@@ -30,7 +30,7 @@ Where secrets came from was also split:
   - Files are mode 600 and folders 700.
 - **Generated values are generated on the Mac**, saved there, then loaded. Nothing is generated only inside a cluster. An issued value (Argo CD's token for Backstage) is saved on the Mac as soon as it is issued.
 - **One catalog** (`platform/secret-stores/catalog.yaml`) lists every value: its scope, its source and the backend keys it is written to.
-- **One backend per environment**, behind the same two stores (`platform-secrets`, `service-secrets`):
+- **One backend per environment**, behind the same two stores (three since [ADR 0027](0027-shared-secrets-store.md)) (`platform-secrets`, `service-secrets`):
   - `local`: OpenBao;
   - `staging`: **GCP Secret Manager**, read through Workload Identity;
   - `prod`: AWS Secrets Manager, when `prod` is planned.
