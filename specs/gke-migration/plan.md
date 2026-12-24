@@ -35,7 +35,8 @@ PRs (few and large; risk tier in brackets):
 | 3e | kruzer-platform | `infra/shared-secrets` | T5d the `shared-secrets` store (D18, ADR 0027; added 2026-12-23), after T4 | high (`infra/`, `platform/secret-stores/`) |
 | 3d | kruzer-platform | `infra/sandbox-admission` | T5c the admission policy for `agent-runs` (added 2026-12-23; after 3e, checked on `staging` in T7) | high (`scripts/verify.sh`) |
 | 3g | kruzer-platform | `infra/services-network` | T5e the network policy of the service namespaces (D20, ADR 0028; added 2026-12-24), before 3f; checked on `staging` in T7 | high (`platform/services/`, `scripts/verify.sh`) |
-| 3f | kruzer-platform | `infra/gke-verify` | T7 `make up`/`verify` green on GKE, after 3e and 3g | high |
+| 3h | kruzer-platform | `infra/service-projects` | T5f one AppProject per service (added 2026-12-24), after 3g and before 3f; checked on `staging` in T7 | high (`platform/services/`, `scripts/verify.sh`) |
+| 3f | kruzer-platform | `infra/gke-verify` | T7 `make up`/`verify` green on GKE, after 3e, 3g and 3h | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
 | 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
@@ -372,7 +373,7 @@ Service repos created before this get the overlay by hand, through a normal agen
 
 ### Network policy of the service namespaces (D20, added 2026-12-24; ADR 0028)
 
-Found in T8's security review: neither the generated services nor `kruzer-agent-runtime` have a network policy. It must exist before the first of them runs on `staging`, so T7 enables `services` only with T5e merged.
+Found in T8's security review: neither the generated services nor `kruzer-agent-runtime` have a network policy. It must exist before the first of them runs on `staging`, so T7 enables `services` only with T5e merged. It also waits for T5f (one AppProject per service, Juank's decision of 2026-12-24), which closes the open point about deletes in §17; its mechanism is added to this section before any code.
 
 - **One `CiliumClusterwideNetworkPolicy`** in `platform/services`, for every pod whose namespace has the label `kruzer.io/service` (`k8s:io.cilium.k8s.namespace.labels.kruzer.io/service`, `Exists`) and is not `agent-runs` (`k8s:io.kubernetes.pod.namespace`, `NotIn`). `agent-runs` has the label too, and policies add up: selecting it would open the sandboxes to every public host on 443 (criterion 4). Default deny in both directions.
 
