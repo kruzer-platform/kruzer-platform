@@ -782,13 +782,18 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [ "$(kubectl auth can-i create jobs -n default --as "$sa")" = no ] &&
       [ "$(kubectl auth can-i create pods -n agent-runs --as "$sa")" = no ]
   }
-  # The sandboxes' ServiceAccount reads no Secret (ADR 0025): its token is not mounted, no
-  # RBAC rule in any namespace covers Secrets for it (each namespace is asked: can-i
-  # --all-namespaces only sees cluster-wide grants), and no OpenBao role accepts it. The
-  # positive control (agent-runs/default logs in) shows a refusal is the role's, not a
-  # broken login.
+  # The sandboxes' ServiceAccount reads no Secret (ADR 0025). Checked on what it is allowed,
+  # not on a list of what it must not have (pods, exec or token requests reach Secrets too):
+  #   - its token is not mounted by default;
+  #   - in every namespace its RBAC rules are only the self-review ones every account gets
+  #     (can-i --all-namespaces alone sees only cluster-wide grants; behind a webhook
+  #     authorizer such as GKE's IAM one, can-i --list sees RBAC only);
+  #   - OpenBao: no role names it (or *), and each role refuses its token, while
+  #     agent-runs/default still logs in, before and after (the positive control: a refusal
+  #     is the role's, not a broken exec or a sealed OpenBao).
+  # Logins made here are revoked at once; no token is ever printed or kept in a variable.
   ag_sandbox_sa() {
-    local name sa ns namespaces rules role
+    local name sa ns namespaces rules roles role login backend
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")"
     sa="system:serviceaccount:agent-runs:$name"
     kubectl -n agent-runs get serviceaccount "$name" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
@@ -796,25 +801,56 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     [ -n "$namespaces" ] || return 1
     for ns in $namespaces; do
       rules="$(kubectl auth can-i --list -n "$ns" --as "$sa")" || return 1
-      # A rule on secrets, on every resource (*) or on every group's resources (*.*).
-      awk 'NR > 1 && ($1 == "secrets" || $1 ~ /^secrets\./ || $1 == "*" || $1 == "*.*") { bad = 1 } END { exit bad }' <<<"$rules" || return 1
+      # Resource rows start in column 1; non-resource URL rows (discovery) start with spaces.
+      awk 'BEGIN { ok["selfsubjectreviews.authentication.k8s.io"]; ok["selfsubjectaccessreviews.authorization.k8s.io"]; ok["selfsubjectrulesreviews.authorization.k8s.io"] }
+        NR > 1 && $0 !~ /^ / && !($1 in ok) { bad = 1 } END { exit bad }' <<<"$rules" || return 1
     done
-    if [ "$(secrets_backend)" = openbao ]; then
-      kubectl -n agent-runs create token default --duration 10m \
-        | bao_root "bao write auth/kubernetes/login role=external-secrets-services jwt=- >/dev/null 2>&1" 2>/dev/null || return 1
-      for role in external-secrets external-secrets-services; do
+    backend="$(secrets_backend)" || return 1
+    case "$backend" in
+      openbao) ;;
+      gcpsm) return 0 ;;   # Secret Manager's side: the KNOWN GAP warning below (ADR 0025)
+      *) return 1 ;;
+    esac
+    {
+      # shellcheck disable=SC2016  # expanded inside the pod's shell, where $0 is the role
+      login='t="$(bao write -field=token auth/kubernetes/login role=$0 jwt=-)" && BAO_TOKEN="$t" bao token revoke -self'
+      roles="$(bao_root "bao list -format=json auth/kubernetes/role" </dev/null | jq -r '.[]')" || return 1
+      [ -n "$roles" ] || return 1
+      kubectl -n agent-runs create token "$name" --duration 10m >/dev/null || return 1
+      control() {
+        kubectl -n agent-runs create token default --duration 10m \
+          | bao_root "sh -c '$login' external-secrets-services >/dev/null 2>&1" 2>/dev/null
+      }
+      control || return 1
+      for role in $roles; do
+        [[ $role =~ ^[a-z0-9-]+$ ]] || return 1
+        bao_root "bao read -format=json auth/kubernetes/role/$role" </dev/null \
+          | jq -e --arg n "$name" '.data.bound_service_account_names | any(. == $n or . == "*") | not' >/dev/null || return 1
         if kubectl -n agent-runs create token "$name" --duration 10m \
-            | bao_root "bao write auth/kubernetes/login role=$role jwt=- >/dev/null 2>&1" 2>/dev/null; then
+            | bao_root "sh -c '$login' $role >/dev/null 2>&1" 2>/dev/null; then
           return 1
         fi
       done
-    fi
+      control || return 1
+    }
+  }
+  # Every pod in agent-runs is a sandbox: each runs as the sandbox account, with no token
+  # (ADR 0025). Passes with no pod; enforced on what runs, since the runtime sets it.
+  ag_sandbox_pods() {
+    local name
+    name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")"
+    kubectl -n agent-runs get pods -o json | jq -e --arg n "$name" '[.items[].spec
+      | select(.serviceAccountName != $n or .automountServiceAccountToken == true
+          or any(.volumes[]?; .projected.sources[]?.serviceAccountToken != null))] | length == 0' >/dev/null
   }
   check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
   check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
   check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
-  check "the sandboxes' ServiceAccount reads no Secret (Kubernetes, OpenBao)" ag_sandbox_sa
+  check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
+  check "every pod in agent-runs runs as the sandboxes' account, with no token" ag_sandbox_pods
+  [ "$(secrets_backend)" = gcpsm ] &&
+    warn_check "KNOWN GAP (ADR 0025): services_shared_* is bound to the cluster's principalSet, which includes the sandboxes' account; the metadata-server block (GKE T7) is what stops it"
 fi
 
 # --- Repos by kind and per-service secrets (phase 2 plan D13, D14; T6) -------------------

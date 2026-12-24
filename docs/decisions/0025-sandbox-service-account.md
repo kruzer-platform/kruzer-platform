@@ -7,7 +7,7 @@
 
 ## Context
 
-The sandbox Jobs in `agent-runs` set no `serviceAccountName`, so they ran as `agent-runs/default`. That is also the identity ESO's `service-secrets` store uses to read `services_agent-runs_*`: every agent's LiteLLM key and the sandboxes' MCP token.
+The sandbox Job spec planned in phase 2 (D9) sets no `serviceAccountName`, so sandboxes would run as `agent-runs/default`. That is also the identity ESO's `service-secrets` store uses to read `services_agent-runs_*`: every agent's LiteLLM key and the sandboxes' MCP token.
 
 - On `local`, OpenBao's `external-secrets-services` role accepts the `default` account of any namespace.
 - On `staging` (ADR 0024, D17), each `services_agent-runs_*` secret is bound to `ns/agent-runs/sa/default` through Workload Identity.
@@ -22,14 +22,18 @@ Code in a sandbox is untrusted: the model writes it, from input it does not cont
 
 ## Decision
 
-Option (a), Juank's decision of 2026-12-23.
+Option (a), Juank's decision of 2026-12-23: the smallest change, and it takes the identity away from the untrusted code. Option (b) still leaves the sandboxes sharing an identity with their namespace, and keeping `default` leaves only network controls in the way.
 
 - The sandboxes run as **`agent-runs/agent-sandbox`**, with `automountServiceAccountToken: false`. Nothing is bound to it: no RBAC, no OpenBao role, no Secret Manager binding.
-- Each run receives only its own LiteLLM key and its short-lived GitHub token, from the runtime (phase 2 plan Q2, D3).
-- `make verify` checks that this account reads no Secret: it has no RBAC on Secrets in any namespace, and no OpenBao role accepts its token. A positive control logs in as `agent-runs/default`, which proves that a refusal comes from the role and not from a broken login.
-- The runtime's Job spec sets `serviceAccountName: agent-sandbox` when it is built.
+- A run gets only what the runtime hands it: its own LiteLLM key, the agents' shared MCP token (`mcp-agents`, phase 2 plan D8), its per-run result token (D3) and, for a private repo, a short-lived read-only GitHub token (Q2).
+- `make verify` checks that this account reads no Secret:
+  - in every namespace, its RBAC rules are only the self-review rules every account gets;
+  - no OpenBao role names it, and every role refuses its token;
+  - a positive control logs in as `agent-runs/default` before and after, which proves that a refusal comes from the role and not from a broken login;
+  - every pod in `agent-runs` runs as this account, with no token.
+- The runtime's Job spec sets `serviceAccountName: agent-sandbox` when it is built (pending in `kruzer-agent-runtime`).
 
 ## Consequences
 
-- Taking over a sandbox no longer gives an identity that reads secrets. The egress policy and the metadata-server block (GKE T7) remain as defense in depth.
+- On `local`, taking over a sandbox no longer gives an identity that reads secrets. The egress policy and the metadata-server block (GKE T7) remain as defense in depth.
 - **Open on `staging`**: `services_shared_*` is bound to the whole cluster's `principalSet` (D17), which includes `agent-sandbox`. Until that changes, the metadata-server block is what keeps the sandboxes from the GHCR token there (GKE plan §17).
