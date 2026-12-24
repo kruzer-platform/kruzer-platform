@@ -13,8 +13,8 @@ agents:
 
 # The sandboxes' own ServiceAccount (ADR 0025): the runtime's Job spec sets it (pending in
 # kruzer-agent-runtime), and make verify checks every pod in agent-runs uses it. No RBAC, no
-# OpenBao role, no Secret Manager binding of its own; on staging the cluster principalSet of
-# services_shared_* still covers it (ADR 0025). `default` stays for ESO's service-secrets.
+# OpenBao role, no Secret Manager binding (services_shared_* is bound to a dedicated reader,
+# ADR 0027). `default` stays for ESO's service-secrets.
 # A run gets only what the runtime hands it: its LiteLLM key, the agents' MCP token, its
 # result token and, for a private repo, a read-only GitHub token.
 sandbox:

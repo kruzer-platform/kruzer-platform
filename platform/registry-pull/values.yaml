@@ -3,7 +3,7 @@ registry: ""
 
 # Namespaces that run images from the organization's registry carry this label.
 selectorLabel: kruzer.io/registry-pull
-# Service namespaces also carry this one (plan D7): they read through service-secrets.
+# Service namespaces also carry this one (plan D7): they read through shared-secrets (ADR 0027).
 serviceLabel: kruzer.io/service
 
 # Name of the Secret created in each namespace (pods use imagePullSecrets: [ghcr-pull]).

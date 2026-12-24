@@ -3,8 +3,8 @@
 # domain, ingressIP, publicIP, tls and gcp are NOT here: they come from the infra contract
 # (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
 #
-# Growing towards local's component list (plan §5): Argo CD, ESO, the two secret stores on
-# GCP Secret Manager and the demo secret (T5); Traefik, cert-manager, external-dns and
+# Growing towards local's component list (plan §5): Argo CD, ESO, the secret stores on
+# GCP Secret Manager and the demo secret (T5), the GHCR pull secret (T5d); Traefik, cert-manager, external-dns and
 # Tailscale (T4); monitoring (T6). Storage is GKE's default standard-rwo StorageClass (no local-path).
 env: staging
 
@@ -67,6 +67,8 @@ components:
   secretStores:
     enabled: true
     backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)
+  registryPull:        # ghcr-pull in the namespaces labelled for it (services: shared-secrets)
+    enabled: true
   monitoring:
     enabled: true
     repo: https://prometheus-community.github.io/helm-charts

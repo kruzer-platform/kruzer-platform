@@ -21,17 +21,16 @@ locals {
   # legacyBucketReader (bucket metadata and listing, which Barman needs, T1 f) is a legacy role
   # and takes no condition: listing shows other prefixes' names, not their content.
   wi_principal = "principal://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/subject"
-  # Every ServiceAccount of THIS cluster, never the pool-wide set (plan §7, D17).
-  wi_cluster_set = "principalSet://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/kubernetes.cluster/https://container.googleapis.com/v1/projects/${local.project}/locations/${local.zone}/clusters/${local.name}"
 
   # One secretAccessor binding per secret, never project-wide (D17):
   #   platform_*          → ESO's own ServiceAccount (store platform-secrets)
-  #   services_shared_*   → every ServiceAccount of this cluster (only clusterWide values)
+  #   services_shared_*   → the reader of the store shared-secrets, which no pod runs as (ADR
+  #                         0027); platform/secret-stores creates it. Never a principalSet.
   #   services_<ns>_*     → that namespace's default ServiceAccount (store service-secrets)
   secret_members = {
     for k in local.foundation.secret_keys : k => (
       startswith(k, "platform_") ? "${local.wi_principal}/ns/external-secrets/sa/external-secrets" :
-      startswith(k, "services_shared_") ? local.wi_cluster_set :
+      startswith(k, "services_shared_") ? "${local.wi_principal}/ns/external-secrets/sa/shared-secrets-reader" :
       "${local.wi_principal}/ns/${split("_", k)[1]}/sa/default"
     )
   }
@@ -241,7 +240,7 @@ resource "google_storage_bucket_iam_member" "backup_writers" {
 
 # Secret Manager: who reads each secret (plan §7, D17). After the cluster, like the bucket
 # grants: the pool exists only with the cluster. A binding names a ServiceAccount in every
-# cluster of the project, so the project hosts exactly one cluster (infra/gke/verify.sh, T7).
+# cluster of the project, so the project hosts exactly one cluster (checked in T7).
 resource "google_secret_manager_secret_iam_member" "catalog" {
   for_each = local.secret_members
 
