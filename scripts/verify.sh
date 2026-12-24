@@ -686,11 +686,33 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     phases="$(kubectl -n monitoring get pvc -l app.kubernetes.io/name=prometheus -o json | jq -r '.items[].status.phase')" || return 1
     [ -n "$phases" ] && ! grep -vx Bound <<<"$phases"
   }
+  # Prometheus shows its flags normalized (7d as 1w, 8GB as 8GiB: its size units are binary),
+  # so both sides are compared in seconds and bytes.
+  dur_seconds() {
+    local rest=$1 total=0 n u
+    [[ "$rest" =~ ^([0-9]+(y|w|d|h|m|s))+$ ]] || return 1
+    while [[ "$rest" =~ ^([0-9]+)(y|w|d|h|m|s)(.*)$ ]]; do
+      n=${BASH_REMATCH[1]} u=${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+      case "$u" in y) n=$((n * 31536000)) ;; w) n=$((n * 604800)) ;; d) n=$((n * 86400)) ;; h) n=$((n * 3600)) ;; m) n=$((n * 60)) ;; esac
+      total=$((total + n))
+    done
+    echo "$total"
+  }
+  size_bytes() {
+    local n p
+    [[ "$1" =~ ^([0-9]+)([KMGTP]?)(i?B)$ ]] || return 1
+    n=${BASH_REMATCH[1]} p=${BASH_REMATCH[2]}
+    case "$p" in K) n=$((n << 10)) ;; M) n=$((n << 20)) ;; G) n=$((n << 30)) ;; T) n=$((n << 40)) ;; P) n=$((n << 50)) ;; esac
+    echo "$n"
+  }
   prom_retention() {
-    local flags
+    local flags have_t have_s want_t want_s
     flags="$(prom_api /api/v1/status/flags)" || return 1
-    [ "$(jq -r '.data["storage.tsdb.retention.time"]' <<<"$flags")" = "$PROM_RETENTION" ] \
-      && [ "$(jq -r '.data["storage.tsdb.retention.size"]' <<<"$flags")" = "$PROM_RETENTION_SIZE" ]
+    have_t="$(dur_seconds "$(jq -r '.data["storage.tsdb.retention.time"]' <<<"$flags")")" || return 1
+    have_s="$(size_bytes "$(jq -r '.data["storage.tsdb.retention.size"]' <<<"$flags")")" || return 1
+    want_t="$(dur_seconds "$PROM_RETENTION")" || return 1
+    want_s="$(size_bytes "$PROM_RETENTION_SIZE")" || return 1
+    [ "$have_t" = "$want_t" ] && [ "$have_s" = "$want_s" ]
   }
 
   echo "Observability (Prometheus, Grafana, Alertmanager)"
