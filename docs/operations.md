@@ -59,7 +59,7 @@ The default policy lets every device of the tailnet reach every other. Replace i
 ]
 ```
 
-Remove the default `{"src": ["*"], "dst": ["*"], "ip": ["*"]}` grant (or the old `acls` allow-all) when you add it. Devices you add later reach the UIs only if they belong to an admin.
+Remove the default `{"src": ["*"], "dst": ["*"], "ip": ["*"]}` grant (or the old `acls` allow-all) when you add it. That also ends every other device-to-device path in the tailnet: add a grant for any you still want. Devices you add later reach the UIs only if they belong to an admin.
 
 The operator joins the tailnet as `<cluster>-operator` and Traefik's proxy as `<cluster>-traefik`. Deleting the operator leaves its devices in the tailnet: remove them in the admin console (Machines).
 

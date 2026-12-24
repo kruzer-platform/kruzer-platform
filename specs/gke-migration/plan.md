@@ -655,5 +655,6 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
   - external-dns reads only Services in `traefik` (`--namespace`).
   - `docs/operations.md` has the tailnet grant that limits `tag:k8s` to the admins.
   - `kruzer-verify-*` is reserved: make verify's own test namespaces, one without the service label, could otherwise fail the namespace check while Terminating.
-  - The retention check requires both values.
+  - The retention check requires both values: a guard on the configuration (it reports the override as incomplete), not a cluster check, so it was not planted.
+  - external-dns with `--namespace traefik`, synced on `staging`: the pod's args hold `--namespace=traefik` and `--zone-id-filter`, its log shows no deletion, and `dig` still gives `argocd.staging…` → `100.85.164.120` and `hooks.staging…` → `8.228.14.205`.
 - **Raised for Juank, not done here (security review)**: a service namespace could still name the `webhooks` entrypoint on a plain Ingress (making it public), create its own `LoadBalancer` Service (public, no source ranges, or `loadBalancerClass: tailscale`), or carry `external-dns`/`tailscale.com` annotations. It is not exploitable today, because `services` and the agents are off on `staging`. Proposed: a ValidatingAdmissionPolicy for namespaces labelled `kruzer.io/service`, like T5c's, with a `make verify` check, as a gate in T7 before services run on `staging`.
