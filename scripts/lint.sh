@@ -183,6 +183,37 @@ if [ -f scripts/render.sh ]; then
     fail "rendered manifests (kubeconform)"
   fi
 
+  # Every namespace a platform app uses is reserved in the services AppProject, so no service
+  # can deploy into it (GKE plan §7): each Application's destination, each rendered Namespace
+  # and each resource's namespace, matched as globs against reservedNamespaces and
+  # platformComponents, as the AppProject template does. The patterns are data from a medium
+  # file: only plain names and '*' (lesson 0035).
+  if ! reserved="$(yq -r '(.reservedNamespaces + .platformComponents)[]' platform/services/values.yaml)" || [ -z "$reserved" ]; then
+    fail "could not read the reserved namespaces of platform/services/values.yaml"
+  elif bad_pat="$(grep -vxE '[a-z0-9*]([a-z0-9*-]*[a-z0-9*])?' <<<"$reserved")"; then
+    fail "reserved namespaces must be plain names or globs with '*': $(tr '\n' ' ' <<<"$bad_pat")"
+  elif ! used="$(yq ea -r '(select(.kind == "Application") | .spec.destination.namespace),
+      (select(.kind == "Namespace") | .metadata.name),
+      (select(.metadata.namespace != null) | .metadata.namespace)' "$rendered" | grep -vx -- '---' | sort -u)" || [ -z "$used" ]; then
+    fail "could not read the rendered namespaces"
+  else
+    unreserved=""
+    while IFS= read -r ns; do
+      [ -n "$ns" ] || continue
+      matched=0
+      while IFS= read -r pat; do
+        # shellcheck disable=SC2053  # the pattern is a glob on purpose
+        [[ "$ns" == $pat ]] && { matched=1; break; }
+      done <<<"$reserved"
+      [ "$matched" = 1 ] || unreserved="$unreserved $ns"
+    done <<<"$used"
+    if [ -n "$unreserved" ]; then
+      fail "namespaces used by platform apps but not reserved in platform/services/values.yaml:$unreserved"
+    else
+      pass "every namespace of a platform app is reserved for the platform ($(grep -c . <<<"$used") namespaces)"
+    fi
+  fi
+
   # Every key an ExternalSecret reads is a catalog target, and every field it picks is one
   # of that key's fields (GKE plan §7): a key outside the catalog would never be loaded.
   # Matched against every environment's keys, not the rendered one's: a key the catalog
@@ -244,6 +275,20 @@ if [ ${#existing[@]} -gt 0 ] && grep -rnE 'helm\.cattle\.io|multipass|/var/lib/r
   fail "provider-specific reference in the platform layer (see lines above; it belongs in infra/)"
 else
   pass "platform layer is provider-agnostic"
+fi
+# GKE (plan §5): its patterns only in infra/gke/ and in the overlay of an environment whose
+# infra layer is gke, never in the shared platform layer or another environment's overlay.
+gke_paths=(apps bootstrap platform)
+for env_dir in clusters/*/; do
+  [ "$(yq -r '.provider // ""' "$env_dir/infra.yaml" 2>/dev/null)" = gke ] && continue
+  gke_paths+=("$env_dir/values.yaml" "$env_dir/overrides")
+done
+existing=()
+for p in "${gke_paths[@]}"; do [ -e "$p" ] && existing+=("$p"); done
+if [ ${#existing[@]} -gt 0 ] && grep -rnE 'networking\.gke\.io|cloud\.google\.com|gke-|standard-rwo' "${existing[@]}"; then
+  fail "GKE-specific reference outside infra/gke/ and the gke environments' overlays (see lines above)"
+else
+  pass "GKE references only in infra/gke/ and the gke environments' overlays"
 fi
 
 # --- 6. Configuration in one place: the GitHub owner (plan §5) ------------------

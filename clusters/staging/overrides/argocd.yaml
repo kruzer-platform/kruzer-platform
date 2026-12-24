@@ -1,6 +1,0 @@
-# Staging: no ingress controller until T4 (Traefik on the tailnet, plan §6). Without one,
-# the Ingress never gets an address and Argo CD would report itself Progressing. T4 removes
-# this override. Until then: kubectl -n argocd port-forward svc/argocd-server 8080:443.
-server:
-  ingress:
-    enabled: false

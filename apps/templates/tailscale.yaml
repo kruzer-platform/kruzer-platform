@@ -1,0 +1,38 @@
+{{- with .Values.components.tailscale }}
+{{- if .enabled }}
+# The tailnet (plan §6): the Tailscale operator and the Service that puts Traefik's web and
+# websecure entrypoints on it. Every UI is reachable only from there. After the stores
+# (wave 0): the operator's OAuth client is an ExternalSecret.
+{{- $domain := include "apps.domain" $ }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tailscale
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ .repo }}
+      chart: {{ .chart }}
+      targetRevision: {{ .version }}
+      helm:
+        releaseName: tailscale-operator
+        {{- include "apps.valueFiles" (dict "root" $ "dir" "tailscale") | nindent 8 }}
+        valuesObject:
+          operatorConfig:
+            hostname: {{ printf "%s-operator" $.Values.cluster.name | quote }}
+    {{- include "apps.valuesSource" $ | nindent 4 }}
+    # Our own resources: the OAuth client (ExternalSecret) and Traefik's tailnet Service.
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/tailscale/resources
+      helm:
+        releaseName: tailscale-resources
+        valuesObject:
+          domain: {{ $domain }}
+          clusterName: {{ $.Values.cluster.name | quote }}
+  {{- include "apps.common" (dict "namespace" "tailscale") | nindent 2 }}
+{{- end }}
+{{- end }}

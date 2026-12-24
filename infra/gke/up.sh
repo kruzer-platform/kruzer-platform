@@ -4,7 +4,7 @@
 # cluster (VPC, zonal GKE, Spot node pools, static IP, Workload Identity grants). Then it
 # installs our own Cilium (plan §2), waits for the nodes, and writes the contract:
 #   ~/.kruzer/<env>/kubeconfig    DNS endpoint, exec plugin, no static credential (600)
-#   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, tls)
+#   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, tls, publicIP)
 # Idempotent: a second run reports "No changes" for both modules and leaves Cilium alone.
 # shellcheck source=infra/gke/terraform.sh
 source "$(dirname "$0")/terraform.sh"
@@ -27,6 +27,10 @@ nodes_now="$(gcloud container clusters describe "$CLUSTER" --zone "$ZONE" --proj
 
 write_kubeconfig
 
+# The public load balancer's reserved IP (plan §6): Traefik's public Service binds to it.
+PUBLIC_IP="$(tf cluster output -raw ingress_ip)" || die "cannot read the ingress_ip output of the cluster module"
+[[ "$PUBLIC_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "the cluster module's ingress_ip output is not an IPv4 address"
+
 # Cilium: upgraded only when the chart version or the values changed, so a re-run adds no
 # Helm revision. The nodes carry Cilium's taint until its agent runs (T1 a).
 want_values="$(PODS_CIDR="$PODS_CIDR" yq -o json -I0 '.ipv4NativeRoutingCIDR = strenv(PODS_CIDR)' "$GKE_DIR/cilium-values.yaml" | jq -S .)"
@@ -46,12 +50,14 @@ wait_cluster_ready
 
 # Contract, part 2: non-sensitive cluster facts for the platform layer. tls: the platform
 # serves HTTPS with real certificates (plan §6); ingressIP is empty: no wildcard IP to name.
+# publicIP: the reserved static IP of the only public entrypoint (webhooks, plan §6).
 # gcp: where the Secret Manager store authenticates (Workload Identity, plan §7), all from infra.yaml.
 contract="# Written by infra/gke/up.sh. Do not edit: it is regenerated on every run.
 provider: gke
 env: $ENV
 domain: $DOMAIN
 ingressIP: \"\"
+publicIP: $PUBLIC_IP
 tls: true
 gcp:
   project: $PROJECT

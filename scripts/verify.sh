@@ -26,6 +26,14 @@ export KUBECONFIG="$KUBECONFIG_FILE"
 PROVIDER="$(cluster_cfg '.provider')"
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
+# HTTPS where the contract says the platform serves it (gke); local has no key (GKE T6
+# brings this forward for the UI checks; T7 extends it to the rest).
+TLS="$(yq -r '.tls // false' "$CLUSTER_FILE")" || die "cannot read tls from $CLUSTER_FILE"
+case "$TLS" in
+  true)  SCHEME=https PORT=443 ;;
+  false) SCHEME=http PORT=80 ;;
+  *)     die "tls in $CLUSTER_FILE must be true or false, not '$TLS'" ;;
+esac
 REPO_SLUG="$(platform_repo_slug)"
 REVISION="$(values_cfg '.repo.revision')"
 
@@ -46,13 +54,13 @@ check() {
   fail "$desc"
 }
 
-# GET http://<name>.<domain><path>; prints the status code. When the environment
+# GET <scheme>://<name>.<domain><path>; prints the status code. When the environment
 # has an ingress IP, --resolve skips DNS so a local DNS problem can't hide the
 # cluster's real state (DNS is checked separately).
 http_code() {
   local name=$1 path=$2 resolve=()
-  [ -n "$INGRESS_IP" ] && resolve=(--resolve "$name.$DOMAIN:80:$INGRESS_IP")
-  curl -s -o /dev/null -w '%{http_code}' --max-time 5 ${resolve[@]+"${resolve[@]}"} "http://$name.$DOMAIN$path"
+  [ -n "$INGRESS_IP" ] && resolve=(--resolve "$name.$DOMAIN:$PORT:$INGRESS_IP")
+  curl -s -o /dev/null -w '%{http_code}' --max-time 5 ${resolve[@]+"${resolve[@]}"} "$SCHEME://$name.$DOMAIN$path"
 }
 
 app_status() { kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}'; }
@@ -116,6 +124,43 @@ apps_automated() {
 }
 check "every Application syncs automatically (prune + self-heal)" apps_automated
 
+# --- Reserved namespaces (GKE plan §7) ---------------------------------------------
+# Every namespace on the cluster without the service label is reserved in the services
+# AppProject: platform/services/values.yaml (reservedNamespaces, platformComponents) plus the
+# environment's systemNamespaces, matched as globs as the AppProject does. One that is not
+# (a provider's new system namespace, a platform app's new namespace) could receive a
+# service's deployment. The patterns are data from medium files: only plain names and '*'.
+# Prints the unreserved namespaces; fails if it cannot read them.
+unreserved_namespaces() {
+  local base sys reserved names ns pat matched out=""
+  base="$(yq -r '(.reservedNamespaces + .platformComponents)[]' "$REPO_ROOT/platform/services/values.yaml")" || return 1
+  sys="$(yq -r '(.systemNamespaces // [])[]' "$PLATFORM_VALUES")" || return 1
+  reserved="$(printf '%s\n%s\n' "$base" "$sys" | grep -v '^$')" || return 1
+  ! grep -vxE '[a-z0-9*]([a-z0-9*-]*[a-z0-9*])?' <<<"$reserved" >/dev/null || return 1
+  names="$(kubectl get namespaces -l '!kruzer.io/service' -o json | jq -r '.items[].metadata.name')" || return 1
+  [ -n "$names" ] || return 1
+  while IFS= read -r ns; do
+    matched=0
+    while IFS= read -r pat; do
+      # shellcheck disable=SC2053  # the pattern is a glob on purpose
+      [[ "$ns" == $pat ]] && { matched=1; break; }
+    done <<<"$reserved"
+    [ "$matched" = 1 ] || out="$out $ns"
+  done <<<"$names"
+  printf '%s' "$out"
+}
+
+echo "Platform namespaces"
+if unreserved="$(unreserved_namespaces)"; then
+  if [ -z "$unreserved" ]; then
+    pass "every namespace without the service label is reserved in the services AppProject"
+  else
+    fail "namespaces without the service label that the services AppProject does not reserve:$unreserved"
+  fi
+else
+  fail "could not compare the cluster's namespaces with the reserved ones (platform/services/values.yaml, systemNamespaces)"
+fi
+
 # --- Ingress (T8) ----------------------------------------------------------------
 ingress_address() {
   local want=${INGRESS_IP:-.} addrs
@@ -130,7 +175,7 @@ echo "Ingress (Traefik)"
 check "Traefik running" traefik_ready
 check "IngressClass traefik is the default" default_class
 check "every Ingress has an address${INGRESS_IP:+ ($INGRESS_IP)}" ingress_address 12
-check "Argo CD UI → 200 (http://argocd.$DOMAIN/)" argocd_ui 6
+check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6
 
 # --- Storage (T9) -----------------------------------------------------------------
 default_sc_count() { kubectl get storageclass -o json | jq '[.items[] | select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true")] | length'; }
@@ -591,9 +636,9 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   # (-K -): never printed, never on a command line.
   grafana_api() {
     local path=$1 resolve=() pw
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "grafana.$DOMAIN:80:$INGRESS_IP")
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "grafana.$DOMAIN:$PORT:$INGRESS_IP")
     pw="$(kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d)"
-    printf 'user = "admin:%s"\n' "$pw" | curl -sf --max-time 10 -K - ${resolve[@]+"${resolve[@]}"} "http://grafana.$DOMAIN$path"
+    printf 'user = "admin:%s"\n' "$pw" | curl -sf --max-time 10 -K - ${resolve[@]+"${resolve[@]}"} "$SCHEME://grafana.$DOMAIN$path"
   }
   grafana_secret() { kubectl -n monitoring get externalsecret grafana-admin -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"'; }
   grafana_login()  { grafana_api /api/user | jq -e '.login == "admin"'; }
@@ -608,8 +653,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   prom_ready()     { [ "$(http_code prometheus /-/ready)" = 200 ]; }
   prom_api() {
     local path=$1 resolve=()
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "prometheus.$DOMAIN:80:$INGRESS_IP")
-    curl -sf --max-time 10 ${resolve[@]+"${resolve[@]}"} "http://prometheus.$DOMAIN$path"
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "prometheus.$DOMAIN:$PORT:$INGRESS_IP")
+    curl -sf --max-time 10 ${resolve[@]+"${resolve[@]}"} "$SCHEME://prometheus.$DOMAIN$path"
   }
   # Criterion 16 (D11): every scraped series carries env and cluster from values.yaml.
   ENV_LABEL="$(values_cfg '.env')"
@@ -626,17 +671,68 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
       | yq -e ".global.external_labels.env == \"$ENV_LABEL\" and .global.external_labels.cluster == \"$CLUSTER_LABEL\""
   }
   am_ready()       { [ "$(http_code alertmanager /-/ready)" = 200 ]; }
+  # GKE plan §8: the capacity dashboard, on every environment.
+  capacity_dash()  { grafana_api '/api/search?type=dash-db&query=Kruzer%20capacity' | jq -e 'any(.[]; .title == "Kruzer capacity")'; }
+  # Where the environment gives Prometheus a volume (clusters/<env>/overrides/monitoring.yaml):
+  # its claim is Bound and the running flags are the retention in Git.
+  MON_OVERRIDE="$REPO_ROOT/clusters/$ENV/overrides/monitoring.yaml"
+  PROM_RETENTION="" PROM_RETENTION_SIZE=""
+  if [ -f "$MON_OVERRIDE" ] && [ "$(yq -r '.prometheus.prometheusSpec.storageSpec != null' "$MON_OVERRIDE")" = true ]; then
+    PROM_RETENTION="$(yq -r '.prometheus.prometheusSpec.retention // ""' "$MON_OVERRIDE")"
+    PROM_RETENTION_SIZE="$(yq -r '.prometheus.prometheusSpec.retentionSize // ""' "$MON_OVERRIDE")"
+    # A volume without both limits could fill up: the check needs both.
+    [ -n "$PROM_RETENTION" ] && [ -n "$PROM_RETENTION_SIZE" ] \
+      || { fail "$MON_OVERRIDE gives Prometheus a volume but not both retention and retentionSize"; PROM_RETENTION=""; }
+  fi
+  prom_pvc_bound() {
+    local phases
+    phases="$(kubectl -n monitoring get pvc -l app.kubernetes.io/name=prometheus -o json | jq -r '.items[].status.phase')" || return 1
+    [ -n "$phases" ] && ! grep -vx Bound <<<"$phases"
+  }
+  # Prometheus shows its flags normalized (7d as 1w, 8GB as 8GiB: its size units are binary),
+  # so both sides are compared in seconds and bytes.
+  dur_seconds() {
+    local rest=$1 total=0 n u
+    [[ "$rest" =~ ^([0-9]+(y|w|d|h|m|s))+$ ]] || return 1
+    while [[ "$rest" =~ ^([0-9]+)(y|w|d|h|m|s)(.*)$ ]]; do
+      n=${BASH_REMATCH[1]} u=${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+      case "$u" in y) n=$((n * 31536000)) ;; w) n=$((n * 604800)) ;; d) n=$((n * 86400)) ;; h) n=$((n * 3600)) ;; m) n=$((n * 60)) ;; esac
+      total=$((total + n))
+    done
+    echo "$total"
+  }
+  size_bytes() {
+    local n p
+    [[ "$1" =~ ^([0-9]+)([KMGTP]?)(i?B)$ ]] || return 1
+    n=${BASH_REMATCH[1]} p=${BASH_REMATCH[2]}
+    case "$p" in K) n=$((n << 10)) ;; M) n=$((n << 20)) ;; G) n=$((n << 30)) ;; T) n=$((n << 40)) ;; P) n=$((n << 50)) ;; esac
+    echo "$n"
+  }
+  prom_retention() {
+    local flags have_t have_s want_t want_s
+    flags="$(prom_api /api/v1/status/flags)" || return 1
+    have_t="$(dur_seconds "$(jq -r '.data["storage.tsdb.retention.time"]' <<<"$flags")")" || return 1
+    have_s="$(size_bytes "$(jq -r '.data["storage.tsdb.retention.size"]' <<<"$flags")")" || return 1
+    want_t="$(dur_seconds "$PROM_RETENTION")" || return 1
+    want_s="$(size_bytes "$PROM_RETENTION_SIZE")" || return 1
+    [ "$have_t" = "$want_t" ] && [ "$have_s" = "$want_s" ]
+  }
 
   echo "Observability (Prometheus, Grafana, Alertmanager)"
   check "Grafana admin credentials synced from the backend (ExternalSecret)" grafana_secret 12
-  check "Grafana login through the ingress with that password (http://grafana.$DOMAIN/)" grafana_login 24
+  check "Grafana login through the ingress with that password ($SCHEME://grafana.$DOMAIN/)" grafana_login 24
   check "cluster dashboards loaded" grafana_dash 12
   check "Prometheus datasource returns data" grafana_data 24
   check "Grafana runs the value in Git (users.default_theme)" grafana_git 6
-  check "Prometheus ready (http://prometheus.$DOMAIN/)" prom_ready 12
+  check "Prometheus ready ($SCHEME://prometheus.$DOMAIN/)" prom_ready 12
   check "every scraped series carries env=$ENV_LABEL and cluster=$CLUSTER_LABEL" env_labels 24
   check "Prometheus external labels are env=$ENV_LABEL and cluster=$CLUSTER_LABEL" external_labels 12
-  check "Alertmanager ready (http://alertmanager.$DOMAIN/)" am_ready 12
+  check "Alertmanager ready ($SCHEME://alertmanager.$DOMAIN/)" am_ready 12
+  check "Grafana lists the \"Kruzer capacity\" dashboard" capacity_dash 12
+  if [ -n "$PROM_RETENTION" ]; then
+    check "Prometheus' volume is Bound" prom_pvc_bound 24
+    check "Prometheus runs the retention in Git ($PROM_RETENTION, $PROM_RETENTION_SIZE)" prom_retention 12
+  fi
 fi
 
 # --- LiteLLM, the model gateway (phase 2, T3-T5) ----------------------------------

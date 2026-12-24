@@ -1,0 +1,17 @@
+# Staging (GKE plan §8): Prometheus keeps 7 days on a volume of the default StorageClass
+# (standard-rwo). The size cap stops it filling the volume: the oldest blocks go first.
+# 7 days of head and compaction need more memory than local's 1d. Scraping stays at the
+# base's 30 s (no Mac workaround here).
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 8GB
+    resources:
+      limits: { memory: 2Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi

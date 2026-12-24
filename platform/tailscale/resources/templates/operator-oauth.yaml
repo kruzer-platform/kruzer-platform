@@ -1,0 +1,24 @@
+# The operator's OAuth client (S3), from the secrets backend. The chart mounts the Secret
+# operator-oauth, which must hold client_id and client_secret.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: operator-oauth
+  namespace: tailscale
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: operator-oauth
+    creationPolicy: Owner
+  data:
+    - secretKey: client_id
+      remoteRef:
+        key: platform_tailscale_operator-oauth
+        property: client-id
+    - secretKey: client_secret
+      remoteRef:
+        key: platform_tailscale_operator-oauth
+        property: client-secret

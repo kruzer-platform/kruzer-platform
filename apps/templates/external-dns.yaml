@@ -1,0 +1,40 @@
+{{- with .Values.components.externalDns }}
+{{- if .enabled }}
+# DNS records from the cluster (plan §6): only Services that carry the
+# external-dns.kubernetes.io/hostname annotation (Traefik's two), in this environment's
+# subdomain. After the stores (wave 0): its Cloudflare token is an ExternalSecret.
+{{- $domain := include "apps.domain" $ }}
+{{- $zone := required "components.externalDns.cloudflareZoneId is required" .cloudflareZoneId }}
+{{- if not (regexMatch "^[0-9a-f]{32}$" $zone) }}{{ fail "components.externalDns.cloudflareZoneId must be a 32-character hex Cloudflare zone ID" }}{{ end }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-dns
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ .repo }}
+      chart: {{ .chart }}
+      targetRevision: {{ .version }}
+      helm:
+        releaseName: external-dns
+        {{- include "apps.valueFiles" (dict "root" $ "dir" "external-dns") | nindent 8 }}
+        valuesObject:
+          # Records only inside this environment's subdomain, owned by this cluster.
+          domainFilters: [{{ $domain }}]
+          txtOwnerId: {{ $.Values.cluster.name | quote }}
+          # --domain-filter also filters zones: without the zone ID, the parent zone is
+          # skipped (T1 g). The zone ID is not a secret.
+          extraArgs:
+            zone-id-filter: {{ $zone | quote }}
+    {{- include "apps.valuesSource" $ | nindent 4 }}
+    # Our own manifests: the Cloudflare token (ExternalSecret).
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/external-dns/manifests
+  {{- include "apps.common" (dict "namespace" "external-dns") | nindent 2 }}
+{{- end }}
+{{- end }}

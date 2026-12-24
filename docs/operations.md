@@ -38,6 +38,31 @@ The domain is `<VM-IP>.nip.io`, so there is no need to edit `/etc/hosts`. `make 
 
 The credential targets **copy to the clipboard** and never print the value. Everything is HTTP: TLS is out of scope for phase 0.
 
+## Staging: the tailnet and the public hook host
+
+On `staging` (GKE) every UI is reachable **only from the tailnet**: Traefik's `web` and `websecure` entrypoints sit on the Service `traefik/traefik-tailnet`, which the Tailscale operator gives a `100.x` address, and external-dns points `*.staging.<domain>` at it. HTTP redirects to HTTPS, and the certificate is a Let's Encrypt wildcard from cert-manager. The only public host is `hooks.staging.<domain>`: the load balancer on the reserved IP, port 443, from GitHub's hook ranges only, and only for an Ingress that names the `webhooks` entrypoint (GKE plan §6).
+
+The operator needs these tags in the tailnet's access controls (Tailscale admin → Access controls; S3 of the GKE plan). Its OAuth client is created with the tag `tag:k8s-operator` and the scopes `Devices Core` and `Auth Keys` (write):
+
+```json
+"tagOwners": {
+  "tag:k8s-operator": ["autogroup:admin"],
+  "tag:k8s": ["tag:k8s-operator"]
+}
+```
+
+The default policy lets every device of the tailnet reach every other. Replace it, so only the admins reach the cluster's proxies (Prometheus and Alertmanager have no login of their own):
+
+```json
+"grants": [
+  { "src": ["autogroup:admin"], "dst": ["tag:k8s"], "ip": ["tcp:80", "tcp:443"] }
+]
+```
+
+Remove the default `{"src": ["*"], "dst": ["*"], "ip": ["*"]}` grant (or the old `acls` allow-all) when you add it. That also ends every other device-to-device path in the tailnet: add a grant for any you still want. Devices you add later reach the UIs only if they belong to an admin.
+
+The operator joins the tailnet as `<cluster>-operator` and Traefik's proxy as `<cluster>-traefik`. Deleting the operator leaves its devices in the tailnet: remove them in the admin console (Machines).
+
 ## OpenBao: unseal and restarts
 
 OpenBao starts **sealed** every time its pod restarts (for example, when the VM or the Mac restarts). While it is sealed:

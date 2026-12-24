@@ -1,0 +1,5 @@
+apiVersion: v2
+name: tailscale-resources
+description: The Tailscale operator's OAuth client and the Service that puts Traefik on the tailnet
+type: application
+version: 0.1.0

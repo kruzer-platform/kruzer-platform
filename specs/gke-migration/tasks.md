@@ -108,11 +108,12 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing. Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. Until then, `staging` has only the KNOWN GAP warning.
+- T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
-- [ ] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
+- [x] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
   - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds"). It builds on T5's minimal overlay (Argo CD, ESO, the stores, the demo) and removes `overrides/argocd.yaml`, which turns Argo CD's Ingress off until there is an ingress controller (amended 2026-12-23).
   - New generic components, each with an `enabled` toggle and off on `local`:
     - `cert-manager`, with the `ClusterIssuer`, the wildcard `Certificate` and the Cloudflare token via ExternalSecret.
@@ -134,6 +135,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
     - On `staging`, the rendered portal Deployment has `https://` Argo CD and Grafana URLs and no `OPENBAO_URL`; on `local` the three are unchanged (`helm template` diff).
     - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
+  - qa (2026-12-24): 13 ✅, 0 ❌, 2 👤 (the portal sign-in, which needs Backstage on `staging` and S4; the off-tailnet check from a phone), 2 ⏳ (`local` is stopped, ADR 0026: lint and the render stand in; Prometheus' `scrapeInterval` waits for monitoring on `staging`, T6). Results in plan §17. The `scrapeInterval` line passed with T6 (30 s, rendered and running).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
@@ -144,6 +146,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - The new `make verify` check fails with the dashboard ConfigMap removed (seen once).
     - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off.
     - 👤 Juank looks at the dashboard.
+  - qa (2026-12-24): 6 ✅, 0 ❌, 1 👤 (Juank looks at the dashboard), 2 ⏳ (`local` is stopped, ADR 0026: the render stands in; Prometheus' memory after 24 h, then this task is ticked). Results in plan §17.
 
 ## PR 3e — `kruzer-platform` · `infra/shared-secrets`
 
@@ -200,6 +203,7 @@ After PR 3e.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
+    - **A gate before `services` or the agents run on `staging`** (security review of PR 3b, proposed in plan §17; waits for Juank's decision): a service namespace cannot make itself public or take a platform host. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`): an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, a Service of `type: LoadBalancer`, a Service with any `loadBalancerClass`, and `external-dns.kubernetes.io/*` or `tailscale.com/*` annotations. A compliant Ingress is admitted. The new `make verify` check is seen failing once.
     - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.

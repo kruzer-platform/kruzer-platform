@@ -1,0 +1,19 @@
+# The Cloudflare token (Zone:DNS:Edit on one zone, plan §6), from the secrets backend.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cloudflare-api-token
+  namespace: external-dns
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: cloudflare-api-token
+    creationPolicy: Owner
+  data:
+    - secretKey: api-token
+      remoteRef:
+        key: platform_external-dns_cloudflare
+        property: api-token

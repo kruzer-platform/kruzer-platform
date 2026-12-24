@@ -26,6 +26,8 @@ The platform runs locally first (a VM on a Mac) and on AWS later. Whatever is bu
 
 A second provider exists: `gke` (`infra/gke/`, Terraform plus our own Cilium), next to `rke2-local`. The contract is the same two files, with one new key in `cluster.yaml`: **`tls`**. `true` means the platform serves HTTPS with real certificates, so scripts build `https://` URLs; a missing key means `false` (`local`). On `gke` the kubeconfig points at GKE's DNS-based endpoint and holds no static credential: an exec plugin (`gke-gcloud-auth-plugin`) gets a short-lived token from `gcloud`.
 
+**Update (2026-12-24, GKE T4)**: a second new key, **`publicIP`**: the reserved static IP of the environment's only public entrypoint (the webhooks host, GKE plan §6), written by `infra/gke/up.sh` from Terraform's `ingress_ip` output. A missing key means no public entrypoint (`local`). Bootstrap injects `tls` and `publicIP` into the root app as `cluster.tls` and `cluster.publicIP`; Traefik's public Service binds to `publicIP`, and the portal's links take their scheme from `tls`.
+
 Provider-specific steps stay in `infra/<provider>/`, and the Makefile only dispatches: `up`, `down`, `destroy` (`gke` only, `CONFIRM=<env>`), `sleep`, `wake`, an optional `verify.sh` that `make verify` runs last, and a `tools` file that `make check-tools` adds to the common list.
 
 ## Consequences
