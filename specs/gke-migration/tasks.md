@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
-**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
+**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
 
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
@@ -189,12 +189,29 @@ After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `ag
     - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `staging` follows for the test (a hand edit would be undone by the `agents` app's self-heal), On the same branch, the "no token Secret in `agent-runs`" check fails on a token Secret planted while the binding is at `[Warn]` (then removed). The ephemeral-containers check fails on a planted RoleBinding granting `create pods/ephemeralcontainers` in `agent-runs` (then removed). Then `staging` back on `main`.
     - `make verify ENV=staging` passes (T7).
 
+## PR 3g — `kruzer-platform` · `infra/services-network`
+
+After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it.
+
+- [ ] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
+  - `platform/services`: the `CiliumClusterwideNetworkPolicy`, and `NetworkPolicy` and `cilium.io/*` in both AppProjects' `namespaceResourceBlacklist`. `platform/agents`: the runtime's exception (ingress from `agent-runs`, egress to the Kubernetes API).
+  - `make verify`: the policy exists with its selector, its default deny and its excluded ranges; both AppProjects refuse the kinds; no `NetworkPolicy` or `CiliumNetworkPolicy` exists in a service namespace except the runtime's.
+  - Records: `docs/architecture.md` ("Deploying services": built, not planned), ADR 0028's current state, plan §17.
+  - Verify, before the merge, on `staging`, with the rendered policy applied by hand and two planted namespaces labelled `kruzer.io/service` (all removed afterwards). Each refusal is first seen working without the policy, so the policy is what blocks it:
+    - From a pod in one of them: DNS resolves and `https://api.github.com` answers. The other namespace's pod, Prometheus' Service, the metadata server (`169.254.169.254`), the Kubernetes API, a node's kubelet and a public host on port 80 do not.
+    - Into it: a pod of an unlabelled namespace gets no answer; Traefik (through an Ingress) does, Prometheus' target is `up`, and the pod's probes stay green.
+  - Verify, in T7 (with `services` enabled):
+    - A service repo's `NetworkPolicy` is refused by Argo CD, with a message naming the project.
+    - The runtime answers a pod of `agent-runs` on its port and reaches the Kubernetes API; a service's pod does neither.
+    - Each new `make verify` check fails once on its own planted fault: an excluded range removed, a kind removed from a project's list, and a `NetworkPolicy` planted in a service namespace.
+    - `make verify-e2e ENV=staging` passes with the policy on.
+
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
-After PR 3e.
+After PR 3e and PR 3g.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
-  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
+  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
   - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).

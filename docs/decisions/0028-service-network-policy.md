@@ -1,0 +1,34 @@
+# 0028. Service namespaces get their network policy from the platform
+
+- **Status**: Accepted
+- **Date**: 2026-12-24
+- **Current state**: planned in the [GKE migration plan](../../specs/gke-migration/plan.md) §10, D20; built in task T5e. Not built yet.
+
+## Context
+
+Services created from the template, and `kruzer-agent-runtime`, have no network policy. Any of their pods can reach every other namespace, the nodes and, on GKE, the metadata server. Any pod of the cluster can reach them. Found in the security review of T8, before the first service runs on `staging`. Only `agent-runs` is locked down today.
+
+Network policies only add permissions: a pod may do whatever any policy that selects it allows. So a default policy is worth little if the service's repo can add another one.
+
+## Options considered
+
+- **In the template** (`deploy/base`). Existing repos do not get it, each repo has its own copy, and a service's own PR can change it.
+- **One policy per namespace, created by the platform.** It needs something that reacts to each new namespace (a generator or a policy engine), and pods can start before it exists.
+- **One cluster-wide Cilium policy that selects the service namespaces by label.** It covers every service, present and future, from its first pod.
+
+## Decision
+
+The third option. Juank decided on 2026-12-24 that the platform owns the policy and that services may reach DNS and the internet; the mechanism is Claude's proposal, approved by Juank's merge of the plan's amendment (D20).
+
+- A `CiliumClusterwideNetworkPolicy` in `platform/services` selects every pod in a namespace with the label `kruzer.io/service`, which the ApplicationSet sets. Both directions are denied by default.
+- **Ingress**: only from Traefik's and Prometheus' pods.
+- **Egress**: cluster DNS, and public IPv4 addresses on TCP 443. Private, link-local (the metadata server) and carrier-grade NAT (the tailnet) ranges are excluded. Other namespaces, the nodes and the Kubernetes API are not reachable.
+- **Service repos cannot widen it**: the `services` and `platform-components` AppProjects refuse `NetworkPolicy` and every `cilium.io` kind.
+- **Exceptions live in this repo**, next to what needs them. The first is `kruzer-agent-runtime`: results from the sandboxes, and the Kubernetes API to launch their Jobs.
+
+## Consequences
+
+- Existing repos are covered with no change, and the template gains nothing to maintain.
+- A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. The same for an external API on a port other than 443.
+- Outbound 443 to any public host stays open: it does not stop a compromised service from sending its own data out. Limiting hosts per service (`toFQDNs`, as the sandboxes have) is possible later.
+- It depends on Cilium, already the CNI of every environment ([ADR 0003](0003-cilium-cni.md)).
