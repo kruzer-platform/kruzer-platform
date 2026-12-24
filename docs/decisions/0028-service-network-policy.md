@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-24
-- **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); with real services in T7.
+- **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); active there once T7 enables `services`.
 
 ## Context
 
@@ -25,11 +25,12 @@ The third option. Juank decided on 2026-12-24 that the platform owns the policy 
   - Egress: cluster DNS, and public IPv4 addresses on TCP 443. Private, link-local (the metadata server) and carrier-grade NAT (the tailnet) ranges are excluded with `except`, never with a deny rule: in Cilium a deny beats every allow, exceptions included.
 - **Service repos cannot get around it.** A policy alone does not stop that, so two controls go with it:
   - The `services` and `platform-components` AppProjects refuse `NetworkPolicy` and every `cilium.io` kind.
-  - Admission (`ValidatingAdmissionPolicy` and Pod Security, both built into Kubernetes): a namespace that is not reserved for the platform must carry `kruzer.io/service` with its own name and Pod Security `restricted`. In those namespaces, Services are `ClusterIP` without `externalIPs`, and Ingresses use the class `traefik`. A service's repo only touches the namespace with its own name. So no pod runs unselected, or with `hostNetwork` (the node's identity, which no pod policy covers), and nothing opens another way in.
+  - Admission (`ValidatingAdmissionPolicy` and Pod Security, both built into Kubernetes): a namespace that is not reserved for the platform must carry `kruzer.io/service` with its own name and Pod Security `restricted`. In those namespaces, Services are `ClusterIP` without `externalIPs`, and Ingresses use the class `traefik`. A service's repo only creates or changes objects in the namespace with its own name, and Argo CD never deletes a namespace. So no pod runs unselected, or with `hostNetwork` (the node's identity, which no pod policy covers), and nothing opens another way in.
 - **Exceptions live in this repo**, next to what needs them, and are cluster-wide policies too: the namespace may not exist yet. The first is `kruzer-agent-runtime`: results from the sandboxes, and the Kubernetes API to launch their Jobs.
 
 ## Consequences
 
+- **Open**: a service's repo can still make Argo CD delete an object in another service's namespace (a hook or a forced replace with its name deletes first, and only then is the new one refused). It reads and gains nothing; Juank's review as code owner is what stops it. Closing it needs one AppProject per service, or Argo CD acting with an account per namespace.
 - Existing repos are covered with no change, and the template gains nothing to maintain.
 - A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. The same for an external API on a port other than 443.
 - Outbound 443 to any public host stays open: it does not stop a compromised service from sending its own data out. Limiting hosts per service (`toFQDNs`, as the sandboxes have) is possible later.

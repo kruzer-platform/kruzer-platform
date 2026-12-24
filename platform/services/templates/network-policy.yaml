@@ -10,6 +10,8 @@ apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
 metadata:
   name: service-default
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"   # before the ApplicationSet creates anything
 spec:
   endpointSelector:
     matchExpressions:
