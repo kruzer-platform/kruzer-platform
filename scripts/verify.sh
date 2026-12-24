@@ -998,22 +998,37 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       [{group: "networking.k8s.io", kind: "NetworkPolicy"}, {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"}] as $want
       | (.items | length) == 2 and all(.items[]; $want - .spec.namespaceResourceBlacklist == [])'
   }
-  # Each policy fails closed, compiles, and is bound with Deny to every service namespace
-  # (the two about namespaces: to all of them).
+  # Each policy fails closed, compiles, covers what it must with the expressions written here
+  # (not read from the chart), and is bound with Deny to every service namespace (the two about
+  # namespaces: to all of them). adm_bound <policy> <all|services> <rule> <expression>...
+  adm_bound() {
+    local p=$1 sel='{}' rule=$3
+    [ "$2" = all ] || sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}'
+    shift 3
+    # The reserved namespaces depend on the environment: only their shape is compared.
+    kubectl get validatingadmissionpolicy "$p" -o json | jq -e --argjson rule "$rule" '
+      .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
+      and (.spec.matchConstraints | .resourceRules == [$rule] and (.excludeResourceRules // []) == [] and (.namespaceSelector // {}) == {} and (.objectSelector // {}) == {})
+      and [.spec.validations[].expression | sub("^(object\\.metadata\\.name( == \u0027[a-z0-9-]+\u0027|\\.startsWith\\(\u0027[a-z0-9-]+-\u0027\\)) \\|\\| )+"; "RESERVED || ")] == $ARGS.positional' --args "$@" || return 1
+    kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
+      .spec.policyName == $p and .spec.validationActions == ["Deny"] and .spec.paramRef == null
+      and (.spec.matchResources // {} | (.namespaceSelector // {}) == $sel and (.objectSelector // {}) == {}
+        and (.resourceRules // []) == [] and (.excludeResourceRules // []) == [])'
+  }
   svc_admission_bound() {
-    local p sel
-    for p in service-namespaces service-namespace-deletes service-own-namespace service-services service-ingresses; do
-      sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}'
-      case "$p" in service-namespaces|service-namespace-deletes) sel='{}' ;; esac
-      kubectl get validatingadmissionpolicy "$p" -o json | jq -e '
-        .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
-        and (.spec.matchConstraints | (.excludeResourceRules // []) == [] and (.namespaceSelector // {}) == {} and (.objectSelector // {}) == {})' || return 1
-      kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
-        .spec.policyName == $p and .spec.validationActions == ["Deny"]
-        and (.spec.matchResources.namespaceSelector // {}) == $sel
-        and (.spec.matchResources.objectSelector // {}) == {}
-        and (.spec.matchResources.excludeResourceRules // []) == []' || return 1
-    done
+    local t="'argocd.argoproj.io/tracking-id'" ann="object.metadata.?annotations.orValue({})"
+    adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"resources":["%s"],"scope":"%s"}' "$@"; }
+    adm_bound service-namespaces all "$(adm_rule "" '"CREATE","UPDATE"' namespaces Cluster)" \
+        "!($t in $ann)" \
+        "RESERVED || (object.metadata.?labels[?'kruzer.io/service'].orValue('') == object.metadata.name && object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted')" &&
+      adm_bound service-namespace-deletes all "$(adm_rule "" '"DELETE"' namespaces Cluster)" \
+        "request.userInfo.username != 'system:serviceaccount:argocd:argocd-application-controller'" &&
+      adm_bound service-own-namespace services "$(adm_rule '*' '"CREATE","UPDATE"' '*' Namespaced)" \
+        "!($t in $ann) || object.metadata.annotations[$t].startsWith(namespaceObject.metadata.name + ':')" &&
+      adm_bound service-services services "$(adm_rule "" '"CREATE","UPDATE"' services Namespaced)" \
+        "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0" &&
+      adm_bound service-ingresses services "$(adm_rule networking.k8s.io '"CREATE","UPDATE"' ingresses Namespaced)" \
+        "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)"
   }
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
@@ -1058,8 +1073,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   check "no other network policy widens it" svc_only_policies
   check "AppProjects refuse network policies and Gateways from service repos" svc_projects_refuse
   check "admission rules for service namespaces bound and failing closed" svc_admission_bound
-  check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works
-  kubectl delete namespace "$ADM_NS" --ignore-not-found --wait=false >/dev/null 2>&1
+  check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
+  kubectl delete namespace "$ADM_NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   check "every service namespace has its own name as label and Pod Security restricted" svc_namespaces_closed
 fi
 
