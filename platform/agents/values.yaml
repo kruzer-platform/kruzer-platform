@@ -11,6 +11,13 @@ agents:
     egress: []
   # create-service has no sandbox: it runs inside the runtime (plan Q5).
 
+# The sandboxes' own ServiceAccount (ADR 0025): every Job sets it. It has no RBAC, no OpenBao
+# role and no Secret Manager binding, so code in a sandbox holds no identity that reads a
+# secret. `default` stays for ESO's service-secrets store. Each run gets only its own
+# LiteLLM key and its short-lived GitHub token, from the runtime.
+sandbox:
+  serviceAccount: agent-sandbox
+
 # The runtime's ServiceAccount, the only identity allowed to launch Jobs here (plan D10).
 runtime:
   namespace: kruzer-agent-runtime

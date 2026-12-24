@@ -359,6 +359,7 @@ Agents run code they generate themselves and dependencies downloaded from the in
   - LiteLLM controls the model calls. The network policies are the walls that force going through that door (the agent cannot call a provider's API directly).
   - K8s network policies work with IPs, not domains. To allow "only github.com", **Cilium**'s FQDN policies are used, and Cilium is already the chosen CNI.
 - **Short-lived GitHub token per run.**
+- **Their own identity, with no access to secrets** ([ADR 0025](decisions/0025-sandbox-service-account.md)): the sandboxes run as `agent-runs/agent-sandbox`, a ServiceAccount whose token is not mounted and to which nothing is bound (no RBAC, no OpenBao role, no Secret Manager binding). Each run gets only its own LiteLLM key and its short-lived GitHub token, from the runtime. `make verify` checks the account reads no Secret.
 - **gVisor**: a user-space kernel between the container and the node, so malicious code cannot escape through a kernel bug. It is installed on the nodes and enabled with a RuntimeClass.
   - **It is a per-agent flag in its definition. It starts off by default, and later it becomes on by default.**
   - Cost: somewhat slower disk and network, and some tools are not compatible. If an agent fails with gVisor, it can go to a separate VM.

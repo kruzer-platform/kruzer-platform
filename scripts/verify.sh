@@ -782,10 +782,33 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [ "$(kubectl auth can-i create jobs -n default --as "$sa")" = no ] &&
       [ "$(kubectl auth can-i create pods -n agent-runs --as "$sa")" = no ]
   }
+  # The sandboxes' ServiceAccount reads no Secret (ADR 0025): its token is not mounted, no
+  # RBAC lets it read Secrets anywhere, and no OpenBao role accepts it. The positive control
+  # (agent-runs/default logs in) shows a refusal is the role's, not a broken login.
+  ag_sandbox_sa() {
+    local name sa verb role
+    name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")"
+    sa="system:serviceaccount:agent-runs:$name"
+    kubectl -n agent-runs get serviceaccount "$name" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
+    for verb in get list watch; do
+      [ "$(kubectl auth can-i "$verb" secrets --all-namespaces --as "$sa" 2>/dev/null)" = no ] || return 1
+    done
+    if [ "$(secrets_backend)" = openbao ]; then
+      kubectl -n agent-runs create token default --duration 10m \
+        | bao_root "bao write auth/kubernetes/login role=external-secrets-services jwt=- >/dev/null 2>&1" || return 1
+      for role in external-secrets external-secrets-services; do
+        if kubectl -n agent-runs create token "$name" --duration 10m \
+            | bao_root "bao write auth/kubernetes/login role=$role jwt=- >/dev/null 2>&1"; then
+          return 1
+        fi
+      done
+    fi
+  }
   check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
   check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
   check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
+  check "the sandboxes' ServiceAccount reads no Secret (Kubernetes, OpenBao)" ag_sandbox_sa
 fi
 
 # --- Repos by kind and per-service secrets (phase 2 plan D13, D14; T6) -------------------
