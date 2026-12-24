@@ -100,7 +100,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 
-Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: PR 3d (T5c) now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. Then PR 3b (T4, T6, T7, below), with PR 3e (T5d) after T4 and before T7: it enables `registry-pull` on `staging` and needs a service namespace there.
+Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: PR 3d (T5c) now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. Then PR 3b (T4, T6), PR 3e (T5d) and PR 3f (T7), in that order: T5d it enables `registry-pull` on `staging` and needs a service namespace there.
 
 - [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
   - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
@@ -115,9 +115,10 @@ Staging-first (ADR 0026): each task is checked on `staging`; `local` only where 
     - A Job whose pod template uses `default` creates no pod and shows `FailedCreate` (then removed).
     - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
     - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
-    - A pod as `agent-sandbox` with `automountServiceAccountToken: true` is rejected (`--dry-run=server`): the policy sees the token volume ServiceAccount admission injects, which the relaxed rule relies on.
-    - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `local` follows for the test (a hand edit would be undone by the `agents` app's self-heal), then `local` back on `main`.
+    - A pod as `agent-sandbox` with `automountServiceAccountToken` unset and an explicit projected `serviceAccountToken` volume is rejected by the volume rule (`--dry-run=server`; the message names it). On the T5c test branch, with the ServiceAccount's `automountServiceAccountToken: true`, an automount-unset pod is rejected by the same rule: the policy sees the volume ServiceAccount admission injects, which the relaxed rule relies on.
+    - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `local` follows for the test (a hand edit would be undone by the `agents` app's self-heal), On the same branch, the "no token Secret in `agent-runs`" check fails on a token Secret planted while the binding is at `[Warn]` (then removed). The ephemeral-containers check fails on a planted RoleBinding granting `create pods/ephemeralcontainers` in `agent-runs` (then removed). Then `local` back on `main`.
     - `make verify ENV=local` passes.
+
 ## Local debt (ADR 0026)
 
 What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then.
@@ -161,33 +162,6 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off.
     - 👤 Juank looks at the dashboard.
 
-- [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
-  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
-  - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
-  - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
-  - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
-  - Verify:
-    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
-    - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
-    - `make verify ENV=local` still passes, if the VM is up.
-    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
-    - T5c's admission checks on `staging`: a pod as `default` and a `service-account-token` Secret in `agent-runs` are rejected, with messages naming the policy; a compliant pod is admitted (`--dry-run=server`).
-    - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
-    - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
-    - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
-    - Each GKE-only check fails once on its own planted fault (lesson 0017):
-      - HTTPS certificate valid: Traefik's default `TLSStore` pointed at a self-signed secret.
-      - `http://` redirects: the redirect middleware removed.
-      - UI host on the public IP gets 404: the portal Ingress routed on `webhooks`.
-      - The public LB only accepts 443: a second port added to the public Service.
-      - LB source ranges match GitHub's: one range removed from the values.
-      - Prometheus PVC and 7d: the retention override removed.
-      - Capacity dashboard listed: its ConfigMap removed.
-      - Service isolation on Secret Manager: a binding for a service's `default` ServiceAccount added to a `platform_*` secret (then removed).
-      - Sandbox FQDN policy: `example.com` added to the allowed list.
-      - One cluster in the project: `gcloud container clusters list` stubbed to return two clusters.
-      - Each fault is reverted after its check is seen failing.
-
 ## PR 3e — `kruzer-platform` · `infra/shared-secrets`
 
 After T4, before T7 (ADR 0026: checked on `staging`).
@@ -206,6 +180,37 @@ After T4, before T7 (ADR 0026: checked on `staging`).
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
     - `local`: `make verify ENV=local` still passes.
+
+## PR 3f — `kruzer-platform` · `infra/gke-verify`
+
+After PR 3e.
+
+- [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
+  - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
+  - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
+  - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
+  - `infra/gke/verify.sh`: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
+  - Verify:
+    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
+    - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
+    - `make verify ENV=local` still passes, if the VM is up.
+    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
+    - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted.
+    - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
+    - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
+    - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
+    - Each GKE-only check fails once on its own planted fault (lesson 0017):
+      - HTTPS certificate valid: Traefik's default `TLSStore` pointed at a self-signed secret.
+      - `http://` redirects: the redirect middleware removed.
+      - UI host on the public IP gets 404: the portal Ingress routed on `webhooks`.
+      - The public LB only accepts 443: a second port added to the public Service.
+      - LB source ranges match GitHub's: one range removed from the values.
+      - Prometheus PVC and 7d: the retention override removed.
+      - Capacity dashboard listed: its ConfigMap removed.
+      - Service isolation on Secret Manager: a binding for a service's `default` ServiceAccount added to a `platform_*` secret (then removed).
+      - Sandbox FQDN policy: `example.com` added to the allowed list.
+      - One cluster in the project: `gcloud container clusters list` stubbed to return two clusters.
+      - Each fault is reverted after its check is seen failing.
 
 ## PR 4 — `kruzer-portal` · `infra/gke-overlay`
 
