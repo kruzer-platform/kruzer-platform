@@ -1,0 +1,76 @@
+{{- /*
+What a network policy cannot stop (ADR 0028; GKE plan §10): the ways a service's repo could
+run a pod the policy does not select, or open another way in. An AppProject filters by kind;
+these read the content. Pod Security "restricted", which service-namespaces requires, refuses
+hostNetwork (the node's identity, which no pod policy covers), hostPath and privileged pods.
+Argo CD writes the tracking annotation "<application>:<group>/<kind>:<namespace>/<name>" on
+everything it applies from a repo, over whatever the repo says.
+*/}}
+{{- $label := .Values.serviceLabel }}
+{{- $tracking := "argocd.argoproj.io/tracking-id" }}
+{{- $reserved := list }}
+{{- range concat .Values.reservedNamespaces .Values.systemNamespaces }}
+{{- if regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" . }}
+{{- $reserved = append $reserved (printf "object.metadata.name == '%s'" .) }}
+{{- else if regexMatch "^[a-z0-9][a-z0-9-]*\\*$" . }}
+{{- $reserved = append $reserved (printf "object.metadata.name.startsWith('%s')" (trimSuffix "*" .)) }}
+{{- else }}
+{{- fail (printf "reserved namespace %q: only a plain name or a prefix ending in * works in the admission policy" .) }}
+{{- end }}
+{{- end }}
+{{- $policies := list
+  (dict "name" "service-namespaces" "groups" (list "") "resources" (list "namespaces") "all" true "validations" (list
+    (dict "message" "a namespace is never managed from a repo: Argo CD creates it with the labels its Application sets"
+      "expression" (printf "!('%s' in object.metadata.?annotations.orValue({}))" $tracking))
+    (dict "message" (printf "a namespace that is not reserved for the platform needs the label %s with its own name, and pod-security.kubernetes.io/enforce=restricted" $label)
+      "expression" (printf "%s || (object.metadata.?labels[?'%s'].orValue('') == object.metadata.name && object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted')" (join " || " $reserved) $label))))
+  (dict "name" "service-own-namespace" "groups" (list "*") "resources" (list "*") "all" false "validations" (list
+    (dict "message" "a service's repo only touches the namespace with its own name"
+      "expression" (printf "!('%s' in object.metadata.?annotations.orValue({})) || object.metadata.annotations['%s'].startsWith(namespaceObject.metadata.name + ':')" $tracking $tracking))))
+  (dict "name" "service-services" "groups" (list "") "resources" (list "services") "all" false "validations" (list
+    (dict "message" "a service namespace only has ClusterIP Services without externalIPs: Traefik is the only way in"
+      "expression" "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0")))
+  (dict "name" "service-ingresses" "groups" (list "networking.k8s.io") "resources" (list "ingresses") "all" false "validations" (list
+    (dict "message" "a service's Ingress uses ingressClassName: traefik, without the kubernetes.io/ingress.class annotation"
+      "expression" "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in object.metadata.?annotations.orValue({}))")))
+}}
+{{- range $policies }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"   # before the ApplicationSet creates anything
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: {{ toJson .groups }}
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: {{ toJson .resources }}
+  validations:
+    {{- range .validations }}
+    - expression: {{ .expression | quote }}
+      message: {{ .message | quote }}
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: {{ .name }}
+  validationActions: ["Deny"]
+  {{- if not .all }}
+  # agent-runs has the label but is not a service: the agents app deploys there.
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: {{ $label }}, operator: Exists }
+        - { key: kubernetes.io/metadata.name, operator: NotIn, values: [agent-runs] }
+  {{- end }}
+{{- end }}

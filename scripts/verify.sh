@@ -951,6 +951,70 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     done
   }
   check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
+
+  # Their network (ADR 0028): one cluster-wide policy, and the rules that keep a service's
+  # repo from getting around it. Real traffic was checked when GKE's T5e closed.
+  SVC_VALUES="$REPO_ROOT/platform/services/values.yaml"
+  svc_policy() {
+    local ranges
+    ranges="$(yq -o json -I0 '.privateRanges' "$SVC_VALUES")" && [ "$ranges" != null ] || return 1
+    # agent-runs left out: selecting it would open the sandboxes to the internet.
+    kubectl get ciliumclusterwidenetworkpolicy service-default -o json | jq -e --argjson ranges "$ranges" '
+      .spec
+      | (.endpointSelector.matchExpressions | sort_by(.key)) == [
+          {key: "k8s:io.cilium.k8s.namespace.labels.kruzer.io/service", operator: "Exists"},
+          {key: "k8s:io.kubernetes.pod.namespace", operator: "NotIn", values: ["agent-runs"]}]
+        and .endpointSelector.matchLabels == null
+        and .enableDefaultDeny == {egress: true, ingress: true}
+        and [.ingress[].fromEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]] == ["traefik", "monitoring"]
+        and (.egress | length) == 2
+        and [.egress[].toCIDRSet[]?] == [{cidr: "0.0.0.0/0", except: $ranges}]
+        and [.egress[] | select(.toCIDRSet) | .toPorts[].ports[].port] == ["443"]'
+  }
+  # Policies add up: one more cluster-wide policy, or one in a service namespace, could widen it.
+  svc_only_policies() {
+    local want=service-default got ns
+    [ "$(values_cfg '.components.agents.enabled')" != true ] || want="agent-runtime $want"
+    got="$(kubectl get ciliumclusterwidenetworkpolicies -o json | jq -r '[.items[].metadata.name] | sort | join(" ")')" || return 1
+    [ "$got" = "$want" ] || return 1
+    ns="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
+    kubectl get networkpolicies,ciliumnetworkpolicies -A -o json \
+      | jq -e --argjson ns "$ns" '[.items[].metadata.namespace | select(IN($ns[]))] == []'
+  }
+  svc_projects_refuse() {
+    kubectl -n argocd get appprojects services platform-components -o json | jq -e '
+      [{group: "networking.k8s.io", kind: "NetworkPolicy"}, {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"}] as $want
+      | (.items | length) == 2 and all(.items[]; $want - .spec.namespaceResourceBlacklist == [])'
+  }
+  # Each policy fails closed, compiles, and is bound with Deny to every namespace with the
+  # label (service-namespaces: to all of them). Then one refusal, on a server-side dry run.
+  svc_admission() {
+    local p sel out
+    for p in service-namespaces service-own-namespace service-services service-ingresses; do
+      sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}'
+      [ "$p" != service-namespaces ] || sel='{}'
+      kubectl get validatingadmissionpolicy "$p" -o json | jq -e '
+        .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
+        and [.spec.matchConstraints.resourceRules[].operations | sort] == [["CREATE", "UPDATE"]]' || return 1
+      kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
+        .spec.policyName == $p and .spec.validationActions == ["Deny"]
+        and (.spec.matchResources.namespaceSelector // {}) == $sel
+        and (.spec.matchResources.objectSelector // {}) == {}
+        and (.spec.matchResources.excludeResourceRules // []) == []' || return 1
+    done
+    ! out="$(kubectl create namespace unlabelled-probe --dry-run=server 2>&1)" && grep "ValidatingAdmissionPolicy 'service-namespaces'" <<<"$out"
+  }
+  # One made before the rules would stay as it was. kruzer-verify-*: this script's own.
+  svc_namespaces_closed() {
+    kubectl get namespaces -l kruzer.io/service -o json | jq -e 'all(.items[].metadata
+      | select(.name != "agent-runs" and (.name | startswith("kruzer-verify-") | not));
+      .labels["kruzer.io/service"] == .name and .labels["pod-security.kubernetes.io/enforce"] == "restricted")'
+  }
+  check "services' network closed by default, open to HTTPS on public addresses only" svc_policy
+  check "no other network policy widens it" svc_only_policies
+  check "AppProjects refuse network policies and Gateways from service repos" svc_projects_refuse
+  check "admission rules for service namespaces enforced" svc_admission
+  check "every service namespace has its own name as label and Pod Security restricted" svc_namespaces_closed
 fi
 
 # --- Agents' sandboxes (phase 2, T7) --------------------------------------------------

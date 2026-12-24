@@ -1,0 +1,36 @@
+{{- /*
+The network of every service namespace, present and future (ADR 0028; GKE plan §10, D20):
+closed in both directions by default. One cluster-wide policy, by the label the
+ApplicationSet sets: it holds from the first pod, and no repo can change it (project.yaml,
+admission.yaml). Policies add up, so agent-runs is left out: it has the label too (for its
+secrets), and this policy would open the sandboxes to every public host on 443.
+Exceptions are other cluster-wide policies in this repo (platform/agents: the runtime).
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: service-default
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: "k8s:io.cilium.k8s.namespace.labels.{{ .Values.serviceLabel }}", operator: Exists }
+      - { key: "k8s:io.kubernetes.pod.namespace", operator: NotIn, values: [agent-runs] }
+  enableDefaultDeny: { egress: true, ingress: true }
+  ingress:
+    # By namespace and pod labels: any pod can copy the labels, not the namespace. The
+    # kubelet's probes come from the node, which Cilium always allows.
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: traefik, k8s:app.kubernetes.io/name: traefik }
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: monitoring, k8s:app.kubernetes.io/name: prometheus }
+      toPorts: [{ ports: [{ port: "1", endPort: 65535, protocol: TCP }] }]
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts: [{ ports: [{ port: "53", protocol: ANY }] }]
+    # The internet, HTTPS only. The private ranges are left out with except, never with a
+    # deny rule: in Cilium a deny beats every allow, the runtime's exception included.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            {{- toYaml .Values.privateRanges | nindent 12 }}
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
