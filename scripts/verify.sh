@@ -951,6 +951,131 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     done
   }
   check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
+
+  # Their network (ADR 0028): one cluster-wide policy, and the rules that keep a service's
+  # repo from getting around it. Real traffic was checked when GKE's T5e closed.
+  # The whole spec, written here and not read from the chart: a change to the policy must
+  # change this check too. agent-runs is left out of it: selecting it would open the sandboxes.
+  ccnp_is() { kubectl get ciliumclusterwidenetworkpolicy "$1" -o json | jq -e --argjson want "$2" '.spec == $want'; }
+  svc_policy() {
+    ccnp_is service-default '{
+      "endpointSelector": {"matchExpressions": [
+        {"key": "k8s:io.cilium.k8s.namespace.labels.kruzer.io/service", "operator": "Exists"},
+        {"key": "k8s:io.kubernetes.pod.namespace", "operator": "NotIn", "values": ["agent-runs"]}]},
+      "enableDefaultDeny": {"egress": true, "ingress": true},
+      "ingress": [{
+        "fromEndpoints": [
+          {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "traefik", "k8s:app.kubernetes.io/name": "traefik"}},
+          {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "monitoring", "k8s:app.kubernetes.io/name": "prometheus"}}],
+        "toPorts": [{"ports": [{"port": "1", "endPort": 65535, "protocol": "TCP"}]}]}],
+      "egress": [
+        {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}],
+         "toPorts": [{"ports": [{"port": "53", "protocol": "ANY"}]}]},
+        {"toCIDRSet": [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]}],
+         "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}]}'
+  }
+  # The runtime's exception: its pods only, its port from agent-runs, and the Kubernetes API.
+  svc_runtime_policy() {
+    ccnp_is agent-runtime '{
+      "endpointSelector": {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:app.kubernetes.io/name": "kruzer-agent-runtime"}},
+      "ingress": [{"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "agent-runs"}}],
+                   "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}],
+      "egress": [{"toEntities": ["kube-apiserver"],
+                  "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}, {"port": "6443", "protocol": "TCP"}]}]}]}'
+  }
+  # Policies add up: one more cluster-wide policy, or one in a service namespace, could widen it.
+  svc_only_policies() {
+    local want=service-default got ns
+    [ "$(values_cfg '.components.agents.enabled')" != true ] || want="agent-runtime $want"
+    got="$(kubectl get ciliumclusterwidenetworkpolicies -o json | jq -r '[.items[].metadata.name] | sort | join(" ")')" || return 1
+    [ "$got" = "$want" ] || return 1
+    ns="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
+    kubectl get networkpolicies,ciliumnetworkpolicies -A -o json \
+      | jq -e --argjson ns "$ns" '[.items[].metadata.namespace | select(IN($ns[]))] == []'
+  }
+  svc_projects_refuse() {
+    kubectl -n argocd get appprojects services platform-components -o json | jq -e '
+      [{group: "networking.k8s.io", kind: "NetworkPolicy"}, {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"}] as $want
+      | (.items | length) == 2 and all(.items[]; $want - .spec.namespaceResourceBlacklist == [])'
+  }
+  # Each policy fails closed, compiles, covers what it must with the expressions written here
+  # (not read from the chart), and is bound with Deny to every service namespace (the two about
+  # namespaces: to all of them). adm_bound <policy> <all|services> <rule> <expression>...
+  adm_bound() {
+    local p=$1 sel='{}' rule=$3
+    [ "$2" = all ] || sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}'
+    shift 3
+    # The reserved namespaces depend on the environment: only their shape is compared.
+    kubectl get validatingadmissionpolicy "$p" -o json | jq -e --argjson rule "$rule" '
+      .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
+      and (.spec.matchConstraints | .resourceRules == [$rule] and (.excludeResourceRules // []) == [] and (.namespaceSelector // {}) == {} and (.objectSelector // {}) == {})
+      and [.spec.validations[].expression | sub("^(object\\.metadata\\.name( == \u0027[a-z0-9-]+\u0027|\\.startsWith\\(\u0027[a-z0-9-]+-\u0027\\)) \\|\\| )+"; "RESERVED || ")] == $ARGS.positional' --args "$@" || return 1
+    kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
+      .spec.policyName == $p and .spec.validationActions == ["Deny"] and .spec.paramRef == null
+      and (.spec.matchResources // {} | (.namespaceSelector // {}) == $sel and (.objectSelector // {}) == {}
+        and (.resourceRules // []) == [] and (.excludeResourceRules // []) == [])'
+  }
+  svc_admission_bound() {
+    local t="'argocd.argoproj.io/tracking-id'" ann="object.metadata.?annotations.orValue({})"
+    adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"resources":["%s"],"scope":"%s"}' "$@"; }
+    adm_bound service-namespaces all "$(adm_rule "" '"CREATE","UPDATE"' namespaces Cluster)" \
+        "!($t in $ann)" \
+        "RESERVED || (object.metadata.?labels[?'kruzer.io/service'].orValue('') == object.metadata.name && object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted')" &&
+      adm_bound service-namespace-deletes all "$(adm_rule "" '"DELETE"' namespaces Cluster)" \
+        "request.userInfo.username != 'system:serviceaccount:argocd:argocd-application-controller'" &&
+      adm_bound service-own-namespace services "$(adm_rule '*' '"CREATE","UPDATE"' '*' Namespaced)" \
+        "!($t in $ann) || object.metadata.annotations[$t].startsWith(namespaceObject.metadata.name + ':')" &&
+      adm_bound service-services services "$(adm_rule "" '"CREATE","UPDATE"' services Namespaced)" \
+        "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0" &&
+      adm_bound service-ingresses services "$(adm_rule networking.k8s.io '"CREATE","UPDATE"' ingresses Namespaced)" \
+        "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)"
+  }
+  # What they refuse and admit, on server-side dry runs in a namespace planted for it.
+  # externalIPs is not here: GKE refuses it before these policies run.
+  ADM_NS=kruzer-verify-admission
+  adm_probe() {   # adm_probe <policy|admitted> <kind> <api version> <name> <annotations> [<spec>]
+    local out ns="$ADM_NS" verdict=admitted
+    case "$2" in Namespace|ClusterRole) ns="" ;; esac
+    out="$(jq -n --arg k "$2" --arg v "$3" --arg n "$4" --argjson a "$5" --argjson s "${6:-null}" --arg ns "$ns" '
+        {apiVersion: $v, kind: $k, metadata: ({name: $n, annotations: $a} + if $ns == "" then {} else {namespace: $ns} end)}
+        + if $s then {spec: $s} else {} end' | kubectl create --dry-run=server -f - 2>&1)" || verdict=refused
+    if [ "$1" = admitted ]; then [ "$verdict" = admitted ]
+    else [ "$verdict" = refused ] && grep -F "ValidatingAdmissionPolicy '$1'" <<<"$out"; fi
+  }
+  svc_admission_works() {
+    local t=argocd.argoproj.io/tracking-id port='"ports":[{"port":80}]' svc=service-services ing=service-ingresses net=networking.k8s.io/v1
+    local be='"defaultBackend":{"service":{"name":"x","port":{"number":80}}}' out
+    kubectl create namespace "$ADM_NS" --dry-run=client -o yaml \
+      | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - || return 1
+    adm_probe service-namespaces Namespace v1 unlabelled-probe '{}' &&
+      adm_probe service-namespaces Namespace v1 kruzer-verify-tracked "{\"$t\":\"x:/Namespace:x/kruzer-verify-tracked\"}" &&
+      adm_probe service-own-namespace ConfigMap v1 x "{\"$t\":\"$ADM_NS-2:/ConfigMap:$ADM_NS/x\"}" &&
+      adm_probe admitted ConfigMap v1 x "{\"$t\":\"$ADM_NS:/ConfigMap:$ADM_NS/x\"}" &&
+      adm_probe "$svc" Service v1 x '{}' "{\"type\":\"LoadBalancer\",$port}" &&
+      adm_probe "$svc" Service v1 x '{}' "{\"type\":\"NodePort\",$port}" &&
+      adm_probe admitted Service v1 x '{}' "{$port}" &&
+      adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"other\",$be}" &&
+      adm_probe "$ing" Ingress "$net" x '{"kubernetes.io/ingress.class":"traefik"}' "{$be}" &&
+      adm_probe admitted Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",$be}" &&
+      # Argo CD must still manage the platform's cluster-scoped objects.
+      adm_probe admitted ClusterRole rbac.authorization.k8s.io/v1 kruzer-verify-probe "{\"$t\":\"x:rbac.authorization.k8s.io/ClusterRole:x/kruzer-verify-probe\"}" || return 1
+    ! out="$(kubectl delete namespace "$ADM_NS" --dry-run=server --as system:serviceaccount:argocd:argocd-application-controller 2>&1)" &&
+      grep -F "ValidatingAdmissionPolicy 'service-namespace-deletes'" <<<"$out"
+  }
+  # One made before the rules would stay as it was. kruzer-verify-*: this script's own.
+  svc_namespaces_closed() {
+    kubectl get namespaces -l kruzer.io/service -o json | jq -e 'all(.items[].metadata
+      | select(.name != "agent-runs" and (.name | startswith("kruzer-verify-") | not));
+      .labels["kruzer.io/service"] == .name and .labels["pod-security.kubernetes.io/enforce"] == "restricted")'
+  }
+  check "services' network closed by default, open to HTTPS on public addresses only" svc_policy
+  [ "$(values_cfg '.components.agents.enabled')" != true ] || check "the runtime's network exception is only its port and the Kubernetes API" svc_runtime_policy
+  check "no other network policy widens it" svc_only_policies
+  check "AppProjects refuse network policies and Gateways from service repos" svc_projects_refuse
+  check "admission rules for service namespaces bound and failing closed" svc_admission_bound
+  check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
+  kubectl delete namespace "$ADM_NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  check "every service namespace has its own name as label and Pod Security restricted" svc_namespaces_closed
 fi
 
 # --- Agents' sandboxes (phase 2, T7) --------------------------------------------------

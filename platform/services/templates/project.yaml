@@ -61,4 +61,12 @@ spec:
       kind: "*"
     - group: traefik.containo.us
       kind: "*"
+    # The network is the platform's (ADR 0028): policies add up, so one from a repo would
+    # widen service-default, and a Gateway would be another way in.
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: cilium.io
+      kind: "*"
+    - group: gateway.networking.k8s.io
+      kind: "*"
 {{- end }}

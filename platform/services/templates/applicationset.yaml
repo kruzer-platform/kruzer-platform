@@ -61,6 +61,9 @@ spec:
           labels:
             {{ .Values.serviceLabel }}: {{`'{{ .repository }}'`}}
             {{ .Values.registryPullLabel }}: "true"
+            # Required by the admission policy service-namespaces (admission.yaml).
+            pod-security.kubernetes.io/enforce: restricted
+            pod-security.kubernetes.io/warn: restricted
         retry:
           limit: 10
           backoff:

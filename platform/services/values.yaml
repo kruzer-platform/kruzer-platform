@@ -54,3 +54,15 @@ reservedNamespaces:
 # The provider's own namespaces (clusters/<env>/values.yaml, systemNamespaces): injected by
 # the services Application.
 systemNamespaces: []
+
+# IPv4 ranges a service never reaches (templates/network-policy.yaml): the cluster and its
+# network, carrier-grade NAT (the tailnet) and link-local (the cloud's metadata server).
+privateRanges:
+  - 10.0.0.0/8
+  - 100.64.0.0/10
+  - 169.254.0.0/16
+  - 172.16.0.0/12
+  - 192.168.0.0/16
+
+# The ServiceAccount Argo CD applies and deletes with (namespace:name).
+argocdController: argocd:argocd-application-controller
