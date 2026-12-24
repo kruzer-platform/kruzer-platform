@@ -85,3 +85,4 @@ PRs, plan sections, docs.
 | [0040](0040-kubeconform-stdin-flaky-on-large-crds.md) | kubeconform: random YAML errors on stdin, and a file without .yaml is skipped | scripts | 2026-12-23 |
 | [0041](0041-sync-wave-blocked-by-a-later-dependency.md) | A Service in an early sync wave whose address needs a later app blocks every wave | argocd | 2026-12-24 |
 | [0042](0042-admission-policy-cluster-scoped.md) | A namespaceSelector does not keep an admission policy away from cluster-scoped objects | gitops | 2026-12-24 |
+| [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
