@@ -324,7 +324,7 @@ if [ -f platform/agents/values.yaml ] && [ -f platform/litellm/values.yaml ]; th
   elif ! [[ $sandbox_sa =~ $PLAIN_NAME_RE ]]; then
     # make verify passes it to kubectl as an argument: '--server=…' would be a flag (lesson 0035).
     fail "platform/agents sandbox.serviceAccount must be a plain name (a-z, 0-9, -): '$sandbox_sa'"
-  elif bad_names="$(grep -Ev '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' <<<"$sandbox_agents
+  elif bad_names="$(grep -Ev -- "$PLAIN_NAME_RE" <<<"$sandbox_agents
 $keyed_agents")"; then
     # make verify puts these names into commands run with the OpenBao root token (ADR 0023).
     fail "agent names must be plain (a-z, 0-9, -): $(tr '\n' ' ' <<<"$bad_names")"

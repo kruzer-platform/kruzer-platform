@@ -814,7 +814,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     esac
     # Inside the pod ($0 is the role; BAO_TOKEN is root): exit 10 only when the login itself
     # is refused. An accepted login is revoked as root, its token on stdin, then looked up:
-    # exit 0 once it is gone, 11 if it still resolves. `bao token revoke -` exits 0 and
+    # exit 0 once it is gone, 11 if the revoke fails or the token still resolves. `bao token revoke -` exits 0 and
     # revokes nothing (seen 2026-12-23); `bao write auth/token/revoke token=-` works.
     # shellcheck disable=SC2016  # expanded inside the pod's shell
     login='t="$(bao write -field=token auth/kubernetes/login role="$0" jwt=-)" || exit 10; printf "%s" "$t" | bao write auth/token/revoke token=- >/dev/null || exit 11; ! BAO_TOKEN="$t" bao token lookup >/dev/null 2>&1 || exit 11'
