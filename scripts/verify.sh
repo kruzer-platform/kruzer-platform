@@ -793,7 +793,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   #     is the role's, not a broken exec or a sealed OpenBao).
   # Logins made here are revoked at once; no token is ever printed or kept in a variable.
   ag_sandbox_sa() {
-    local name sa ns namespaces rules roles role login backend
+    local name sa ns namespaces rules roles role login backend rc
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")"
     sa="system:serviceaccount:agent-runs:$name"
     kubectl -n agent-runs get serviceaccount "$name" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
@@ -812,8 +812,15 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       *) return 1 ;;
     esac
     {
-      # shellcheck disable=SC2016  # expanded inside the pod's shell, where $0 is the role
-      login='t="$(bao write -field=token auth/kubernetes/login role=$0 jwt=-)" && BAO_TOKEN="$t" bao token revoke -self'
+      # Inside the pod ($0 is the role; BAO_TOKEN is root): exit 10 only when the login itself
+      # is refused. An accepted login is revoked as root, its token on stdin, and exits 0 (or
+      # 11 if the revoke fails): either way it is not a refusal.
+      # shellcheck disable=SC2016  # expanded inside the pod's shell
+      login='t="$(bao write -field=token auth/kubernetes/login role="$0" jwt=-)" || exit 10; printf "%s" "$t" | bao token revoke - >/dev/null || exit 11'
+      # The only auth mount that trusts the cluster's tokens is kubernetes/: another kubernetes,
+      # jwt or oidc mount would hold roles this check never reads.
+      bao_root "bao auth list -format=json" </dev/null \
+        | jq -e 'to_entries | map(select(.value.type == "kubernetes" or .value.type == "jwt" or .value.type == "oidc") | .key) == ["kubernetes/"]' >/dev/null || return 1
       roles="$(bao_root "bao list -format=json auth/kubernetes/role" </dev/null | jq -r '.[]')" || return 1
       [ -n "$roles" ] || return 1
       kubectl -n agent-runs create token "$name" --duration 10m >/dev/null || return 1
@@ -826,10 +833,10 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
         [[ $role =~ ^[a-z0-9-]+$ ]] || return 1
         bao_root "bao read -format=json auth/kubernetes/role/$role" </dev/null \
           | jq -e --arg n "$name" '.data.bound_service_account_names | any(. == $n or . == "*") | not' >/dev/null || return 1
-        if kubectl -n agent-runs create token "$name" --duration 10m \
-            | bao_root "sh -c '$login' $role >/dev/null 2>&1" 2>/dev/null; then
-          return 1
-        fi
+        rc=0
+        kubectl -n agent-runs create token "$name" --duration 10m \
+          | bao_root "sh -c '$login' $role >/dev/null 2>&1" 2>/dev/null || rc=$?
+        [ "$rc" = 10 ] || return 1   # 0 or 11: the role accepted it; anything else: unknown
       done
       control || return 1
     }
