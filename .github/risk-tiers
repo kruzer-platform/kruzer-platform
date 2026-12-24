@@ -33,6 +33,9 @@ high scripts/mcp-headers.sh
 high scripts/mcp-setup.sh
 high scripts/protect-main.sh
 high scripts/argocd-backstage-token.sh
+high scripts/secrets-generate.sh
+high scripts/secrets-layout.sh
+high scripts/home-backup.sh
 high scripts/risk-tier.sh
 # What the verifier trusts to judge every other check, and what `make verify-pr` runs
 # without a permission prompt (.claude/settings.json, ADR 0023): the Makefile and every

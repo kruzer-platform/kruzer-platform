@@ -5,17 +5,17 @@ What Juank sets up by hand, once, before the phase 2 agents can run ([`specs/pha
 **Rules for every value below**
 
 - Load it with `make secret-load NAME=<name>` **in your own terminal** (the prompt hides what you type). Never paste a value into a chat, an issue or a file in the repo.
-- `make secret-load` stores it in OpenBao and keeps a copy in `~/.kruzer/secrets/<name>` (mode 600, outside the repo), so `make up` restores it after a rebuild.
+- `make secret-load` saves it on the Mac (`~/.kruzer/shared/secrets/<name>` or `~/.kruzer/<env>/secrets/<name>`, mode 600, outside the repo: the source of truth, [Secrets](../secrets.md)) and writes it to the environment's backend, so `make up` restores it after a rebuild.
 - Identifiers that are not secret (an App ID, an installation ID, a Slack member ID) go to `clusters/local/values.yaml` through a PR: tell Claude.
 - The cluster must be up (`make up`).
-- Until phase 2's T6 scopes `service-secrets` per namespace (plan D13), any service namespace could read the `services/*` values of S2–S4. The risk is low while no agent runs and service repos change only through Juank's merges; T6 closes it before the runtime exists.
+- Each service namespace reads only its own `services_<namespace>_*` keys and `services_shared_*` (phase 2 plan D13; flat keys since GKE plan D16).
 
-| Step | Names loaded | OpenBao path |
+| Step | Names loaded | Backend key (the catalog lists them all) |
 |---|---|---|
-| S1 Anthropic | `anthropic-api-key` | `platform/litellm/anthropic` |
-| S2 Slack | `slack-bot-token`, `slack-app-token` | `services/kruzer-agent-runtime/slack-bot`, `…/slack-app` |
-| S3 Relay | `smee-url` | `services/kruzer-agent-runtime/smee` |
-| S4 GitHub App | `agents-webhook-secret`, `agents-app-key` | `services/kruzer-agent-runtime/github-webhook`, `…/github-app` |
+| S1 Anthropic | `anthropic-api-key` | `platform_litellm_anthropic` |
+| S2 Slack | `slack-bot-token`, `slack-app-token` | `services_kruzer-agent-runtime_slack-bot`, `…_slack-app` |
+| S3 Relay | `smee-url` | `services_kruzer-agent-runtime_smee` |
+| S4 GitHub App | `agents-webhook-secret`, `agents-app-key` | `services_kruzer-agent-runtime_github-webhook`, `…_github-app` |
 
 ## S1 — Anthropic API key with prepaid credit
 
@@ -81,7 +81,7 @@ Check: https://github.com/organizations/kruzer-platform/settings/installations l
 `make secret-load` confirms each value without showing it. To see which ones are in place, without values:
 
 ```sh
-ls ~/.kruzer/secrets/
+ls ~/.kruzer/shared/secrets/ ~/.kruzer/local/secrets/
 ```
 
-It must list `anthropic-api-key`, `slack-bot-token`, `slack-app-token`, `smee-url`, `agents-webhook-secret` and `agents-app-key`. That shows the local copies; Claude checks the OpenBao paths (by path, never the values) when closing T1.
+`shared/` must list `anthropic-api-key`, `slack-bot-token`, `slack-app-token`, `agents-webhook-secret` and `agents-app-key`, and `local/` must list `smee-url`. `make verify` compares every backend key with the Mac's files by hash, never showing the values.

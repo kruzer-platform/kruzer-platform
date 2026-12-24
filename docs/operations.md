@@ -15,7 +15,8 @@
 | `make status` | Nodes and pods |
 | `make dns-check` | Checks that `*.nip.io` resolves on this machine |
 | `make lint` / `make scan` | Static validation / gitleaks (see [Configuration](configuration.md#validate-before-committing)) |
-| `make secret-load NAME=<name> [FILE=<path>]` | Loads a value from GitHub into OpenBao, never printing it (see [Secrets](secrets.md#values-loaded-with-make-secret-load)) |
+| `make secret-load [ENV=<env>] NAME=<name> [FILE=<path>]` | Saves a value on the Mac and loads it into the environment's backend, never printing it (see [Secrets](secrets.md#loading-or-changing-a-value)) |
+| `make home-backup FILE=<path>` | Encrypted backup of `~/.kruzer/` ([below](#backup-of-kruzer)); `make home-restore-test` and `make home-restore` check and restore it |
 | `make portal-bump [SHA=<full sha>]` | Points the portal to a published image (latest from `kruzer-portal`'s `main` by default), after checking it exists in GHCR; then commit it in a PR |
 | `make mcp-setup` | Registers the platform MCP in Claude Code (user scope); see [below](#use-the-platform-mcp-from-claude-code) |
 | `make protect-main [REPO=<name>]` | Protects `main` of a repo of the organization with a ruleset: PR and CI required, squash merge only |
@@ -60,10 +61,26 @@ It lives in `~/.kruzer/`, **outside the repo** and with `600` permissions. It is
 | `~/.kruzer/local/kubeconfig` | Admin access to the cluster | Deleted |
 | `~/.kruzer/local/cluster.yaml` | Infra → platform contract (not sensitive) | Deleted |
 | `~/.kruzer/local/openbao-init.json` | OpenBao unseal key and root token | Deleted (useless without the cluster) |
-| `~/.kruzer/secrets/<name>` | Values loaded with `make secret-load` (GitHub App key, OAuth client secret, GHCR token) | Kept: `make up` re-seeds them into the new OpenBao |
+| `~/.kruzer/shared/secrets/<name>` | Secrets with the same value in every environment ([Secrets](secrets.md#the-model-the-mac-is-the-source-of-truth)) | Kept: the Mac is the source of truth; `make up` loads them into the new backend |
+| `~/.kruzer/<env>/secrets/<name>` | That environment's secrets: generated, provided and issued | Kept, like `shared/` |
+| `~/.kruzer/.last-backup` | When `make home-backup` last ran (empty) | Kept |
 | `~/.kruzer/local/oauth-callback` | Last sign-in callback URL shown (not sensitive) | Kept: after a recreation, `make up` compares it with the new IP |
 
 If `openbao-init.json` is lost while the cluster is alive, OpenBao's data becomes inaccessible: recreate with `make down && make up`.
+
+### Backup of `~/.kruzer/`
+
+The Mac holds every secret of every environment, so losing it loses all of them (GKE plan §7, D14). Back it up after loading or generating a value (`make up` and `make secret-load` warn when a secrets file is newer than the last backup):
+
+```sh
+make home-backup FILE=/Volumes/<disk>/kruzer-$(date +%F).age        # age asks for a passphrase
+make home-restore-test FILE=/Volumes/<disk>/kruzer-<date>.age       # every file identical?
+```
+
+- The archive is streamed from `tar` straight into `age` with a passphrase: no plaintext copy touches the disk. Put it outside the Mac (an external disk, or a cloud drive: it is encrypted). A backup is never overwritten: give each one a new name.
+- **The passphrase**: let `age` generate it (press Enter at the prompt), and keep it in your password manager, never on the Mac.
+- `make home-restore-test` decrypts into a private temporary folder, compares every file's path, mode and SHA-256 with `~/.kruzer/`, prints only the names that differ, and deletes the folder.
+- To restore on a new Mac: `make home-restore FILE=<path>`. It refuses when `~/.kruzer/` exists, keeps the files' modes and checks `600`/`700` afterwards.
 
 ## Use the platform MCP from Claude Code
 

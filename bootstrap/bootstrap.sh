@@ -6,13 +6,16 @@
 #   2. Argo CD     → first install only (helm template | kubectl apply); then it manages itself
 #   3. repo secret → Argo CD reads this private repo with the deploy key
 #   4. root app    → app of apps, with the infra contract values injected
-#   5. OpenBao     → init, unseal, config and seed (only if enabled in the env)
+#   0. secrets     → generate the missing values on the Mac (scripts/secrets-generate.sh)
+#   5. secrets     → load them from the Mac into the backend: OpenBao (init, unseal, config,
+#                    load) or Secret Manager (infra/gke/secrets-load.sh)
 #   6. wait        → every Application Synced and Healthy
 #   7. secrets     → every ExternalSecret synced (ESO backs off while the backend is sealed)
 # Never prints private keys, tokens or passwords.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/../scripts/lib.sh"
 require_tools ssh-keygen git yq helm kubectl jq
+require_private_secrets
 
 export KUBECONFIG="$KUBECONFIG_FILE"
 [ -f "$KUBECONFIG" ] || die "no kubeconfig at $KUBECONFIG: run 'make infra-up ENV=$ENV' first"
@@ -103,12 +106,13 @@ step_repo_secret() {
 step_root_app() {
   log "Applying root app (env=$ENV, domain=$DOMAIN, revision=$REVISION)"
   REPO_URL="$REPO_URL" REVISION="$REVISION" VALUES_FILE="../clusters/$ENV/values.yaml" \
-  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" \
+  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" GCP="$(yq -o=json -I=0 '.gcp // {}' "$CLUSTER_FILE")" \
     yq '.spec.source.repoURL = strenv(REPO_URL)
         | .spec.source.targetRevision = strenv(REVISION)
         | .spec.source.helm.valueFiles = [strenv(VALUES_FILE)]
         | .spec.source.helm.valuesObject.cluster.domain = strenv(DOMAIN)
-        | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)' \
+        | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)
+        | .spec.source.helm.valuesObject.cluster.gcp = (strenv(GCP) | from_json)' \
       "$REPO_ROOT/bootstrap/root-app.yaml" \
     | kubectl apply --server-side --force-conflicts --field-manager=kruzer-bootstrap -f - >/dev/null
 }
@@ -128,19 +132,27 @@ step_oauth_callback() {
   printf '%s\n' "$callback" > "$last"
 }
 
+# --- 0. Secrets generated on the Mac (plan §7, D14), before anything reads them ------------
+"$REPO_ROOT/scripts/secrets-generate.sh"
+
 step_deploy_key
 step_argocd
 step_repo_secret
 step_root_app
 step_oauth_callback
 
-# --- 5. OpenBao (only where it is the secrets backend) ---------------------------------
-# Argo CD deploys it; init/unseal/config are not Kubernetes resources (plan D5).
-if [ "$(values_cfg '.components.openbao.enabled')" = true ]; then
-  log "Waiting for Argo CD to create OpenBao"
-  for _ in $(seq 90); do kubectl -n openbao get pod openbao-0 >/dev/null 2>&1 && break; sleep 10; done
-  "$REPO_ROOT/scripts/openbao-init.sh"
-fi
+# --- 5. Secrets: from the Mac into the backend (plan §7, D15) ---------------------------
+backend="$(secrets_backend)"   # captured first (lesson 0039)
+case "$backend" in
+  openbao)
+    # Argo CD deploys it; init/unseal/config are not Kubernetes resources (plan D5).
+    log "Waiting for Argo CD to create OpenBao"
+    for _ in $(seq 90); do kubectl -n openbao get pod openbao-0 >/dev/null 2>&1 && break; sleep 10; done
+    "$REPO_ROOT/scripts/openbao-init.sh" ;;
+  gcpsm)
+    # shellcheck disable=SC2119  # no argument: every key of the catalog
+    secrets_load_keys ;;
+esac
 
 # --- 5b. Portal's read-only Argo CD token (phase 1) -------------------------------------
 # Before waiting for the apps: the backstage app's ExternalSecret needs it.

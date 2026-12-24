@@ -8,7 +8,7 @@
 
 ```sh
 brew install --cask multipass
-brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck
+brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck age
 gh auth login          # to register the repo's deploy key
 ```
 
@@ -45,12 +45,7 @@ Kruzer's own identity on GitHub: Backstage reads the catalog and docs and create
    - Repository permissions: **Administration** read and write, **Contents** read and write, **Workflows** read and write, **Metadata** read-only (automatic), **Packages** read-only, **Commit statuses** read-only (TechDocs of private repos, lesson [0032](lessons/0032-private-repos-reveal-app-permissions.md)). Everything else, including organization and account permissions: no access.
    - Where can this GitHub App be installed: **Only on this account**.
 2. On the App's page: note the **App ID**. Do not generate a client secret.
-3. **Private keys → Generate a private key.** Move the downloaded `.pem` out of `Downloads` right away:
-   ```sh
-   mkdir -p ~/.kruzer/secrets && chmod 700 ~/.kruzer/secrets
-   mv ~/Downloads/<app-name>.*.private-key.pem ~/.kruzer/secrets/github-app.pem
-   chmod 600 ~/.kruzer/secrets/github-app.pem
-   ```
+3. **Private keys → Generate a private key.** Load it with `make secret-load` (below) as soon as the environment is up, then delete the download: the loaded copy in `~/.kruzer/shared/secrets/github-app-key` is the one every environment uses.
 4. **Install App** → the organization → **All repositories** (it must see the repos created later). The installation URL ends in the **installation ID**.
 5. Put the App name, App ID and installation ID in `github.app` in `clusters/local/values.yaml`.
 
@@ -72,12 +67,13 @@ GHCR creates every image of the organization as private, so the cluster pulls wi
 With the environment up (`make up`):
 
 ```sh
-make secret-load NAME=github-app-key FILE=~/.kruzer/secrets/github-app.pem
+make secret-load NAME=github-app-key FILE=~/Downloads/<app-name>.<date>.private-key.pem
+rm ~/Downloads/<app-name>.*.private-key.pem
 make secret-load NAME=github-oauth-client-secret    # paste it at the hidden prompt
 make secret-load NAME=ghcr-pull-token               # paste it at the hidden prompt
 ```
 
-Each value goes to its fixed OpenBao path ([Secrets](secrets.md#values-loaded-with-make-secret-load)) and a copy stays in `~/.kruzer/secrets/<name>` (`600`, outside the repo). `make up` re-seeds from those copies after `make down`, so this is done once. Until a value is loaded, `make up` lists it with the command to run.
+Each value is saved on the Mac first (`~/.kruzer/shared/secrets/<name>` or `~/.kruzer/local/secrets/<name>`, mode `600`, outside the repo) and then written to the keys the [catalog](secrets.md#provided-values) lists. `make up` loads them again after `make down`, so this is done once per value. Until a value is loaded, `make up` lists the keys still missing. Then back up `~/.kruzer/` ([Operations](operations.md#backup-of-kruzer)).
 
 ## Check that everything works
 

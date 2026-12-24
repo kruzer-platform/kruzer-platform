@@ -8,7 +8,7 @@ A Mac with Apple Silicon and 16 GB of RAM or more:
 
 ```sh
 brew install --cask multipass
-brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck
+brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck age
 gh auth login
 ```
 

@@ -7,13 +7,21 @@ locals {
   region  = local.cfg.gcp.region
   name    = local.cfg.cluster.name
 
+  # One Secret Manager secret per backend key of the catalog this environment uses (plan §7,
+  # D17). Only the secrets: their values come from the Mac (infra/gke/secrets-load.sh) and
+  # never pass through Terraform, so its state holds none.
+  catalog = yamldecode(file(var.secrets_catalog))
+  secret_keys = toset(distinct(flatten([
+    for s in local.catalog.secrets : [for t in s.targets : t.key] if contains(s.environments, var.environment)
+  ])))
+
   apis = [
     "billingbudgets.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "compute.googleapis.com",
     "container.googleapis.com",
     "iam.googleapis.com",
-    "secretmanager.googleapis.com", # the secrets themselves come with T5 (plan §7)
+    "secretmanager.googleapis.com",
     "serviceusage.googleapis.com",
     "storage.googleapis.com",
   ]
@@ -137,4 +145,29 @@ resource "google_billing_budget" "monthly" {
   }
 
   depends_on = [google_project_service.apis]
+}
+
+# The secrets of the catalog, without versions. infra-destroy deletes them; the Mac keeps the
+# values. Each is billed by its active versions (one, the loader destroys the rest).
+resource "google_secret_manager_secret" "catalog" {
+  for_each = local.secret_keys
+
+  secret_id = each.key
+  labels = {
+    kruzer-store = startswith(each.key, "platform_") ? "platform" : "services"
+  }
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+
+  lifecycle {
+    precondition {
+      # Plain-name parts joined by _ (D16); make lint checks the same in the catalog.
+      condition     = can(regex("^(platform|services)(_[a-z0-9]([-a-z0-9]*[a-z0-9])?){2,}$", each.key))
+      error_message = "catalog keys are platform_<namespace>_<name> or services_<namespace>_<name>, plain-name parts."
+    }
+  }
 }

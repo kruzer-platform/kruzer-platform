@@ -92,7 +92,8 @@ for env_dir in clusters/*/; do
   echo "# ---- env=$env: root chart" >&2
   root="$work/root-$env.yaml"
   helm template root apps -f "$values" --skip-schema-validation \
-    --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" > "$root"
+    --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" \
+    --set "cluster.gcp.project=lint-project" --set "cluster.gcp.location=lint-location-a" --set "cluster.gcp.cluster=lint-cluster" > "$root"
   cat "$root"; echo "---"
 
   # One line per Application: its name.

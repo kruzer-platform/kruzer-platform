@@ -1,38 +1,64 @@
 # Secrets
 
-Values **never** go through Git or a chat. Services only read normal Kubernetes `Secret`s; they do not talk to the backend.
+Values **never** go through Git or a chat. Services only read normal Kubernetes `Secret`s; they do not talk to the backend. Decisions: [ADR 0006](decisions/0006-secrets-eso-neutral-stores.md) and [ADR 0024](decisions/0024-secrets-source-on-the-mac-backend-per-environment.md).
+
+## The model: the Mac is the source of truth
+
+Every secret of every environment lives **on the Mac**, one file per value (mode `600`, folders `700`, no trailing newline). Clusters only hold copies, loaded from the Mac. Losing a cluster loses nothing.
+
+| Folder | Holds |
+|---|---|
+| `~/.kruzer/shared/secrets/<name>` | Values that are the same in every environment (`scope: shared`): the Anthropic key, the GitHub Apps' keys, the GHCR token, Slack |
+| `~/.kruzer/<env>/secrets/<name>` | One environment's values (`scope: env`): every generated value, the OAuth App's secret (one OAuth App per environment), and values only one environment uses |
+
+[`platform/secret-stores/catalog.yaml`](../platform/secret-stores/catalog.yaml) lists every value: its name, scope, the environments that use it, where it comes from and the backend keys it is written to. Scripts read it as data; `make lint` checks it.
+
+- **Generated values** (database passwords, MCP tokens, LiteLLM keys, Grafana's password, the demo message) are created on the Mac by `make up` (`scripts/secrets-generate.sh`), once: it never replaces an existing value.
+- **Provided values** (they come from GitHub, Anthropic, Slack, Cloudflare, Tailscale or smee.io) are loaded by hand with `make secret-load`.
+- **Issued values** (Argo CD's token for the portal) are issued by a component in the cluster; the script that obtains it saves it on the Mac before loading it. A new cluster issues a new one.
+
+`make up`, `make secret-load` and every secrets script refuse a secrets file or folder that others can read, and warn when a secrets file changed after the last [backup](operations.md#backup-of-kruzer).
 
 ## Flow
 
 ```
-backend                     ClusterSecretStore        ExternalSecret            Secret
-(OpenBao locally,     →     platform-secrets    →     (in Git, references   →   (Kubernetes)
- AWS Secrets Manager        service-secrets            only)
- on EKS)
+the Mac                backend                      ClusterSecretStore      ExternalSecret          Secret
+~/.kruzer/…/secrets → (OpenBao on local,       →   platform-secrets   →   (in Git, keys      →   (Kubernetes)
+ make up,              GCP Secret Manager on        service-secrets         only)
+ make secret-load      staging, AWS later)
 ```
 
-- There are two `ClusterSecretStore`s on the same backend. No `ExternalSecret` names the backend: migrating to AWS Secrets Manager changes the stores and touches no service.
+| Environment | Backend | ESO authenticates with |
+|---|---|---|
+| `local` | OpenBao, in the cluster | Kubernetes auth (one role per store) |
+| `staging` | GCP Secret Manager | Workload Identity, no static key (one IAM binding per secret) |
+| `prod` | AWS Secrets Manager, planned | IRSA or Pod Identity |
+
+- There are two `ClusterSecretStore`s on the environment's backend. No `ExternalSecret` names the backend, and the keys are the same everywhere: an `ExternalSecret` is the same file in every environment.
 
   | Store | Usable from | Reads |
   |---|---|---|
-  | **`platform-secrets`** | namespaces **without** the `kruzer.io/service` label (the platform) | `platform/*` |
-  | **`service-secrets`** | namespaces **with** the `kruzer.io/service` label (the services) | `services/*` |
+  | **`platform-secrets`** | namespaces **without** the `kruzer.io/service` label (the platform) | `platform_*` |
+  | **`service-secrets`** | namespaces **with** the `kruzer.io/service` label (the services) | `services_<its namespace>_*` and `services_shared_*` |
 
-- **A service can never read a platform secret.** The store's namespace condition stops it in the cluster, and in the backend each store logs in with its own role, whose policy only covers its own paths (policies in [`platform/openbao/policies/`](../platform/openbao/policies/)). `make verify` checks both directions with a throwaway service namespace.
-- External Secrets logs into OpenBao with its own service account (Kubernetes auth), without static credentials.
+- **A service can never read a platform secret, nor another service's.** The store's namespace condition stops it in the cluster, and the backend enforces it again: on OpenBao each store logs in with its own role, whose policy only covers its own keys ([`platform/openbao/policies/`](../platform/openbao/policies/)); on Secret Manager each secret has one binding, for ESO's ServiceAccount (`platform_*`) or for the service namespace's `default` ServiceAccount (`services_<ns>_*`). `make verify` checks it with a throwaway service namespace.
 
-## Path convention
+## Key convention
 
-| For | Path in the backend |
+Keys have `_` between their parts, on every backend (GCP Secret Manager allows no `/`; Kubernetes names never contain `_`, so it is unambiguous):
+
+| For | Key in the backend |
 |---|---|
-| Platform components | `platform/<namespace>/<name>` (through `platform-secrets`) |
-| Services | `services/<service>/<name>` (through `service-secrets`) |
+| Platform components | `platform_<namespace>_<name>` (through `platform-secrets`) |
+| Services | `services_<service>_<name>` (through `service-secrets`) |
+| Every pod of the cluster | `services_shared_<name>`: only catalog entries marked `clusterWide: true` (today the GHCR pull token) |
 
-The same paths are used in OpenBao and in AWS Secrets Manager.
+Each key holds a JSON object: one field per value (`property` in the `ExternalSecret`), plus fixed fields that are not secret (a database `username`).
 
 ## Using a secret from a component
 
-Add an `ExternalSecret` in Git that references the store and the path. Working example: [`platform/secrets-demo/external-secret.yaml`](../platform/secrets-demo/external-secret.yaml).
+1. Add the value to the catalog (a PR): its name, scope, environments, source and the key and field it goes to.
+2. Add an `ExternalSecret` in Git that references the store and the key. `make lint` fails if a key or field is not in the catalog. Working example: [`platform/secrets-demo/external-secret.yaml`](../platform/secrets-demo/external-secret.yaml).
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -50,52 +76,44 @@ spec:
   data:
     - secretKey: message
       remoteRef:
-        key: platform/demo/example
+        key: platform_demo_example
         property: message
 ```
 
-## Writing a value in OpenBao (local)
+3. On `staging`, `make infra-up ENV=staging` creates the Secret Manager secret and its binding; `make up` (or `make secret-load`) writes the value.
 
-- **UI:** `http://bao.<IP>.nip.io/ui/`, with the root token that `make openbao-token` copies.
-- **CLI:** inside the pod, passing the token and the value through stdin, so they do not end up in the shell history or the process list. First line, the token; then, the value:
+## Loading or changing a value
 
 ```sh
-export KUBECONFIG=~/.kruzer/local/kubeconfig
-{ jq -r .root_token ~/.kruzer/local/openbao-init.json; printf '%s' "<value>"; } \
-  | kubectl -n openbao exec -i openbao-0 -- sh -c \
-    'read -r BAO_TOKEN; export BAO_TOKEN; bao kv put -mount=secret platform/<namespace>/<name> <key>=-'
+make secret-load ENV=<env> NAME=<name> [FILE=<path>]
 ```
 
-External Secrets brings it into the `Secret` on the `ExternalSecret`'s next refresh.
+- For a **provided** value, the new value comes from `FILE`, from a hidden prompt, or from stdin. It is saved on the Mac first (in `shared/` or `<env>/` by the catalog's scope), then written to every key that holds it. It is never printed.
+- For a **generated** or **issued** value it takes no input: it loads the Mac's file again (to bring a backend back to the Mac's value).
+- On `staging` the loader compares by hash and adds a Secret Manager version only when the value changed, keeps one active version per secret, and resyncs the `ExternalSecret`s that read it.
 
-## Secrets created by `make up`
+To rotate a generated value: delete its file on the Mac, run `make up ENV=<env>`. Grafana only reads the admin password on its first start; after changing it, restart the Grafana pod.
 
-Only if they do not exist yet; it never overwrites a value:
+## Provided values
 
-| Path | Content |
-|---|---|
-| `platform/monitoring/grafana-admin` | User and random password of the Grafana admin |
-| `platform/demo/example` | Non-sensitive example value (`make verify` rewrites it to test the flow) |
+How to create them: [Getting started](getting-started.md#one-time-github-setup-from-phase-1) and [Agents setup](agents/setup.md). The full list, with the keys each one goes to, is the catalog.
 
-## Values loaded with `make secret-load`
-
-Values that cannot be generated (they come from GitHub, Anthropic, Slack or smee.io) are loaded by hand, once, with `make secret-load NAME=<name> [FILE=<path>]`. The value comes from the file or from a hidden prompt, is never printed, and goes only to these paths (the list lives in `PROVIDED_SECRETS`, in [`scripts/lib.sh`](../scripts/lib.sh)):
-
-| Name | Path in the backend | Key | What it is |
+| Name | Scope | Environments | What it is |
 |---|---|---|---|
-| `github-app-key` | `platform/backstage/github-app`, `platform/argocd/github-app` | `private-key` | Private key of the GitHub App |
-| `github-oauth-client-secret` | `platform/backstage/github-oauth` | `client-secret` | Client secret of the OAuth App (portal sign-in) |
-| `ghcr-pull-token` | `platform/registry/ghcr-pull`, `services/shared/ghcr-pull` | `token` | Classic token with only `read:packages`, to pull images from GHCR. Two paths, one per store: every namespace labelled `kruzer.io/registry-pull=true` gets it as the `ghcr-pull` Secret |
-| `anthropic-api-key` | `platform/litellm/anthropic` | `api-key` | Anthropic API key with prepaid credit (phase 2). Only LiteLLM reads it; agents get LiteLLM virtual keys, never this one |
-| `slack-bot-token` | `services/kruzer-agent-runtime/slack-bot` | `token` | Bot token (`xoxb-…`) of the Slack app "Kruzer" |
-| `slack-app-token` | `services/kruzer-agent-runtime/slack-app` | `token` | App-level token (`xapp-…`, `connections:write`) for Socket Mode |
-| `smee-url` | `services/kruzer-agent-runtime/smee` | `url` | smee.io channel that relays the `kruzer-agents` App's webhooks to the runtime (a capability URL) |
-| `agents-webhook-secret` | `services/kruzer-agent-runtime/github-webhook` | `secret` | Secret to verify the `kruzer-agents` App's webhook signatures |
-| `agents-app-key` | `services/kruzer-agent-runtime/github-app` | `private-key` | Private key of the `kruzer-agents` App; only the runtime reads it, and it never reaches an agent's sandbox |
+| `github-app-key` | shared | local, staging | Private key of the GitHub App |
+| `ghcr-pull-token` | shared | local, staging | Classic token with only `read:packages`, to pull images from GHCR. Two keys, one per store: every namespace labelled `kruzer.io/registry-pull=true` gets it as the `ghcr-pull` Secret |
+| `anthropic-api-key` | shared | local, staging | Anthropic API key with prepaid credit. Only LiteLLM reads it; agents get LiteLLM virtual keys, never this one |
+| `slack-bot-token`, `slack-app-token` | shared | local, staging | Tokens of the Slack app "Kruzer" (bot, and app-level for Socket Mode). When two environments run the runtime at once, each gets its own Slack app and these move to the per-environment folders |
+| `agents-webhook-secret` | shared | local, staging | Secret to verify the `kruzer-agents` App's webhook signatures |
+| `agents-app-key` | shared | local, staging | Private key of the `kruzer-agents` App; only the runtime reads it, and it never reaches an agent's sandbox |
+| `github-oauth-client-secret` | env | local, staging | Client secret of the environment's OAuth App (portal sign-in) |
+| `smee-url` | env | local | smee.io channel that relays the `kruzer-agents` App's webhooks to the runtime (a capability URL) |
+| `cloudflare-api-token` | env | staging | Cloudflare token with DNS edit on the zone (cert-manager, external-dns) |
+| `tailscale-oauth-client-id`, `tailscale-oauth-client-secret` | env | staging | OAuth client of the Tailscale operator |
 
-A copy of each value stays in `~/.kruzer/secrets/<name>` (`600`, outside the repo). `make down` keeps that folder and `make up` re-seeds any missing path from it. To rotate a value, load it again with the same command. How to create them (the phase 2 names: [Agents setup](agents/setup.md)): [Getting started](getting-started.md#one-time-github-setup-from-phase-1).
+## OpenBao on `local`
 
-Grafana only reads the admin password on its first start. If it is changed in OpenBao, the Grafana pod has to be restarted.
+`make up` initializes and unseals OpenBao (Shamir, one key; `make unseal` after a VM restart) and loads every key from the Mac. To look at it: `http://bao.<IP>.nip.io/ui/`, with the root token that `make openbao-token` copies. Change values through `make secret-load`, not in OpenBao: the Mac is the source of truth, and the next `make up` puts the Mac's value back.
 
 ## Rules
 

@@ -1,0 +1,222 @@
+# Every secret value of the platform, by name (plan §7, D14–D17, ADR 0024). Data only:
+# scripts and make lint read it, nothing renders it.
+#
+# The Mac is the source of truth: each value is one file, mode 600, no trailing newline:
+#   scope shared → ~/.kruzer/shared/secrets/<name>   (the same value in every environment)
+#   scope env    → ~/.kruzer/<env>/secrets/<name>    (one value per environment)
+# Clusters only hold copies, loaded by make up and make secret-load ENV=<env> NAME=<name>.
+#
+# Fields:
+#   name          plain name (lowercase letters, digits, inner -): the file name
+#   scope         shared | env
+#   environments  the environments that use it; loaders, Terraform and checks filter on it
+#   source        provided (Juank loads it) | generated (on the Mac, with generator) |
+#                 issued (a component in the cluster issues it; saved on the Mac first)
+#   generator     password | token | litellm-key | demo (a fixed set; any other name fails)
+#   clusterWide   true only for values every pod of the cluster may read (services_shared_*)
+#   targets       backend keys and the field the value is written to. A key is
+#                 <store>_<namespace>_<name> with _ between parts (D16): platform_* for the
+#                 platform-secrets store, services_<namespace>_* and services_shared_* for
+#                 service-secrets. Several values may share a key (one field each).
+#                 fixed: fields that are not secret, written next to it.
+#   description   what it is, for people
+secrets:
+  # --- Provided, the same in every environment ---------------------------------------
+  - name: github-app-key
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: Private key of the GitHub App (portal catalog, Argo CD repo-creds)
+    targets:
+      - { key: platform_backstage_github-app, property: private-key }
+      - { key: platform_argocd_github-app, property: private-key }
+  - name: ghcr-pull-token
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    clusterWide: true
+    description: Classic token with only read:packages, to pull images from GHCR
+    targets:
+      - { key: platform_registry_ghcr-pull, property: token }
+      - { key: services_shared_ghcr-pull, property: token }
+  - name: anthropic-api-key
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: Anthropic API key with prepaid credit; only LiteLLM reads it
+    targets:
+      - { key: platform_litellm_anthropic, property: api-key }
+  - name: slack-bot-token
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: Bot token of the Slack app "Kruzer" (per environment once two run at once)
+    targets:
+      - { key: services_kruzer-agent-runtime_slack-bot, property: token }
+  - name: slack-app-token
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: App-level token for Socket Mode (per environment once two run at once)
+    targets:
+      - { key: services_kruzer-agent-runtime_slack-app, property: token }
+  - name: agents-webhook-secret
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: Secret that verifies the kruzer-agents App's webhook signatures
+    targets:
+      - { key: services_kruzer-agent-runtime_github-webhook, property: secret }
+  - name: agents-app-key
+    scope: shared
+    environments: [local, staging]
+    source: provided
+    description: Private key of the kruzer-agents App; only the runtime reads it
+    targets:
+      - { key: services_kruzer-agent-runtime_github-app, property: private-key }
+
+  # --- Provided, one per environment ---------------------------------------------------
+  - name: github-oauth-client-secret
+    scope: env
+    environments: [local, staging]
+    source: provided
+    description: Client secret of the environment's OAuth App (portal sign-in)
+    targets:
+      - { key: platform_backstage_github-oauth, property: client-secret }
+  - name: smee-url
+    scope: env
+    environments: [local]
+    source: provided
+    description: smee.io channel that relays the kruzer-agents App's webhooks to the runtime
+    targets:
+      - { key: services_kruzer-agent-runtime_smee, property: url }
+  - name: cloudflare-api-token
+    scope: env
+    environments: [staging]
+    source: provided
+    description: Cloudflare token with DNS edit on the zone (cert-manager DNS-01, external-dns)
+    targets:
+      - { key: platform_cert-manager_cloudflare, property: api-token }
+      - { key: platform_external-dns_cloudflare, property: api-token }
+  - name: tailscale-oauth-client-id
+    scope: env
+    environments: [staging]
+    source: provided
+    description: OAuth client ID of the Tailscale operator
+    targets:
+      - { key: platform_tailscale_operator-oauth, property: client-id }
+  - name: tailscale-oauth-client-secret
+    scope: env
+    environments: [staging]
+    source: provided
+    description: OAuth client secret of the Tailscale operator
+    targets:
+      - { key: platform_tailscale_operator-oauth, property: client-secret }
+
+  # --- Generated on the Mac, one per environment -------------------------------------
+  - name: grafana-admin-password
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: password
+    description: Password of the Grafana admin
+    targets:
+      - { key: platform_monitoring_grafana-admin, property: admin-password, fixed: { admin-user: admin } }
+  - name: demo-message
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: demo
+    description: Non-sensitive example value (make verify follows it through the flow)
+    targets:
+      - { key: platform_demo_example, property: message }
+  - name: backstage-postgres-password
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: password
+    description: Password of the portal's Postgres role (CloudNativePG creates it)
+    targets:
+      - { key: platform_backstage_postgres, property: password, fixed: { username: backstage } }
+  - name: backstage-mcp-token
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: token
+    description: Static token of the platform MCP for people (Claude Code)
+    targets:
+      - { key: platform_backstage_mcp-token, property: token }
+  - name: mcp-agents-token
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: token
+    description: Static token of the platform MCP for the sandboxes (meant read-only)
+    targets:
+      - { key: platform_backstage_mcp-agents-token, property: token }
+      - { key: services_agent-runs_mcp-token, property: token }
+  - name: mcp-runtime-token
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: token
+    description: Static token of the platform MCP for the agent runtime
+    targets:
+      - { key: platform_backstage_mcp-runtime-token, property: token }
+      - { key: services_kruzer-agent-runtime_mcp-token, property: token }
+  - name: litellm-postgres-password
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: token   # hex: the password goes inside a URL
+    description: Password of LiteLLM's Postgres role
+    targets:
+      - { key: platform_litellm_postgres, property: password, fixed: { username: litellm } }
+  - name: litellm-master-key
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: litellm-key
+    description: LiteLLM's master key
+    targets:
+      - { key: platform_litellm_master-key, property: key }
+  # One virtual key per agent (platform/litellm/values.yaml; make lint checks the list).
+  - name: litellm-key-create-pr
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: litellm-key
+    description: LiteLLM virtual key of the create-pr agent
+    targets:
+      - { key: platform_litellm_keys_create-pr, property: key }
+      - { key: services_agent-runs_litellm-create-pr, property: key }
+      - { key: services_kruzer-agent-runtime_litellm-create-pr, property: key }
+  - name: litellm-key-review-pr
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: litellm-key
+    description: LiteLLM virtual key of the review-pr agent
+    targets:
+      - { key: platform_litellm_keys_review-pr, property: key }
+      - { key: services_agent-runs_litellm-review-pr, property: key }
+      - { key: services_kruzer-agent-runtime_litellm-review-pr, property: key }
+  - name: litellm-key-create-service
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: litellm-key
+    description: LiteLLM virtual key of the create-service agent
+    targets:
+      - { key: platform_litellm_keys_create-service, property: key }
+      - { key: services_agent-runs_litellm-create-service, property: key }
+      - { key: services_kruzer-agent-runtime_litellm-create-service, property: key }
+
+  # --- Issued by a component in the cluster -------------------------------------------
+  - name: argocd-backstage-token
+    scope: env
+    environments: [local, staging]
+    source: issued
+    description: API token of Argo CD's read-only account "backstage" (the portal reads it)
+    targets:
+      - { key: platform_backstage_argocd-token, property: token }

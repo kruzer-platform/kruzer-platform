@@ -53,31 +53,13 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make up ENV=local` and `make lint` still pass unchanged. `make check-tools ENV=staging` fails with `terraform` removed from `PATH` (seen once), and `ENV=local` does not ask for it.
     - `grep -rn gcloud Makefile scripts/ apps/ platform/ bootstrap/` finds nothing (criterion 3).
 
-## PR 3 — `kruzer-platform` · `infra/gke-platform`
+## PR 3a — `kruzer-platform` · `infra/gke-secrets`
 
-- [ ] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
-  - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds").
-  - New generic components, each with an `enabled` toggle and off on `local`:
-    - `cert-manager`, with the `ClusterIssuer`, the wildcard `Certificate` and the Cloudflare token via ExternalSecret.
-    - `external-dns` (Cloudflare, domain filter, owner ID).
-    - `tailscale` (the operator, with its OAuth client via ExternalSecret).
-  - Traefik on `staging`: the `websecure` default entrypoint on the Tailscale Service, `web` redirects, the `webhooks` entrypoint on the public Service (static IP, GitHub hook ranges), the default `TLSStore`, and HSTS.
-  - The portability lint gains the GKE patterns.
-  - `reservedNamespaces` of the `services` AppProject gains `cert-manager`, `external-dns`, `tailscale`, `shared` and GKE's system namespaces (plan §7). A `make lint` check: every namespace of a platform app is reserved. A `make verify` check: every unlabelled namespace on the cluster is reserved. Both checks match globs (`kube-*`, `gke-*`, `gmp-*`) and count `platformComponents` as reserved, as the AppProject template does. Each seen failing once on a planted namespace (amended 2026-12-22).
-  - New catalog entries (T5 creates the catalog; amended 2026-12-22): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
-  - `docs/operations.md` gets the Tailscale ACL snippet for S3.
-  - Verify:
-    - `make lint` passes. A `networking.gke.io` line planted in `platform/` fails the lint (seen once).
-    - On `local`: `make up` and `make verify` still pass, and the new apps are absent.
-    - On `staging`, Argo CD shows `cert-manager`, `external-dns`, `tailscale` `Synced`/`Healthy`.
-    - No Mac workaround in staging: `grep -rnE 'lease-duration|renew-deadline|retry-period|snapshot-controller|[iI]nterval: 60s' clusters/staging/ infra/gke/` finds nothing (seen failing once on a planted `--leader-election-lease-duration` line), and the rendered Prometheus on `staging` has `scrapeInterval: 30s`.
-    - The certificate is `Ready` and issued by Let's Encrypt (`openssl s_client` on `argocd.staging.<domain>` from the Mac on the tailnet).
-    - `dig +short argocd.staging.<domain>` returns a `100.x` address, and `dig hooks.staging.<domain>` returns the static IP.
-    - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
-    - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
+Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the Cloudflare token, the Tailscale OAuth client) need a secrets store on `staging`, which T5 creates; and T5 also changes `local` (the `~/.kruzer/` layout, OpenBao's keys), so it is reviewed on its own.
 
 - [ ] **T5 — Secrets: the Mac as source of truth, Secret Manager on `staging`** (plan §7, D14–D17, ADR 0024; amended on 2026-12-22, replaces "OpenBao auto-unseal and the forced ESO resync")
   - **The catalog**: `platform/secret-stores/catalog.yaml` with every value of the 2026-12-22 inventory (plan §7) plus the staging-only ones. `scripts/lib.sh` reads it, replacing `PROVIDED_SECRETS`. `make lint` checks that every `ExternalSecret`'s `remoteRef.key` is a catalog target, and that no name or key part has `_`.
+  - Staging-only catalog entries (moved from T4 on 2026-12-23): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
   - **The layout on the Mac**: a one-time script moves `~/.kruzer/secrets/*` to `~/.kruzer/shared/secrets/` or `~/.kruzer/local/secrets/` by the catalog's `scope`. It prints names only and refuses to overwrite a file. `make up` and `make secret-load` refuse group- or world-readable secrets files or folders.
   - **Generation on the Mac**: `scripts/secrets-generate.sh` (run by `make up`). `openbao-init.sh` stops generating and only loads from the files; it keeps Shamir and `make unseal` for `local`. `argocd-backstage-token.sh` saves the issued token on the Mac before loading it.
   - **Flat keys (D16)** in every `ExternalSecret`, in the catalog and in the local OpenBao (paths and both policies). `make up ENV=local` writes the new keys from the Mac, and the old paths are deleted once every `ExternalSecret` is `Ready` on the new ones.
@@ -93,7 +75,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - **The catalog** (each seen failing once on a planted entry): `make lint` passes, and fails on an `ExternalSecret` key outside the catalog, on a name or key part with `_`, on a name that is not a plain name (`../x`, `-x`), and on a `services_shared_*` target whose entry is not `clusterWide: true`. `secrets-generate.sh` fails on an unknown generator name.
     - **Generation**: a second `secrets-generate.sh` run leaves every file's SHA-256 unchanged (it never replaces a value). A value typed at `make secret-load`'s prompt is in `~/.kruzer/<env>/secrets/<name>` with mode 600 before it reaches the backend.
     - **`local`**: `make up` and `make verify` pass; `bao kv list` shows only flat keys; `make unseal` still works.
-    - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's payload equals that of the payload rebuilt from the Mac's files (`jq -n -cS --rawfile`), the loader's own comparison. Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
+    - **`staging`'s values**: Secret Manager holds every catalog target (`gcloud secrets list`, names only). For each target, the SHA-256 of the latest version's payload equals that of the payload rebuilt from the Mac's files (`jq -n -cS --rawfile`), the loader's own comparison. Targets whose values reach the Mac in a later task have no version yet and are named by the loader as not loaded (amended 2026-12-23: `platform_backstage_github-oauth` waits for S4, `platform_backstage_argocd-token` for the portal on `staging` in T4). Each generated value of `staging` differs from `local`'s by hash; the shared values are equal by hash. A second `make up ENV=staging` adds no version (`gcloud secrets versions list` counts before and after).
     - **IAM**: no project-wide Secret Manager role (`gcloud projects get-iam-policy` has no `secretmanager` binding). Each secret's policy names only its store's or its service's principal (`gcloud secrets get-iam-policy`, a sample of each kind). `gcloud container clusters list` in the project shows exactly one cluster.
     - **Criterion 6**: every `ExternalSecret` on `staging` is `Ready`. With ESO scaled to 0, a new version of the demo secret (its `ExternalSecret` refreshes every minute) is written straight to Secret Manager; ESO is scaled back, and the Kubernetes Secret holds the new value (by hash) within its `refreshInterval` plus 2 min, with no other command. Every `ExternalSecret` is `Ready` after the restart. The test ends with `make secret-load ENV=staging NAME=demo-message`, which brings back the Mac's value and leaves one enabled version. (ESO does not refetch on restart: an hourly one picks up a change within its hour.)
     - **A change loaded from the Mac**: a value changed with `make secret-load ENV=staging` reaches its Kubernetes Secret (by hash) within 2 min, because the loader forces a resync. Seen failing once with the resync step skipped (the Secret keeps the old value past 2 min). Each secret keeps one enabled version (`gcloud secrets versions list --filter=state=ENABLED`).
@@ -104,6 +86,31 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
       - the same check on `local` still gets 403 from OpenBao.
     - **Terraform's state holds no value**: for both `foundation/` and `cluster/`, `terraform state pull | grep -cFf ~/.kruzer/staging/secrets/<name>` is 0 for a sample of non-empty, single-line values (generated passwords and tokens). The pattern comes from the file, `-c` prints only a count, and the state never reaches the terminal. Seen failing once on a scratch state holding a planted test value.
     - **The backup** 👤: Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` changes after the backup (seen once). `make home-restore` into a temporary `HOME` gives the same file list, modes and hashes. It refuses when `~/.kruzer/` exists (seen once). `make up` warns about a secrets file newer than `.last-backup` (seen once with `touch`).
+
+## PR 3b — `kruzer-platform` · `infra/gke-platform`
+
+- [ ] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
+  - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds"). It builds on T5's minimal overlay (Argo CD, ESO, the stores, the demo) and removes `overrides/argocd.yaml`, which turns Argo CD's Ingress off until there is an ingress controller (amended 2026-12-23).
+  - New generic components, each with an `enabled` toggle and off on `local`:
+    - `cert-manager`, with the `ClusterIssuer`, the wildcard `Certificate` and the Cloudflare token via ExternalSecret.
+    - `external-dns` (Cloudflare, domain filter, owner ID).
+    - `tailscale` (the operator, with its OAuth client via ExternalSecret).
+  - Traefik on `staging`: the `websecure` default entrypoint on the Tailscale Service, `web` redirects, the `webhooks` entrypoint on the public Service (static IP, GitHub hook ranges), the default `TLSStore`, and HSTS.
+  - The portability lint gains the GKE patterns.
+  - `reservedNamespaces` of the `services` AppProject gains `cert-manager`, `external-dns`, `tailscale`, `shared` and GKE's system namespaces (plan §7). A `make lint` check: every namespace of a platform app is reserved. A `make verify` check: every unlabelled namespace on the cluster is reserved. Both checks match globs (`kube-*`, `gke-*`, `gmp-*`) and count `platformComponents` as reserved, as the AppProject template does. Each seen failing once on a planted namespace (amended 2026-12-22).
+  - Uses T5's catalog entries `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (moved to T5 on 2026-12-23).
+  - `docs/operations.md` gets the Tailscale ACL snippet for S3.
+  - The portal's tool links (`apps/templates/backstage.yaml`: `ARGOCD_URL`, `GRAFANA_URL`, `OPENBAO_URL`) take their scheme from the contract's `tls`, and `OPENBAO_URL` is not set where OpenBao is off (amended 2026-12-23: they were hardcoded `http://`).
+  - Verify:
+    - `make lint` passes. A `networking.gke.io` line planted in `platform/` fails the lint (seen once).
+    - On `local`: `make up` and `make verify` still pass, and the new apps are absent.
+    - On `staging`, Argo CD shows `cert-manager`, `external-dns`, `tailscale` `Synced`/`Healthy`.
+    - No Mac workaround in staging: `grep -rnE 'lease-duration|renew-deadline|retry-period|snapshot-controller|[iI]nterval: 60s' clusters/staging/ infra/gke/` finds nothing (seen failing once on a planted `--leader-election-lease-duration` line), and the rendered Prometheus on `staging` has `scrapeInterval: 30s`.
+    - The certificate is `Ready` and issued by Let's Encrypt (`openssl s_client` on `argocd.staging.<domain>` from the Mac on the tailnet).
+    - `dig +short argocd.staging.<domain>` returns a `100.x` address, and `dig hooks.staging.<domain>` returns the static IP.
+    - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
+    - On `staging`, the rendered portal Deployment has `https://` Argo CD and Grafana URLs and no `OPENBAO_URL`; on `local` the three are unchanged (`helm template` diff).
+    - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
@@ -124,6 +131,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
+    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). The sandboxes run as `agent-runs/default`, the principal of every `services_agent-runs_*` secret (all agents' LiteLLM keys, the MCP token) and, through the cluster's `principalSet`, of the GHCR token: only the egress policy keeps them from those secrets (T5's security review; plan §17).
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.

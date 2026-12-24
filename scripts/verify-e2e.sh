@@ -12,7 +12,7 @@
 #
 # While it waits, it checks the services rule with the agents' App (kruzer-agents): a
 # direct push to main is refused, and the App's approval alone does not merge. The App's
-# key is read from the local copy that make secret-load keeps (~/.kruzer/secrets).
+# key is read from its file on the Mac (~/.kruzer/shared/secrets/, GKE plan §7).
 #
 # Cleanup follows ADR 0016: only reversible steps. The kruzer-service topic is removed
 # (Argo CD prunes the service), the repo is archived, its namespace and catalog entry
@@ -33,7 +33,7 @@ case "$WITH_MCP" in true|false) ;; *) die "WITH_MCP must be true or false" ;; es
 APPROVAL_WAIT="${APPROVAL_WAIT:-1800}"
 AGENTS_APP_ID="$(values_cfg '.github.agentsApp.id')"
 AGENTS_APP_INSTALLATION="$(values_cfg '.github.agentsApp.installationId')"
-AGENTS_APP_KEY="$SECRETS_DIR/agents-app-key"
+AGENTS_APP_KEY="$(secret_file agents-app-key)"
 [ -s "$AGENTS_APP_KEY" ] || die "no local copy of the agents' App key: make secret-load NAME=agents-app-key FILE=<pem>"
 
 NAME="e2e-$(date +%s)"

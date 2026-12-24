@@ -3,7 +3,7 @@
 # is decided here, in Git; how it behaves is in the runtime's agents/<name>.yaml.
 
 # Must match platform/litellm/values.yaml (make lint checks it): each gets its LiteLLM key
-# in agent-runs, from services/agent-runs/litellm-<name>.
+# in agent-runs, from services_agent-runs_litellm-<name>.
 agents:
   - name: create-pr
     egress: []          # extra FQDNs this agent may reach, beyond the base policy
