@@ -57,7 +57,7 @@ Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 
 
 Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the Cloudflare token, the Tailscale OAuth client) need a secrets store on `staging`, which T5 creates; and T5 also changes `local` (the `~/.kruzer/` layout, OpenBao's keys), so it is reviewed on its own.
 
-- [ ] **T5 — Secrets: the Mac as source of truth, Secret Manager on `staging`** (plan §7, D14–D17, ADR 0024; amended on 2026-12-22, replaces "OpenBao auto-unseal and the forced ESO resync")
+- [x] **T5 — Secrets: the Mac as source of truth, Secret Manager on `staging`** (plan §7, D14–D17, ADR 0024; amended on 2026-12-22, replaces "OpenBao auto-unseal and the forced ESO resync")
   - **The catalog**: `platform/secret-stores/catalog.yaml` with every value of the 2026-12-22 inventory (plan §7) plus the staging-only ones. `scripts/lib.sh` reads it, replacing `PROVIDED_SECRETS`. `make lint` checks that every `ExternalSecret`'s `remoteRef.key` is a catalog target, and that no name or key part has `_`.
   - Staging-only catalog entries (moved from T4 on 2026-12-23): `cloudflare-api-token`, `tailscale-oauth-client-id` and `tailscale-oauth-client-secret` (scope `env`, `staging` only). `github-oauth-client-secret` becomes per environment.
   - **The layout on the Mac**: a one-time script moves `~/.kruzer/secrets/*` to `~/.kruzer/shared/secrets/` or `~/.kruzer/local/secrets/` by the catalog's `scope`. It prints names only and refuses to overwrite a file. `make up` and `make secret-load` refuse group- or world-readable secrets files or folders.
@@ -82,10 +82,21 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - **Isolation** (seen once each, with a binding added and then removed):
       - an `ExternalSecret` planted in a service namespace naming a `platform_*` key, then another service's key, is not `Ready`, with a permission error in ESO's logs;
       - a pod in that namespace calling Secret Manager directly with a token from the metadata server is refused for both;
-      - a sandbox pod in `agent-runs` cannot reach the metadata server;
+      - ~~a sandbox pod in `agent-runs` cannot reach the metadata server~~ (moved to T7 on 2026-12-23: the minimal overlay has no `agent-runs`);
       - the same check on `local` still gets 403 from OpenBao.
     - **Terraform's state holds no value**: for both `foundation/` and `cluster/`, `terraform state pull | grep -cFf ~/.kruzer/staging/secrets/<name>` is 0 for a sample of non-empty, single-line values (generated passwords and tokens). The pattern comes from the file, `-c` prints only a count, and the state never reaches the terminal. Seen failing once on a scratch state holding a planted test value.
     - **The backup** 👤: Juank runs `make home-backup FILE=…` and then `make home-restore-test FILE=…`, which reports every file identical. The restore test fails when a file of `~/.kruzer/` changes after the backup (seen once). `make home-restore` into a temporary `HOME` gives the same file list, modes and hashes. It refuses when `~/.kruzer/` exists (seen once). `make up` warns about a secrets file newer than `.last-backup` (seen once with `touch`).
+
+## PR 3c — `kruzer-platform` · `infra/sandbox-identity`
+
+- [ ] **T5b — The sandboxes' own ServiceAccount** ([ADR 0025](../../docs/decisions/0025-sandbox-service-account.md); Juank's decision of 2026-12-23, before T7)
+  - `platform/agents`: ServiceAccount `agent-sandbox` in `agent-runs` (`sandbox.serviceAccount`), token not mounted, nothing bound to it.
+  - `make verify` (agents section): every pod in `agent-runs` runs as `agent-sandbox` with no token (passes while no run exists); and the account reads no Secret. Its token is not mounted; in every namespace, `kubectl auth can-i --list` shows only the three self-review rules every account gets, so a grant on Secrets, pods, exec or tokens fails it (`--all-namespaces` alone only sees cluster-wide grants, found when the first version passed with a planted RoleBinding); the name is checked as plain before it reaches kubectl (lint and verify); no OpenBao role names it (every role listed, not a fixed list) and each refuses its token, while `agent-runs/default` still logs in before and after (the positive control). On `gcpsm` the Secret Manager side shows as a KNOWN GAP warning (`services_shared_*` through the `principalSet`).
+  - Records: ADR 0025, the "Agent isolation" section of `docs/architecture.md`, phase 2 plan D9 (amended), GKE plan §17.
+  - Later, in `kruzer-agent-runtime`: its Job spec sets `serviceAccountName: agent-sandbox` when it is built.
+  - Verify:
+    - `make verify ENV=local` passes, including the new check.
+    - The checks were seen failing once on each planted fault (then removed): a RoleBinding that lets `agent-sandbox` get Secrets in `agent-runs`; one that only allows `create pods/exec`; a new OpenBao role naming `agent-sandbox`; OpenBao's `external-secrets-services` role widened to `agent-sandbox`; a pod in `agent-runs` running as `default`.
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
@@ -131,7 +142,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
-    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). The sandboxes run as `agent-runs/default`, the principal of every `services_agent-runs_*` secret (all agents' LiteLLM keys, the MCP token) and, through the cluster's `principalSet`, of the GHCR token: only the egress policy keeps them from those secrets (T5's security review; plan §17).
+    - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). But the cluster's `principalSet` still covers it for `services_shared_*` (the GHCR token), so the block is what keeps it from that secret (plan §17). On `staging`, also check that no Secret Manager binding names `agent-sandbox`. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.

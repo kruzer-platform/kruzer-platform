@@ -316,11 +316,15 @@ fi
 if [ -f platform/agents/values.yaml ] && [ -f platform/litellm/values.yaml ]; then
   # Lists read first: a failing yq inside <(...) would pass silently.
   sandbox_agents="$(yq -r '.agents[].name' platform/agents/values.yaml | sort)"
+  sandbox_sa="$(yq -r '.sandbox.serviceAccount // ""' platform/agents/values.yaml)"
   keyed_agents="$(yq -r '.agents[].name' platform/litellm/values.yaml | sort)"
   no_key="$(comm -23 <(printf '%s\n' "$sandbox_agents") <(printf '%s\n' "$keyed_agents"))"
   if [ -z "$sandbox_agents" ] || [ -z "$keyed_agents" ]; then
     fail "could not read the agents of platform/agents or platform/litellm"
-  elif bad_names="$(grep -Ev '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' <<<"$sandbox_agents
+  elif ! [[ $sandbox_sa =~ $PLAIN_NAME_RE ]]; then
+    # make verify passes it to kubectl as an argument: '--server=…' would be a flag (lesson 0035).
+    fail "platform/agents sandbox.serviceAccount must be a plain name (a-z, 0-9, -): '$sandbox_sa'"
+  elif bad_names="$(grep -Ev -- "$PLAIN_NAME_RE" <<<"$sandbox_agents
 $keyed_agents")"; then
     # make verify puts these names into commands run with the OpenBao root token (ADR 0023).
     fail "agent names must be plain (a-z, 0-9, -): $(tr '\n' ' ' <<<"$bad_names")"
@@ -329,7 +333,7 @@ $keyed_agents")"; then
   elif no_entry="$(comm -23 <(awk '{ print "litellm-key-" $0 }' <<<"$keyed_agents" | sort) <(yq -r '.secrets[].name' "$CATALOG" | sort))" && [ -n "$no_entry" ]; then
     fail "agents without a catalog entry (platform/secret-stores/catalog.yaml): $(tr '\n' ' ' <<<"$no_entry")"
   else
-    pass "every sandbox agent has a LiteLLM key; agent names are plain"
+    pass "every sandbox agent has a LiteLLM key; agent and sandbox account names are plain"
   fi
 fi
 
