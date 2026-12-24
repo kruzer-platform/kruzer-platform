@@ -20,15 +20,18 @@ Network policies only add permissions: a pod may do whatever any policy that sel
 
 The third option. Juank decided on 2026-12-24 that the platform owns the policy and that services may reach DNS and the internet; the mechanism is Claude's proposal, approved by Juank's merge of the plan's amendment (D20).
 
-- A `CiliumClusterwideNetworkPolicy` in `platform/services` selects every pod in a namespace with the label `kruzer.io/service`, which the ApplicationSet sets. Both directions are denied by default.
-- **Ingress**: only from Traefik's and Prometheus' pods.
-- **Egress**: cluster DNS, and public IPv4 addresses on TCP 443. Private, link-local (the metadata server) and carrier-grade NAT (the tailnet) ranges are excluded. Other namespaces, the nodes and the Kubernetes API are not reachable.
-- **Service repos cannot widen it**: the `services` and `platform-components` AppProjects refuse `NetworkPolicy` and every `cilium.io` kind.
-- **Exceptions live in this repo**, next to what needs them. The first is `kruzer-agent-runtime`: results from the sandboxes, and the Kubernetes API to launch their Jobs.
+- **The policy**: a `CiliumClusterwideNetworkPolicy` in `platform/services` selects every pod in a namespace with the label `kruzer.io/service`, **except `agent-runs`**, which has that label for its secrets and its own, stricter policy ([phase 2](../../specs/phase-2/plan.md)). Both directions are denied by default.
+  - Ingress: only from Traefik's and Prometheus' pods, matched by namespace and pod labels.
+  - Egress: cluster DNS, and public IPv4 addresses on TCP 443. Private, link-local (the metadata server) and carrier-grade NAT (the tailnet) ranges are excluded with `except`, never with a deny rule: in Cilium a deny beats every allow, exceptions included.
+- **Service repos cannot get around it.** A policy alone does not stop that, so two controls go with it:
+  - The `services` and `platform-components` AppProjects refuse `NetworkPolicy` and every `cilium.io` kind.
+  - Admission (`ValidatingAdmissionPolicy` and Pod Security, both built into Kubernetes): a namespace that is not reserved for the platform must carry `kruzer.io/service` with its own name and Pod Security `restricted`. In those namespaces, Services are `ClusterIP` without `externalIPs`, and Ingresses use the class `traefik`. So no pod runs unselected, or with `hostNetwork` (the node's identity, which no pod policy covers), and nothing opens another way in.
+- **Exceptions live in this repo**, next to what needs them, and are cluster-wide policies too: the namespace may not exist yet. The first is `kruzer-agent-runtime`: results from the sandboxes, and the Kubernetes API to launch their Jobs.
 
 ## Consequences
 
 - Existing repos are covered with no change, and the template gains nothing to maintain.
 - A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. The same for an external API on a port other than 443.
 - Outbound 443 to any public host stays open: it does not stop a compromised service from sending its own data out. Limiting hosts per service (`toFQDNs`, as the sandboxes have) is possible later.
+- The cluster's DNS-based endpoint on GKE is a public Google address on 443, which an address rule cannot tell apart. IAM protects it, not this policy.
 - It depends on Cilium, already the CNI of every environment ([ADR 0003](0003-cilium-cni.md)).

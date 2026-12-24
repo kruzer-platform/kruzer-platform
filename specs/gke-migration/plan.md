@@ -35,7 +35,7 @@ PRs (few and large; risk tier in brackets):
 | 3e | kruzer-platform | `infra/shared-secrets` | T5d the `shared-secrets` store (D18, ADR 0027; added 2026-12-23), after T4 | high (`infra/`, `platform/secret-stores/`) |
 | 3d | kruzer-platform | `infra/sandbox-admission` | T5c the admission policy for `agent-runs` (added 2026-12-23; after 3e, checked on `staging` in T7) | high (`scripts/verify.sh`) |
 | 3g | kruzer-platform | `infra/services-network` | T5e the network policy of the service namespaces (D20, ADR 0028; added 2026-12-24), before 3f; checked on `staging` in T7 | high (`platform/services/`, `scripts/verify.sh`) |
-| 3f | kruzer-platform | `infra/gke-verify` | T7 `make up`/`verify` green on GKE, after 3e | high |
+| 3f | kruzer-platform | `infra/gke-verify` | T7 `make up`/`verify` green on GKE, after 3e and 3g | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
 | 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
@@ -374,16 +374,21 @@ Service repos created before this get the overlay by hand, through a normal agen
 
 Found in T8's security review: neither the generated services nor `kruzer-agent-runtime` have a network policy. It must exist before the first of them runs on `staging`, so T7 enables `services` only with T5e merged.
 
-- **One `CiliumClusterwideNetworkPolicy`** in `platform/services`, for every pod whose namespace has the label `kruzer.io/service` (`k8s:io.cilium.k8s.namespace.labels.kruzer.io/service`, `Exists`). Default deny in both directions.
+- **One `CiliumClusterwideNetworkPolicy`** in `platform/services`, for every pod whose namespace has the label `kruzer.io/service` (`k8s:io.cilium.k8s.namespace.labels.kruzer.io/service`, `Exists`) and is not `agent-runs` (`k8s:io.kubernetes.pod.namespace`, `NotIn`). `agent-runs` has the label too, and policies add up: selecting it would open the sandboxes to every public host on 443 (criterion 4). Default deny in both directions.
 
 | Direction | Allowed |
 |---|---|
-| Ingress | Traefik's pods and Prometheus' pods. The kubelet's probes come from the node, which Cilium always allows |
+| Ingress | Traefik's pods and Prometheus' pods, by namespace and pod labels, on TCP. The kubelet's probes come from the node, which Cilium always allows |
 | Egress | `kube-dns` on 53; `0.0.0.0/0` on TCP 443 except `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `169.254.0.0/16` |
 
 - **The AppProjects** `services` and `platform-components` add `NetworkPolicy` (`networking.k8s.io`) and `cilium.io/*` to `namespaceResourceBlacklist`. Policies only add permissions, so one from a service's repo would widen this one.
-- **The runtime's exception**, in `platform/agents`, next to its RBAC: ingress on its port from `agent-runs`, and egress to the Kubernetes API. What else phase 2 gives it (LiteLLM, the platform MCP) is added by the task that needs it.
-- **To check first on `staging`**: whether the public CIDR rule reaches GKE's API server, whose address may be public. If it does, it is excluded or denied explicitly, and the result goes in §17.
+- **Admission**, in `platform/services`, because an AppProject filters by kind, not by content (`failurePolicy: Fail`, `Deny`):
+  - Namespaces (CREATE and UPDATE) outside `reservedNamespaces` and `systemNamespaces` must have `kruzer.io/service` equal to their name and `pod-security.kubernetes.io/enforce: restricted`. The ApplicationSet's `managedNamespaceMetadata` sets both. `platformComponents` follow the same rule. Without it, a repo could ship an unlabelled Namespace and deploy there.
+  - Pod Security `restricted` refuses `hostNetwork` (the node's identity, which no pod policy covers), `hostPath` and privileged pods. The template's pod is written to meet it.
+  - In service namespaces: Services only `ClusterIP` with no `externalIPs`; Ingresses only `ingressClassName: traefik`. This takes the two Service cases of T7's gate; the entrypoint and annotation cases stay there.
+- **The runtime's exception**, in `platform/agents`: a second `CiliumClusterwideNetworkPolicy` that selects the runtime's namespace and pod labels (a namespaced one would fail to sync until the ApplicationSet creates the namespace). Ingress on its port from `agent-runs`, and egress to the Kubernetes API. What else phase 2 gives it (LiteLLM, the platform MCP) is added by the task that needs it.
+- **To check first on `staging`**: whether the public CIDR rule reaches GKE's API server at its IP address. If it does, that address goes in `except`, not in a deny rule, which would also cancel the runtime's exception. The DNS-based endpoint stays reachable (a public Google address, protected by IAM): check that it does not accept a Kubernetes ServiceAccount token. Results in §17.
+- **Open, not solved here**: the `services` project lets one service's repo put resources in another service's namespace (its destinations are every namespace that is not reserved). Today only Juank's review as code owner stops it.
 
 ## 11. Data, backups and the runbook
 
@@ -540,7 +545,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D17 | IAM per store on Secret Manager | Proposed by Claude, approved by Juank's merge of the amendment PR (ADR 0024): one `secretAccessor` binding per secret; `platform_*` to ESO's ServiceAccount; `services_<ns>_*` to that namespace's `default` ServiceAccount; `services_shared_*` to the cluster's ServiceAccounts. Secrets in Terraform `foundation/`, bindings in `cluster/`, values only from the Mac (§7) |
 | D18 | Store for `services_shared_*` | Proposed by Claude on 2026-12-23, approved by Juank's merge of this amendment: a third store, `shared-secrets`, reading as `external-secrets/shared-secrets-reader`; each `services_shared_*` secret bound to that reader instead of the cluster `principalSet` (amends D17); on `local`, rendered with `service-secrets`' OpenBao settings (§7) |
 | D19 | `local` during the migration | Juank's decision of 2026-12-23 (ADR 0026): **frozen, staging-first**, and **stopped** from 2026-12-24. What works at `main` 9c8afe4 stays working; new work is designed and checked on `staging`; what `local` misses goes on the "Local debt" list in `tasks.md` |
-| D20 | Network of the service namespaces | Juank's decision of 2026-12-24: the platform owns the policy (not the template), with DNS and the internet as egress. Proposed by Claude, approved by Juank's merge of this amendment: one `CiliumClusterwideNetworkPolicy` by namespace label, and AppProjects that refuse network policies from service repos (§10, ADR 0028) |
+| D20 | Network of the service namespaces | Juank's decision of 2026-12-24: the platform owns the policy (not the template), with DNS and the internet as egress. Proposed by Claude, approved by Juank's merge of this amendment: one `CiliumClusterwideNetworkPolicy` by namespace label, and AppProjects and admission rules that keep service repos from getting around it (§10, ADR 0028) |
 | D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu, for every infra layer (`infra/gke/` now, the future `infra/eks/`) (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
 
 ## 17. Implementation results: deviations and findings
