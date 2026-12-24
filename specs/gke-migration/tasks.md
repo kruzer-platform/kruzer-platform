@@ -89,7 +89,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 ## PR 3c — `kruzer-platform` · `infra/sandbox-identity`
 
-- [ ] **T5b — The sandboxes' own ServiceAccount** ([ADR 0025](../../docs/decisions/0025-sandbox-service-account.md); Juank's decision of 2026-12-23, before T7)
+- [x] **T5b — The sandboxes' own ServiceAccount** ([ADR 0025](../../docs/decisions/0025-sandbox-service-account.md); Juank's decision of 2026-12-23, before T7)
   - `platform/agents`: ServiceAccount `agent-sandbox` in `agent-runs` (`sandbox.serviceAccount`), token not mounted, nothing bound to it.
   - `make verify` (agents section): every pod in `agent-runs` runs as `agent-sandbox` with no token (passes while no run exists); and the account reads no Secret. Its token is not mounted; in every namespace, `kubectl auth can-i --list` shows only the three self-review rules every account gets, so a grant on Secrets, pods, exec or tokens fails it (`--all-namespaces` alone only sees cluster-wide grants, found when the first version passed with a planted RoleBinding); the name is checked as plain before it reaches kubectl (lint and verify); no OpenBao role names it (every role listed, not a fixed list) and each refuses its token, while `agent-runs/default` still logs in before and after (the positive control). On `gcpsm` the Secret Manager side shows as a KNOWN GAP warning (`services_shared_*` through the `principalSet`).
   - Records: ADR 0025, the "Agent isolation" section of `docs/architecture.md`, phase 2 plan D9 (amended), GKE plan §17.
@@ -97,6 +97,33 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
   - Verify:
     - `make verify ENV=local` passes, including the new check.
     - The checks were seen failing once on each planted fault (then removed): a RoleBinding that lets `agent-sandbox` get Secrets in `agent-runs`; one that only allows `create pods/exec`; a new OpenBao role naming `agent-sandbox`; OpenBao's `external-secrets-services` role widened to `agent-sandbox`; a pod in `agent-runs` running as `default`.
+
+## PR 3d — `kruzer-platform` · `infra/sandbox-admission` and `infra/shared-secrets`
+
+Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted.
+
+- [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
+  - A `ValidatingAdmissionPolicy` and its binding, in `platform/agents`. A pod created in `agent-runs` is rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is `false`, and it has no projected `serviceAccountToken` volume. Backend-neutral, so it reaches `local` at no cost.
+  - `make verify`: the policy and its binding exist and are enforced (`validationActions: [Deny]`).
+  - Verify:
+    - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`), on `staging` and on `local`.
+    - A pod that meets the rules is admitted (`--dry-run=server`).
+    - `make verify` passes on `local`. On `staging`, the agents section waits for T7.
+- [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
+  - The store, the `shared-secrets-reader` ServiceAccount, the Terraform binding change (no `principalSet`), the `ghcr-pull` move, the lint rule, the `make verify` checks on `staging`, and removing the KNOWN GAP warning.
+  - Verify (`staging`):
+    - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
+    - `ghcr-pull` is Ready in every service namespace.
+    - An `ExternalSecret` planted on `shared-secrets` with a `platform_*` key gives PermissionDenied (then removed).
+    - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
+    - `local`: `make verify ENV=local` still passes.
+
+## Local debt (ADR 0026)
+
+What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then.
+
+- `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing.
+- `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 

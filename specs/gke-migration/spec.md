@@ -6,6 +6,8 @@
 >
 > **Amended on 2026-12-22** (Juank, after T1): **secrets** ([plan](plan.md) D14–D17, [ADR 0024](../../docs/decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)). The Mac (`~/.kruzer/`) is the source of truth for every secret of every environment, and clusters only hold copies. `staging` uses **GCP Secret Manager**, read by ESO through Workload Identity, instead of OpenBao: no OpenBao, no Cloud KMS key and no auto-unseal on `staging`. `local` keeps OpenBao. Every mention below of OpenBao on GKE, the KMS key or auto-unseal is replaced by the plan's §7. The rows and criteria changed by this amendment are marked *(amended 2026-12-22)*.
 
+> **Amended on 2026-12-23** (Juank): **`local` is frozen, staging-first** ([ADR 0026](../../docs/decisions/0026-local-frozen-staging-first.md)). What works on `local` at `main` 9c8afe4 stays working, but new work is designed and checked on `staging` only, and what `local` misses goes on the "Local debt" list in [`tasks.md`](tasks.md). Criterion 6's "`local` keeps working on OpenBao" now means "is not broken". The open question on keeping `local` working is answered by this amendment.
+
 ## Goal
 
 Move Kruzer's development environment from RKE2 on a Multipass VM (the Mac) to **GKE Standard, zonal**, with no change to the platform's design. Leave behind a **data inventory** and a **cloud-to-cloud migration runbook**, so the next move (e.g. GCP → DigitalOcean → AWS) is the same recipe.
@@ -99,7 +101,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 3. The portability lint passes; nothing GKE-specific outside `infra/gke/` and `clusters/gke/`.
 4. Phase 2's CNI requirement holds: a test pod with a Cilium FQDN policy reaches only the allowed hosts.
 5. The UIs are reachable only as decided (TLS everywhere, no plain HTTP); the GitHub OAuth sign-in works on the real domain.
-6. *(amended 2026-12-22)* Every `ExternalSecret` on `staging` reads Secret Manager through Workload Identity, and picks up a new value without manual steps after ESO's pod or node was down (a version written while ESO is stopped reaches the Kubernetes Secret). A service namespace cannot read a platform secret or another service's secret. `local` keeps working on OpenBao.
+6. *(amended 2026-12-22)* Every `ExternalSecret` on `staging` reads Secret Manager through Workload Identity, and picks up a new value without manual steps after ESO's pod or node was down (a version written while ESO is stopped reaches the Kubernetes Secret). A service namespace cannot read a platform secret or another service's secret. `local` keeps working on OpenBao *(amended 2026-12-23: is not broken; new work is not added to it, ADR 0026)*.
 7. Deleting a node by hand (simulated Spot reclaim) recovers without manual steps; data in Postgres survives.
 8. CloudNativePG backups land in the bucket; a restore into a new Postgres cluster is tested.
 9. LiteLLM's spend history from the Mac appears in GKE (same totals per key).
