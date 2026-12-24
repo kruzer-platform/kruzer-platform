@@ -134,6 +134,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
     - On `staging`, the rendered portal Deployment has `https://` Argo CD and Grafana URLs and no `OPENBAO_URL`; on `local` the three are unchanged (`helm template` diff).
     - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
+  - qa (2026-12-24): 13 ✅, 0 ❌, 2 👤 (the portal sign-in, which needs Backstage on `staging` and S4; the off-tailnet check from a phone), 2 ⏳ (`local` is stopped, ADR 0026: lint and the render stand in; Prometheus' `scrapeInterval` waits for monitoring on `staging`, T6). Results in plan §17.
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
