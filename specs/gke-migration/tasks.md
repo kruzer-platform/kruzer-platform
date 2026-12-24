@@ -153,7 +153,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 
 After T4, before T7 (ADR 0026: checked on `staging`).
 
-- [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
+- [x] **T5d — The `shared-secrets` store** (plan §7, D18)
   - The store, the `shared-secrets-reader` ServiceAccount, the Terraform binding change (no `principalSet`), the `ghcr-pull` move, the lint rule, the `make verify` checks on `staging`, and removing the KNOWN GAP warning.
   - Enables `registryPull` on `staging` (the only consumer). Checks run against a real labelled service namespace: one planted for the test if no service exists there yet.
   - Records: `docs/secrets.md` (the store table; "every pod of the cluster"), the meaning of `clusterWide` in `platform/secret-stores/catalog.yaml` and `scripts/lib.sh`, `infra/gke/cluster/main.tf` (comments; `wi_cluster_set` removed), `platform/agents` (the "known gap" comments), T7's text, `scripts/verify.sh`'s `iso_shared_allowed` (through `shared-secrets`), `docs/architecture.md` (the secrets bullet's two stores and `services_shared_*` through `service-secrets`; "Agent isolation"'s open point, closed by ADR 0027), and ADR 0025's open point.
@@ -161,13 +161,13 @@ After T4, before T7 (ADR 0026: checked on `staging`).
   - Verify (`staging`):
     - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
     - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
-    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC allows creating pods or tokens for that account, or acting as ESO, beyond an explicit allowlist: ESO, the control plane, Argo CD, cert-manager and the Prometheus operator (amended 2026-12-24, for Juank to approve with PR 3e: "beyond ESO's own grants" could not hold, plan §17).
+    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC allows creating pods or tokens for that account, or acting as ESO, beyond an explicit allowlist: ESO, the control plane, Argo CD, cert-manager and the Prometheus operator (amended 2026-12-24, approved by Juank's merge of #68: "beyond ESO's own grants" could not hold, plan §17).
     - `ghcr-pull` is Ready in every service namespace, and there is at least one.
     - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs, on keys that **exist** (Secret Manager also answers PermissionDenied for a missing secret, lesson 0006): a real `platform_*` key, and another namespace's `services_<ns>_*` key (planted for the test if no other service has one). Each seen Ready once with a binding added, then removed.
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
-    - `local`: its render keeps `service-secrets`' role and account (amended 2026-12-24, for Juank to approve with PR 3e: it said `make verify ENV=local`, but `local` is stopped, ADR 0026; that run is on the Local debt list).
-  - qa (2026-12-24): 7 ✅, 0 ❌, 6 👤: the three "seen failing once" records (plan §17; qa is read-only), the two amended lines, and `ghcr-pull` in a service namespace, which passed in the `make verify ENV=staging` run after it (65 ✔; 3 ✘: T7's two OpenBao-only checks, and CI before the PR existed). Ticked once Juank approves the amended lines (PR 3e).
+    - `local`: its render keeps `service-secrets`' role and account (amended 2026-12-24, approved by Juank's merge of #68: it said `make verify ENV=local`, but `local` is stopped, ADR 0026; that run is on the Local debt list).
+  - qa (2026-12-24): 7 ✅, 0 ❌, 6 👤: the three "seen failing once" records (plan §17; qa is read-only), the two amended lines, and `ghcr-pull` in a service namespace, which passed in the `make verify ENV=staging` run after it (65 ✔; 3 ✘: T7's two OpenBao-only checks, and CI before the PR existed). Closed after the merge of #68: on `main` cc19e68, `make verify ENV=staging` gave 66 ✔ and 2 ✘ (the two OpenBao-only checks left to T7, plan §17), CI is green, every app is `Synced`/`Healthy` and a `terraform plan` of the cluster module reports no changes.
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 
