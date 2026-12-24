@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-24
-- **Current state**: planned in the [GKE migration plan](../../specs/gke-migration/plan.md) §10, D20; built in task T5e. Not built yet.
+- **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); with real services in T7.
 
 ## Context
 
@@ -33,5 +33,5 @@ The third option. Juank decided on 2026-12-24 that the platform owns the policy 
 - Existing repos are covered with no change, and the template gains nothing to maintain.
 - A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. The same for an external API on a port other than 443.
 - Outbound 443 to any public host stays open: it does not stop a compromised service from sending its own data out. Limiting hosts per service (`toFQDNs`, as the sandboxes have) is possible later.
-- The cluster's DNS-based endpoint on GKE is a public Google address on 443, which an address rule cannot tell apart. IAM protects it, not this policy.
+- The cluster's DNS-based endpoint on GKE is a public Google address on 443, which an address rule cannot tell apart. IAM protects it, not this policy: it answers 401 to a valid Kubernetes ServiceAccount token.
 - It depends on Cilium, already the CNI of every environment ([ADR 0003](0003-cilium-cni.md)).
