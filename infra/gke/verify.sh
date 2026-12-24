@@ -54,7 +54,7 @@ else
   bad_shared="" bad="" shared=0 total=0
   # The catalog's keys must exist too: make verify's denied reads rely on real keys (lesson 0006).
   keys="$(catalog_keys)"
-  missing="$(comm -23 <(sort -u <<<"$keys") <(sort -u "$work/secrets") | tr '\n' ' ')"
+  absent="$(comm -23 <(sort -u <<<"$keys") <(sort -u "$work/secrets") | tr '\n' ' ')"
   while IFS= read -r key; do
     total=$((total + 1))
     case "$key" in
