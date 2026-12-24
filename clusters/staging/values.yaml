@@ -5,7 +5,7 @@
 #
 # Growing towards local's component list (plan §5): Argo CD, ESO, the two secret stores on
 # GCP Secret Manager and the demo secret (T5); Traefik, cert-manager, external-dns and
-# Tailscale (T4). Storage is GKE's default standard-rwo StorageClass (no local-path).
+# Tailscale (T4); monitoring (T6). Storage is GKE's default standard-rwo StorageClass (no local-path).
 env: staging
 
 # Identity of this cluster: the `cluster` label on every metric.
@@ -67,5 +67,10 @@ components:
   secretStores:
     enabled: true
     backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)
+  monitoring:
+    enabled: true
+    repo: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    version: 94.3.0
   secretsDemo:
     enabled: true
