@@ -405,7 +405,7 @@ EOF
     awk '
       /^ServiceAccount:external-secrets\/external-secrets$/ { next }
       /^Group:\/system:masters$/ || /^ServiceAccount:kube-system\// { next }
-      /^User:[^\/]*\/system:(kube-controller-manager|cloud-controller-manager|cluster-autoscaler|gke-common-webhooks|gke-volume-populator-controller)$/ { next }
+      /^User:[^\/]*\/system:(kube-controller-manager|cloud-controller-manager|cluster-autoscaler|gke-common-webhooks|gke-volume-populator-controller|kubestore-collector|metrics-server-nanny)$/ { next }
       /^ServiceAccount:argocd\/argocd-(application-controller|server)$/ { next }
       /^ServiceAccount:cert-manager\/cert-manager$/ { next }
       /^ServiceAccount:monitoring\/monitoring-kube-prometheus-operator$/ { next }
