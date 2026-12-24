@@ -167,7 +167,7 @@ After T4, before T7 (ADR 0026: checked on `staging`).
     - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
     - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
     - `local`: its render keeps `service-secrets`' role and account (amended 2026-12-24, approved by Juank's merge of #68: it said `make verify ENV=local`, but `local` is stopped, ADR 0026; that run is on the Local debt list).
-  - qa (2026-12-24): 7 ✅, 0 ❌, 6 👤: the three "seen failing once" records (plan §17; qa is read-only), the two amended lines, and `ghcr-pull` in a service namespace, which passed in the `make verify ENV=staging` run after it (65 ✔; 3 ✘: T7's two OpenBao-only checks, and CI before the PR existed). Closed after the merge of #68: on `main` cc19e68, `make verify ENV=staging` gave 66 ✔ and 2 ✘ (T7's two OpenBao-only checks), CI is green, every app is `Synced`/`Healthy` and Terraform reports no changes.
+  - qa (2026-12-24): 7 ✅, 0 ❌, 6 👤: the three "seen failing once" records (plan §17; qa is read-only), the two amended lines, and `ghcr-pull` in a service namespace, which passed in the `make verify ENV=staging` run after it (65 ✔; 3 ✘: T7's two OpenBao-only checks, and CI before the PR existed). Closed after the merge of #68: on `main` cc19e68, `make verify ENV=staging` gave 66 ✔ and 2 ✘ (the two OpenBao-only checks left to T7, plan §17), CI is green, every app is `Synced`/`Healthy` and a `terraform plan` of the cluster module reports no changes.
 
 ## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 
