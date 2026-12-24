@@ -783,22 +783,28 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [ "$(kubectl auth can-i create pods -n agent-runs --as "$sa")" = no ]
   }
   # The sandboxes' ServiceAccount reads no Secret (ADR 0025): its token is not mounted, no
-  # RBAC lets it read Secrets anywhere, and no OpenBao role accepts it. The positive control
-  # (agent-runs/default logs in) shows a refusal is the role's, not a broken login.
+  # RBAC rule in any namespace covers Secrets for it (each namespace is asked: can-i
+  # --all-namespaces only sees cluster-wide grants), and no OpenBao role accepts it. The
+  # positive control (agent-runs/default logs in) shows a refusal is the role's, not a
+  # broken login.
   ag_sandbox_sa() {
-    local name sa verb role
+    local name sa ns namespaces rules role
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")"
     sa="system:serviceaccount:agent-runs:$name"
     kubectl -n agent-runs get serviceaccount "$name" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
-    for verb in get list watch; do
-      [ "$(kubectl auth can-i "$verb" secrets --all-namespaces --as "$sa" 2>/dev/null)" = no ] || return 1
+    namespaces="$(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}')" || return 1
+    [ -n "$namespaces" ] || return 1
+    for ns in $namespaces; do
+      rules="$(kubectl auth can-i --list -n "$ns" --as "$sa")" || return 1
+      # A rule on secrets, on every resource (*) or on every group's resources (*.*).
+      awk 'NR > 1 && ($1 == "secrets" || $1 ~ /^secrets\./ || $1 == "*" || $1 == "*.*") { bad = 1 } END { exit bad }' <<<"$rules" || return 1
     done
     if [ "$(secrets_backend)" = openbao ]; then
       kubectl -n agent-runs create token default --duration 10m \
-        | bao_root "bao write auth/kubernetes/login role=external-secrets-services jwt=- >/dev/null 2>&1" || return 1
+        | bao_root "bao write auth/kubernetes/login role=external-secrets-services jwt=- >/dev/null 2>&1" 2>/dev/null || return 1
       for role in external-secrets external-secrets-services; do
         if kubectl -n agent-runs create token "$name" --duration 10m \
-            | bao_root "bao write auth/kubernetes/login role=$role jwt=- >/dev/null 2>&1"; then
+            | bao_root "bao write auth/kubernetes/login role=$role jwt=- >/dev/null 2>&1" 2>/dev/null; then
           return 1
         fi
       done

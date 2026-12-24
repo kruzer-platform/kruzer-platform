@@ -91,7 +91,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 - [ ] **T5b — The sandboxes' own ServiceAccount** ([ADR 0025](../../docs/decisions/0025-sandbox-service-account.md); Juank's decision of 2026-12-23, before T7)
   - `platform/agents`: ServiceAccount `agent-sandbox` in `agent-runs` (`sandbox.serviceAccount`), token not mounted, nothing bound to it.
-  - `make verify` (agents section): the account reads no Secret. Its token is not mounted; `kubectl auth can-i get|list|watch secrets --all-namespaces` says no; no OpenBao role accepts its token, while `agent-runs/default` still logs in (the positive control).
+  - `make verify` (agents section): the account reads no Secret. Its token is not mounted; `kubectl auth can-i --list` in every namespace shows no rule on Secrets (nor `*`; `--all-namespaces` alone only sees cluster-wide grants, found when the check passed with a planted RoleBinding); no OpenBao role accepts its token, while `agent-runs/default` still logs in (the positive control).
   - Records: ADR 0025, the "Agent isolation" section of `docs/architecture.md`, phase 2 plan D9 (amended), GKE plan §17.
   - Later, in `kruzer-agent-runtime`: its Job spec sets `serviceAccountName: agent-sandbox` when it is built.
   - Verify:
