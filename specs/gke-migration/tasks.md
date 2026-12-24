@@ -112,7 +112,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
-- [ ] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
+- [x] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
   - `clusters/staging/` (values and overrides), started from the shared base, not copied from `clusters/local/` (plan §5, "No Mac workarounds"). It builds on T5's minimal overlay (Argo CD, ESO, the stores, the demo) and removes `overrides/argocd.yaml`, which turns Argo CD's Ingress off until there is an ingress controller (amended 2026-12-23).
   - New generic components, each with an `enabled` toggle and off on `local`:
     - `cert-manager`, with the `ClusterIssuer`, the wildcard `Certificate` and the Cloudflare token via ExternalSecret.
@@ -134,7 +134,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
     - From outside the tailnet (a phone off Tailscale, or a cloud shell), every UI host times out. A request to the public IP with `Host: portal.staging.<domain>` gets 404, and port 80 on the public IP is closed.
     - On `staging`, the rendered portal Deployment has `https://` Argo CD and Grafana URLs and no `OPENBAO_URL`; on `local` the three are unchanged (`helm template` diff).
     - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
-  - qa (2026-12-24): 13 ✅, 0 ❌, 2 👤 (the portal sign-in, which needs Backstage on `staging` and S4; the off-tailnet check from a phone), 2 ⏳ (`local` is stopped, ADR 0026: lint and the render stand in; Prometheus' `scrapeInterval` waits for monitoring on `staging`, T6). Results in plan §17.
+  - qa (2026-12-24): 13 ✅, 0 ❌, 2 👤 (the portal sign-in, which needs Backstage on `staging` and S4; the off-tailnet check from a phone), 2 ⏳ (`local` is stopped, ADR 0026: lint and the render stand in; Prometheus' `scrapeInterval` waits for monitoring on `staging`, T6). Results in plan §17. The `scrapeInterval` line passed with T6 (30 s, rendered and running).
 
 - [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
