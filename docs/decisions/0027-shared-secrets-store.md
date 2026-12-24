@@ -27,6 +27,6 @@ The third option, proposed by Claude and approved by Juank's merge of the GKE pl
 
 ## Consequences
 
-- No pod identity reads a shared secret. ESO, impersonating the reader, is the only path.
+- On `staging`, no pod identity reads a shared secret. ESO, impersonating the reader, is the only path.
 - The `principalSet` binding and the one-cluster-per-project note about it go away for shared secrets. The note still holds for the per-namespace bindings.
 - The ESO service account's power is unchanged: it can already request tokens for any ServiceAccount (`serviceaccounts/token`), which `service-secrets` relies on.

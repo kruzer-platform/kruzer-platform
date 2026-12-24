@@ -98,9 +98,9 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
     - `make verify ENV=local` passes, including the new check.
     - The checks were seen failing once on each planted fault (then removed): a RoleBinding that lets `agent-sandbox` get Secrets in `agent-runs`; one that only allows `create pods/exec`; a new OpenBao role naming `agent-sandbox`; OpenBao's `external-secrets-services` role widened to `agent-sandbox`; a pod in `agent-runs` running as `default`.
 
-## PR 3d — `kruzer-platform` · `infra/sandbox-admission` and `infra/shared-secrets`
+## PR 3d — `kruzer-platform` · `infra/sandbox-admission`
 
-Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: T5c now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. T5d after PR 3b (T4) and before T7: it enables `registry-pull` on `staging` and needs a service namespace there.
+Staging-first (ADR 0026): each task is checked on `staging`; `local` only where noted. **Order**: PR 3d (T5c) now, checked on `local` (it changes what `local` runs, and it is a security fix, ADR 0026), and on `staging` in T7, when `agent-runs` exists there. Then PR 3b (T4, T6, T7, below), with PR 3e (T5d) after T4 and before T7: it enables `registry-pull` on `staging` and needs a service namespace there.
 
 - [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
   - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
@@ -108,6 +108,7 @@ Staging-first (ADR 0026): each task is checked on `staging`; `local` only where 
     - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
     - The bindings match `agent-runs` by its immutable `kubernetes.io/metadata.name` label, not a label someone could remove. `failurePolicy: Fail`, `validationActions: [Deny]`.
     - Out of scope, and recorded as such: ephemeral containers (`pods/ephemeralcontainers`, a separate subresource). They cannot add volumes or change the account, and only the cluster admin may create them: `make verify` checks that no account besides cluster admins can create `pods/ephemeralcontainers` in `agent-runs`.
+  - Records: `docs/architecture.md` ("Agent isolation": prevented, not only detected), ADR 0025's Consequences, plan §17.
   - `make verify`: the policies and bindings exist, with the namespace match, the operations, `failurePolicy: Fail` and `Deny` as above; `agent-runs` holds no `kubernetes.io/service-account-token` Secret (one made before the policy would stay).
   - Verify (`local` now; `staging` in T7). A rejection counts only if `agent-runs` exists and the message names the policy:
     - A pod as `default` in `agent-runs` is rejected (`kubectl apply --dry-run=server`).
@@ -115,22 +116,8 @@ Staging-first (ADR 0026): each task is checked on `staging`; `local` only where 
     - A `service-account-token` Secret in `agent-runs` is rejected (`--dry-run=server`).
     - A pod that meets the rules, with `automountServiceAccountToken` left unset, is admitted (`--dry-run=server`).
     - A pod as `agent-sandbox` with `automountServiceAccountToken: true` is rejected (`--dry-run=server`): the policy sees the token volume ServiceAccount admission injects, which the relaxed rule relies on.
-    - The new `make verify` check fails once with the binding switched to `[Warn]` (then restored).
+    - The new `make verify` check fails once with the binding at `[Warn]`, planted on a test branch that `local` follows for the test (a hand edit would be undone by the `agents` app's self-heal), then `local` back on `main`.
     - `make verify ENV=local` passes.
-- [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
-  - The store, the `shared-secrets-reader` ServiceAccount, the Terraform binding change (no `principalSet`), the `ghcr-pull` move, the lint rule, the `make verify` checks on `staging`, and removing the KNOWN GAP warning.
-  - Enables `registryPull` on `staging` (the only consumer). Checks run against a real labelled service namespace: one planted for the test if no service exists there yet.
-  - Records: `docs/secrets.md` (the store table; "every pod of the cluster"), the meaning of `clusterWide` in `platform/secret-stores/catalog.yaml` and `scripts/lib.sh`, `infra/gke/cluster/main.tf` (comments; `wi_cluster_set` removed), `platform/agents` (the "known gap" comments), T7's text below, and `scripts/verify.sh`'s `iso_shared_allowed` (through `shared-secrets`).
-  - Reserve the namespace name `shared` by this task at the latest (it was planned for T6): a service namespace called `shared` would read `services_shared_*` as its own keys.
-  - Verify (`staging`):
-    - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
-    - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
-    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC beyond ESO's own grants allows creating pods or tokens for that account (the T5b allowlist pattern).
-    - `ghcr-pull` is Ready in every service namespace, and there is at least one.
-    - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs: one with a `platform_*` key, one with another namespace's `services_<ns>_*` key (then removed).
-    - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
-    - `local`: `make verify ENV=local` still passes.
-
 ## Local debt (ADR 0026)
 
 What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then.
@@ -200,6 +187,25 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
       - Sandbox FQDN policy: `example.com` added to the allowed list.
       - One cluster in the project: `gcloud container clusters list` stubbed to return two clusters.
       - Each fault is reverted after its check is seen failing.
+
+## PR 3e — `kruzer-platform` · `infra/shared-secrets`
+
+After T4, before T7 (ADR 0026: checked on `staging`).
+
+- [ ] **T5d — The `shared-secrets` store** (plan §7, D18)
+  - The store, the `shared-secrets-reader` ServiceAccount, the Terraform binding change (no `principalSet`), the `ghcr-pull` move, the lint rule, the `make verify` checks on `staging`, and removing the KNOWN GAP warning.
+  - Enables `registryPull` on `staging` (the only consumer). Checks run against a real labelled service namespace: one planted for the test if no service exists there yet.
+  - Records: `docs/secrets.md` (the store table; "every pod of the cluster"), the meaning of `clusterWide` in `platform/secret-stores/catalog.yaml` and `scripts/lib.sh`, `infra/gke/cluster/main.tf` (comments; `wi_cluster_set` removed), `platform/agents` (the "known gap" comments), T7's text, `scripts/verify.sh`'s `iso_shared_allowed` (through `shared-secrets`), `docs/architecture.md` (the secrets bullet's two stores and `services_shared_*` through `service-secrets`; "Agent isolation"'s open point, closed by ADR 0027), and ADR 0025's open point.
+  - The namespace name `shared` is reserved by T4 (`reservedNamespaces`): a service namespace called `shared` would read `services_shared_*` as its own keys. T5d checks it is reserved.
+  - Verify (`staging`):
+    - Each `services_shared_*` secret has exactly one member, the reader. No binding names a `principalSet`.
+    - The project IAM policy has no Secret Manager role for the `principalSet`, the pool, the reader or `agent-sandbox`. The reader holds only `secretAccessor`, on the shared secrets only.
+    - No pod runs as `shared-secrets-reader`. In `external-secrets`, no RBAC beyond ESO's own grants allows creating pods or tokens for that account (the T5b allowlist pattern).
+    - `ghcr-pull` is Ready in every service namespace, and there is at least one.
+    - `ExternalSecret`s planted on `shared-secrets` are not Ready, with PermissionDenied in ESO's logs, on keys that **exist** (Secret Manager also answers PermissionDenied for a missing secret, lesson 0006): a real `platform_*` key, and another namespace's `services_<ns>_*` key (planted for the test if no other service has one). Each seen Ready once with a binding added, then removed.
+    - Each IAM check seen failing once on a planted fault, then removed: an extra member on `services_shared_ghcr-pull`; a project-level `secretAccessor` for the `principalSet`; a RoleBinding granting `create serviceaccounts/token` on the reader.
+    - Lint fails on a `services_shared_*` reference through `service-secrets` (seen once).
+    - `local`: `make verify ENV=local` still passes.
 
 ## PR 4 — `kruzer-portal` · `infra/gke-overlay`
 
