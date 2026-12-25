@@ -268,6 +268,7 @@ After PR 3h (both change `scripts/verify.sh`), before PR 3f, so T7 checks the fi
     - Admitted: a pod with `emptyDir`, `secret`, `configMap` and `downwardAPI` volumes and a projected one with the three allowed sources. A Job like the runtime's (`emptyDir`, a Secret) completes.
     - With the ServiceAccount's `automountServiceAccountToken: true`, the injected volume is still refused.
     - `ag_admission_bound` and `ag_admission_works` fail once with each rule turned into `true`. `ag_sandbox_pods` fails once per allowlist, on a running pod with a refused volume type and on one with a refused projected source, planted while the binding is at `[Warn]` (then removed).
+  - Result (2026-12-25): built, and every line above checked on a throwaway kind cluster (Kubernetes 1.36.4) with Argo CD applying the chart (plan §17). `podCertificate` and `clusterTrustBundle` were tested with their feature gates turned on; on `staging` the gates are off, so `make verify` only tests an empty source there. The box is ticked in T7, with the line below.
   - Verify, in T7: `make verify ENV=staging` passes with these rules, and the runtime's own pods are admitted. The box is ticked there.
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`

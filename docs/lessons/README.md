@@ -43,7 +43,7 @@ PRs, plan sections, docs.
 
 | # | Lesson | Area | Date |
 |---|---|---|---|
-| [0001](0001-macos-bash-3-2.md) | macOS bash 3.2: no mapfile, empty arrays fail under set -u | scripts | 2026-12-01 |
+| [0001](0001-macos-bash-3-2.md) | macOS bash 3.2: no mapfile, empty arrays fail under set -u, braces expand inside nested quotes | scripts | 2026-12-01 |
 | [0002](0002-bsd-vs-gnu-tools.md) | BSD vs GNU tools: mktemp, sed -i, timeout | scripts | 2026-12-01 |
 | [0003](0003-grep-q-pipefail-sigpipe.md) | grep -q after a pipe with pipefail fails at random (SIGPIPE) | scripts | 2026-12-01 |
 | [0004](0004-yq-in-place-reformats.md) | yq -i reformats a hand-written YAML file | scripts | 2026-12-09 |
@@ -87,3 +87,4 @@ PRs, plan sections, docs.
 | [0042](0042-admission-policy-cluster-scoped.md) | A namespaceSelector does not keep an admission policy away from cluster-scoped objects | gitops | 2026-12-24 |
 | [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
 | [0044](0044-ephemeral-containers-rbac-verb.md) | A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container | scripts | 2026-12-24 |
+| [0045](0045-dry-run-drops-gated-fields.md) | A server-side dry run silently drops a field behind a disabled feature gate | scripts | 2026-12-25 |
