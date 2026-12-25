@@ -86,3 +86,4 @@ PRs, plan sections, docs.
 | [0041](0041-sync-wave-blocked-by-a-later-dependency.md) | A Service in an early sync wave whose address needs a later app blocks every wave | argocd | 2026-12-24 |
 | [0042](0042-admission-policy-cluster-scoped.md) | A namespaceSelector does not keep an admission policy away from cluster-scoped objects | gitops | 2026-12-24 |
 | [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
+| [0044](0044-ephemeral-containers-rbac-verb.md) | A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container | agents | 2026-12-24 |
