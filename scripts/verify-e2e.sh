@@ -133,7 +133,7 @@ cleanup() {
   step "Cleanup (ADR 0016): undeploy, archive, unregister"
   gh repo edit "$REPO" --remove-topic kruzer-service >/dev/null && ok "topic removed"
   refresh_appsets
-  wait_for 240 "Argo CD removed the Application, its project and what created it" service_gone
+  wait_for 240 "Argo CD removed the Application, its project and what created it" service_gone || true   # recorded; go on cleaning
   gh repo archive "$REPO" --yes >/dev/null && ok "repo archived (an admin deletes it by hand)"
   kubectl delete ns "$NAME" --ignore-not-found --wait=true >/dev/null && ok "namespace deleted"
   local uid loc lid

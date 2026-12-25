@@ -129,7 +129,8 @@ check "every Application syncs automatically (prune + self-heal)" apps_automated
 # no service's AppProject allows it: platform/services/values.yaml (reservedNamespaces,
 # platformComponents) plus the environment's systemNamespaces, matched as globs as
 # platform/service-project does. One that is not (a provider's new system namespace, a
-# platform app's new namespace) could receive a service's deployment. The patterns are data from medium files: only plain names and '*'.
+# platform app's new namespace) could receive a service's deployment. The patterns are data
+# from medium files: only plain names and '*'.
 # Prints the unreserved namespaces; fails if it cannot read them.
 unreserved_namespaces() {
   local base sys reserved names ns pat matched out=""
@@ -931,20 +932,24 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     kubectl -n argocd get applicationset "$1" -o json | jq -e '
       [.status.conditions[]? | {(.type): .status}] | add | .ErrorOccurred == "False" and .ParametersGenerated == "True"'
   }
+  # The whole generator, written here: the topic is what says a repo has its ruleset, and only
+  # its default branch is approved.
   appsets_alike() {
     local skip
     skip="$(yq -o json '.platformApplications' "$REPO_ROOT/platform/services/values.yaml" | jq -c .)" || return 1
-    kubectl -n argocd get applicationset services service-projects -o json | jq -e --argjson skip "$skip" '
-      [.items[].spec.generators] | length == 2 and .[0] == .[1] and (.[0] | length) == 1
-      and (.[0][0].scmProvider.filters | length) == 1
-      and (.[0][0].scmProvider.filters[0] | has("labelMatch") and has("pathsExist") and .repositoryMatch == "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$")
-      and .[0][0].selector.matchExpressions == [{key: "repository", operator: "NotIn", values: $skip}]'
+    kubectl -n argocd get applicationset services service-projects -o json | jq -e --argjson skip "$skip" --arg owner "$OWNER" --arg env "$ENV" '
+      [.items[].spec.generators] | length == 2 and all(.[]; length == 1
+        and (.[0] | keys) == ["scmProvider", "selector"]
+        and .[0].selector == {matchExpressions: [{key: "repository", operator: "NotIn", values: $skip}]}
+        and (.[0].scmProvider | (keys - ["filters", "github", "requeueAfterSeconds"]) == []
+          and .filters == [{labelMatch: "^kruzer-service$", repositoryMatch: "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$", pathsExist: ["deploy/overlays/" + $env]}]
+          and .github.organization == $owner and (.github.allBranches // false) == false and (.github.api // "") == ""))'
   }
   appset_services_ok() { appset_ok services; }
   appset_projects_ok() { appset_ok service-projects; }
   check "services ApplicationSet lists the organization's repos without errors" appset_services_ok 24
   check "service-projects ApplicationSet lists them without errors" appset_projects_ok 24
-  check "both take the same repos, and no name of a platform Application" appsets_alike
+  check "both take only the default branch of repos with the topic and the overlay, and no platform name" appsets_alike
   # Each service's Application runs in its own project, whose only destination is its
   # namespace and whose only source is its repo: a sync with another service's object is
   # refused before it touches it. A "!" destination would allow the rest (lesson 0043).
@@ -953,7 +958,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     local comps reserved apps projects
     comps="$(yq -o json '.platformComponents' "$REPO_ROOT/platform/services/values.yaml" | jq -c .)" || return 1
     reserved="$({ yq -r '(.reservedNamespaces + .platformComponents)[]' "$REPO_ROOT/platform/services/values.yaml" && yq -r '(.systemNamespaces // [])[]' "$PLATFORM_VALUES"; } | jq -Rsc 'split("\n") | map(select(. != "") | "^" + gsub("\\*"; ".*") + "$")')" || return 1
-    apps="$(kubectl -n argocd get applications -l kruzer.io/service -o json)" || return 1
+    apps="$(kubectl -n argocd get applications -o json)" || return 1
     projects="$(kubectl -n argocd get appprojects -o json)" || return 1
     jq -en --argjson comps "$comps" --argjson reserved "$reserved" --arg owner "$OWNER" --slurpfile a <(echo "$apps") --slurpfile p <(echo "$projects") '
       def refused: [{group: "rbac.authorization.k8s.io", kind: "Role"}, {group: "rbac.authorization.k8s.io", kind: "RoleBinding"},
@@ -963,26 +968,32 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       def common: (refused - .spec.namespaceResourceBlacklist) == [] and .spec.clusterResourceWhitelist == [{group: "", kind: "Namespace"}];
       def dest($n): {server: "https://kubernetes.default.svc", namespace: $n};
       ($p[0].items | map({(.metadata.name): .}) | add) as $by
-      | all($a[0].items[]; .metadata.name as $n | .metadata.labels["kruzer.io/service"] == $n and .spec.destination.namespace == $n
+      # Found by what created them, not by a label that could be lost. One project.<repo> and one
+      # project for each service, and at least one service: the loops below never run on nothing.
+      | def made($set): [$a[0].items[] | select(any(.metadata.ownerReferences[]?; .kind == "ApplicationSet" and .name == $set))];
+      (made("services") | map(.metadata.name) | sort) as $services
+      | ($services | length) > 0 and $services == (made("service-projects") | map(.metadata.name | ltrimstr("project.")) | sort)
+      and $services == ([$by | keys[] | select(startswith("service-")) | ltrimstr("service-")] | sort)
+      and all(made("services")[]; .metadata.name as $n | .metadata.labels["kruzer.io/service"] == $n and .spec.destination.namespace == $n
           and .spec.project == (if $comps | index($n) then "platform-components" else "service-" + $n end) and $by[.spec.project] != null)
       and ($by["platform-components"] | common and .spec.destinations == ($comps | map(dest(.))))
-      and ([$by | keys[] | select(startswith("service-"))] | length) > 0
       and all($by | to_entries[] | select(.key | startswith("service-")); (.key | ltrimstr("service-")) as $n | .value
           | common and .spec.sourceRepos == ["https://github.com/" + $owner + "/" + $n + ".git"]
           and .metadata.finalizers == ["resources-finalizer.argocd.argoproj.io"]
           and (.spec.destinations // []) == (if any($reserved[]; . as $r | $n | test($r)) then [] else [dest($n)] end))
       and ($by | has("services") | not)'
   }
-  check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 12
+  check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 30   # a new service waits for a pass (120 s)
   # Every deployed service's namespace reads only service-secrets and gets ghcr-pull. Found by
   # the Applications, not by the namespaces' own label, which is what is checked.
   service_namespaces_labelled() {
     local apps namespaces
-    apps="$(kubectl -n argocd get applications -l kruzer.io/service -o json)" || return 1
+    apps="$(kubectl -n argocd get applications -o json)" || return 1
     namespaces="$(kubectl get namespaces -o json)" || return 1
     jq -en --slurpfile a <(echo "$apps") --slurpfile n <(echo "$namespaces") '
       ($n[0].items | map({(.metadata.name): .metadata.labels}) | add) as $l
-      | all($a[0].items[]; .metadata.name as $app | $l[.spec.destination.namespace] | .["kruzer.io/service"] == $app and .["kruzer.io/registry-pull"] == "true")'
+      | [$a[0].items[] | select(any(.metadata.ownerReferences[]?; .kind == "ApplicationSet" and .name == "services"))]
+      | length > 0 and all(.[]; .metadata.name as $app | $l[.spec.destination.namespace] | .["kruzer.io/service"] == $app and .["kruzer.io/registry-pull"] == "true")'
   }
   check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
 

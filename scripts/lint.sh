@@ -223,11 +223,16 @@ if [ -f scripts/render.sh ]; then
   # No service may be called like a platform Application: the ApplicationSets would adopt it
   # (GKE plan §10, D21). Every component is rendered as enabled, in every environment: a name
   # is taken before its component is turned on. root is the bootstrap's.
+  # Rendered from a copy without ignored files, as render.sh does: apps/ is medium risk, and a
+  # template could read a local secret inside the chart. Only the root .gitignore counts.
+  charts="$rendered_dir/charts"; mkdir "$charts"
+  git ls-files -z -co --exclude-from=.gitignore apps platform/service-project > "$rendered_dir/charts.list"
+  tar -cf - --null -T "$rendered_dir/charts.list" | tar -xf - -C "$charts"
   apps_ok=1 app_names="$(yq -r '.metadata.name' bootstrap/root-app.yaml)" || apps_ok=0
   for values in clusters/*/values.yaml; do
     all_on="$rendered_dir/all-on.yaml"
     yq '.components[].enabled = true' "$values" > "$all_on" || { apps_ok=0; break; }
-    more="$(helm template root apps -f "$all_on" --skip-schema-validation \
+    more="$(helm template root "$charts/apps" -f "$all_on" --skip-schema-validation \
           --set cluster.domain=lint.invalid --set cluster.ingressIP=192.0.2.10 --set cluster.publicIP=192.0.2.20 --set cluster.tls=true \
           --set cluster.gcp.project=lint-project --set cluster.gcp.location=lint-location-a --set cluster.gcp.cluster=lint-cluster \
         | yq ea -r 'select(.kind == "Application") | .metadata.name' | grep -vx -- '---')" || { apps_ok=0; break; }
@@ -236,7 +241,9 @@ if [ -f scripts/render.sh ]; then
   # An Application no environment renders would be missed: count them in the templates too.
   app_names="$(sort -u <<<"$app_names")"
   written="$(cat apps/templates/*.yaml | grep -c '^kind: Application$')" || written=0
-  if [ "$apps_ok" != 1 ] || [ "$(grep -c . <<<"$app_names")" != $((written + 1)) ]; then
+  if grep -vxE '[a-z0-9]([a-z0-9-]*[a-z0-9])?' <<<"$app_names" >/dev/null; then
+    fail "an Application of apps/ has a name that is not plain (not printed)"
+  elif [ "$apps_ok" != 1 ] || [ "$(grep -c . <<<"$app_names")" != $((written + 1)) ]; then
     fail "could not render every Application of apps/ ($written written, root aside): $(tr '\n' ' ' <<<"$app_names")"
   elif unlisted_apps="$(comm -23 <(echo "$app_names") <(yq -r '.platformApplications[]' platform/services/values.yaml | sort -u))" && [ -z "$unlisted_apps" ]; then
     pass "every platform Application's name is refused to services ($(grep -c . <<<"$app_names") names)"
@@ -248,7 +255,7 @@ if [ -f scripts/render.sh ]; then
   # passes: one destination and never a "!" one (lesson 0043), none for a reserved name, names
   # that look like numbers kept as they are, and no render without its lists.
   sp_values="$rendered_dir/service-project.json" sp_bad=""
-  sp_render() { jq "$1" "$sp_values" | helm template service-project platform/service-project --skip-schema-validation -f - 2>/dev/null | yq -o json | jq -c '[.metadata.name, .spec.sourceRepos, [.spec.destinations[].namespace], .metadata.finalizers]'; }
+  sp_render() { jq "$1" "$sp_values" | helm template service-project "$charts/platform/service-project" --skip-schema-validation -f - 2>/dev/null | yq -o json | jq -c '[.metadata.name, .spec.sourceRepos, [.spec.destinations[].namespace], .metadata.finalizers]'; }
   if ! yq ea -o json 'select(.kind == "ApplicationSet" and .metadata.name == "service-projects") | .spec.template.spec.source.helm.valuesObject' "$rendered" | jq -s 'first // error("none")' > "$sp_values"; then
     fail "could not read the values service-projects passes to platform/service-project"
   else
@@ -262,7 +269,7 @@ if [ -f scripts/render.sh ]; then
     done
     for broken in 'del(.reservedNamespaces)' '.reservedNamespaces = []' 'del(.platformComponents)' '.platformComponents = []' \
         'del(.systemNamespaces)' '.systemNamespaces = null' 'del(.refusedKinds)' '.refusedKinds = []' '.repository = 1000' 'del(.owner)'; do
-      if jq ".repository = \"some-service\" | $broken" "$sp_values" | helm template service-project platform/service-project --skip-schema-validation -f - >/dev/null 2>&1; then sp_bad="$sp_bad renders-with:${broken// /}"; fi
+      if jq ".repository = \"some-service\" | $broken" "$sp_values" | helm template service-project "$charts/platform/service-project" --skip-schema-validation -f - >/dev/null 2>&1; then sp_bad="$sp_bad renders-with:${broken// /}"; fi
     done
     if [ -z "$sp_bad" ]; then pass "a service's AppProject allows its own namespace only, none for reserved names"
     else fail "platform/service-project is wrong for:$sp_bad"; fi
@@ -480,6 +487,7 @@ high scripts/verify.sh
 high platform/backstage/resources/templates/rbac.yaml
 high platform/service-project/templates/project.yaml
 high apps/templates/services.yaml
+high apps/templates/_helpers.tpl
 high .github/risk-tiers
 high CLAUDE.md
 high clusters/local/values.yaml
