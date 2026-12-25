@@ -23,7 +23,11 @@ high platform/backstage/resources/*
 # follows) and every chart's repo and version (Juank's decision, 2026-12-09).
 high platform/argocd/*
 high platform/services/*
+high platform/service-project/*
 high apps/templates/project.yaml
+high apps/templates/services.yaml
+# This repo's URL, which the project "platform" and the services' projects are rendered from.
+high apps/templates/_helpers.tpl
 high clusters/*
 # Scripts that handle secrets, tokens or GitHub permissions (they run with Juank's access).
 high scripts/lib.sh

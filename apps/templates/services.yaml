@@ -20,9 +20,10 @@ spec:
           owner: {{ $.Values.github.owner }}
           env: {{ required "env is required" $.Values.env }}
           domain: {{ include "apps.domain" $ }}
-          {{- with $.Values.systemNamespaces }}
-          systemNamespaces: {{ toJson . }}
-          {{- end }}
+          systemNamespaces: {{ toJson ($.Values.systemNamespaces | default list) }}
+          platformRepo:
+            url: {{ include "apps.repoURL" $ }}
+            revision: {{ $.Values.repo.revision }}
   {{- include "apps.common" (dict "namespace" "argocd") | nindent 2 }}
 {{- end }}
 {{- end }}

@@ -25,7 +25,7 @@ repo:
   name: kruzer-platform
   revision: main
 
-# GKE's own namespaces: reserved in the services AppProject, so no service deploys there
+# GKE's own namespaces: reserved for the platform, so no service deploys there
 # (GKE plan §7). Globs.
 systemNamespaces:
   - gke-*

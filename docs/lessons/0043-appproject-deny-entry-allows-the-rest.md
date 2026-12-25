@@ -21,7 +21,7 @@ The project has exactly one destination and no `!` entry. A reserved name is res
 
 ## Prevention
 
-- Task T5f of the GKE migration: `make verify` will check that each service's project has a single destination and no `!` entry.
+- `make lint` renders a service's project and `make verify` reads the live ones: a single destination, no `!` entry.
 - The attack is tested, not only the configuration read: the project looked right.
 
 ## References

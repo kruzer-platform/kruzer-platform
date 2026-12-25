@@ -20,3 +20,5 @@ Each cluster has an ApplicationSet over the org's repos with the `kruzer-service
 ## Consequences
 
 Creating a service needs no platform PR. The same image is promoted, never rebuilt.
+
+Since 2026-12-24 a second ApplicationSet over the same repos creates one AppProject per service (GKE plan §10, D21): still no platform PR per service, at the cost of twice the GitHub API calls and up to one more pass (120 s) before a new service is deployed.
