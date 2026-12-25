@@ -909,6 +909,42 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
   check "the \"Kruzer agents\" dashboard is in Grafana" ll_dashboard 12
 fi
 
+# --- Admission policies: helpers for the services' (GKE T5e) and the agents' (T5c) ----------
+# Each policy fails closed, compiles, covers what it must with the expressions written here
+# (not read from the chart), and is bound with Deny to the namespaces it is for: all, the
+# services' or agent-runs. adm_bound <policy> <all|services|agent-runs> <rule> <expression>...
+adm_bound() {
+  local p=$1 sel rule=$3
+  case "$2" in
+    all)        sel='{}' ;;
+    services)   sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}' ;;
+    agent-runs) sel='{"matchLabels":{"kubernetes.io/metadata.name":"agent-runs"}}' ;;
+    *) return 1 ;;
+  esac
+  shift 3
+  # The reserved namespaces depend on the environment: only their shape is compared.
+  kubectl get validatingadmissionpolicy "$p" -o json | jq -e --argjson rule "$rule" '
+    .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
+    and (.spec.matchConstraints | .resourceRules == [$rule] and (.excludeResourceRules // []) == [] and (.namespaceSelector // {}) == {} and (.objectSelector // {}) == {})
+    and [.spec.validations[].expression | sub("^(object\\.metadata\\.name( == \u0027[a-z0-9-]+\u0027|\\.startsWith\\(\u0027[a-z0-9-]+-\u0027\\)) \\|\\| )+"; "RESERVED || ")] == $ARGS.positional' --args "$@" || return 1
+  kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
+    .spec.policyName == $p and .spec.validationActions == ["Deny"] and .spec.paramRef == null
+    and (.spec.matchResources // {} | (.namespaceSelector // {}) == $sel and (.objectSelector // {}) == {}
+      and (.resourceRules // []) == [] and (.excludeResourceRules // []) == [])'
+}
+adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"resources":["%s"],"scope":"%s"}' "$@"; }
+# A server-side dry run in $ADM_NS: refused by that policy, or admitted. <more> is merged
+# into the object, for kinds without a spec. A refusal prints its message.
+adm_probe() {   # adm_probe <policy|admitted> <kind> <api version> <name> <annotations> [<spec>] [<more>]
+  local out ns="$ADM_NS" verdict=admitted
+  case "$2" in Namespace|ClusterRole) ns="" ;; esac
+  out="$(jq -n --arg k "$2" --arg v "$3" --arg n "$4" --argjson a "$5" --argjson s "${6:-null}" --argjson m "${7:-null}" --arg ns "$ns" '
+      {apiVersion: $v, kind: $k, metadata: ({name: $n, annotations: $a} + if $ns == "" then {} else {namespace: $ns} end)}
+      + if $s then {spec: $s} else {} end + ($m // {})' | kubectl create --dry-run=server -f - 2>&1)" || verdict=refused
+  if [ "$1" = admitted ]; then [ "$verdict" = admitted ]
+  else [ "$verdict" = refused ] && grep -F "ValidatingAdmissionPolicy '$1'" <<<"$out"; fi
+}
+
 # --- Service delivery (plan §6, §7, T20-T21) --------------------------------------
 if [ "$(values_cfg '.components.argocdGithub.enabled')" = true ]; then
   echo "Service delivery"
@@ -1038,26 +1074,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     kubectl get networkpolicies,ciliumnetworkpolicies -A -o json \
       | jq -e --argjson ns "$ns" '[.items[].metadata.namespace | select(IN($ns[]))] == []'
   }
-  # Each policy fails closed, compiles, covers what it must with the expressions written here
-  # (not read from the chart), and is bound with Deny to every service namespace (the two about
-  # namespaces: to all of them). adm_bound <policy> <all|services> <rule> <expression>...
-  adm_bound() {
-    local p=$1 sel='{}' rule=$3
-    [ "$2" = all ] || sel='{"matchExpressions":[{"key":"kruzer.io/service","operator":"Exists"},{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["agent-runs"]}]}'
-    shift 3
-    # The reserved namespaces depend on the environment: only their shape is compared.
-    kubectl get validatingadmissionpolicy "$p" -o json | jq -e --argjson rule "$rule" '
-      .spec.failurePolicy == "Fail" and .spec.matchConditions == null and (.status.typeChecking.expressionWarnings // []) == []
-      and (.spec.matchConstraints | .resourceRules == [$rule] and (.excludeResourceRules // []) == [] and (.namespaceSelector // {}) == {} and (.objectSelector // {}) == {})
-      and [.spec.validations[].expression | sub("^(object\\.metadata\\.name( == \u0027[a-z0-9-]+\u0027|\\.startsWith\\(\u0027[a-z0-9-]+-\u0027\\)) \\|\\| )+"; "RESERVED || ")] == $ARGS.positional' --args "$@" || return 1
-    kubectl get validatingadmissionpolicybinding "$p" -o json | jq -e --arg p "$p" --argjson sel "$sel" '
-      .spec.policyName == $p and .spec.validationActions == ["Deny"] and .spec.paramRef == null
-      and (.spec.matchResources // {} | (.namespaceSelector // {}) == $sel and (.objectSelector // {}) == {}
-        and (.resourceRules // []) == [] and (.excludeResourceRules // []) == [])'
-  }
   svc_admission_bound() {
     local t="'argocd.argoproj.io/tracking-id'" ann="object.metadata.?annotations.orValue({})"
-    adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"resources":["%s"],"scope":"%s"}' "$@"; }
     adm_bound service-namespaces all "$(adm_rule "" '"CREATE","UPDATE"' namespaces Cluster)" \
         "!($t in $ann)" \
         "RESERVED || (object.metadata.?labels[?'kruzer.io/service'].orValue('') == object.metadata.name && object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted')" &&
@@ -1073,15 +1091,6 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
   ADM_NS=kruzer-verify-admission
-  adm_probe() {   # adm_probe <policy|admitted> <kind> <api version> <name> <annotations> [<spec>]
-    local out ns="$ADM_NS" verdict=admitted
-    case "$2" in Namespace|ClusterRole) ns="" ;; esac
-    out="$(jq -n --arg k "$2" --arg v "$3" --arg n "$4" --argjson a "$5" --argjson s "${6:-null}" --arg ns "$ns" '
-        {apiVersion: $v, kind: $k, metadata: ({name: $n, annotations: $a} + if $ns == "" then {} else {namespace: $ns} end)}
-        + if $s then {spec: $s} else {} end' | kubectl create --dry-run=server -f - 2>&1)" || verdict=refused
-    if [ "$1" = admitted ]; then [ "$verdict" = admitted ]
-    else [ "$verdict" = refused ] && grep -F "ValidatingAdmissionPolicy '$1'" <<<"$out"; fi
-  }
   svc_admission_works() {
     local t=argocd.argoproj.io/tracking-id port='"ports":[{"port":80}]' svc=service-services ing=service-ingresses net=networking.k8s.io/v1
     local be='"defaultBackend":{"service":{"name":"x","port":{"number":80}}}' out
@@ -1214,12 +1223,82 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       | select(.serviceAccountName != $n or .automountServiceAccountToken == true
           or any(.volumes[]?; .projected.sources[]?.serviceAccountToken != null))] | length == 0' >/dev/null
   }
+  # The admission policies (T5c): the rules above, refused before a pod runs. Compared with
+  # literals, like the services'.
+  ag_admission_bound() {
+    adm_bound agent-runs-pods agent-runs "$(adm_rule "" '"CREATE","UPDATE"' pods Namespaced)" \
+        "object.spec.?serviceAccountName.orValue('') == 'agent-sandbox'" \
+        "!object.spec.?automountServiceAccountToken.orValue(false)" \
+        "!object.spec.?volumes.orValue([]).exists(v, v.?projected.?sources.orValue([]).exists(s, has(s.serviceAccountToken)))" &&
+      adm_bound agent-runs-token-secrets agent-runs "$(adm_rule "" '"CREATE","UPDATE"' secrets Namespaced)" \
+        "object.?type.orValue('') != 'kubernetes.io/service-account-token'"
+  }
+  # Dry runs: no pod starts. Each refused pod breaks one rule only, and the message must be
+  # that rule's; the admitted one leaves automountServiceAccountToken unset.
+  ag_admission_works() {
+    local ADM_NS=agent-runs pod=(agent-runs-pods Pod v1 kruzer-verify-probe '{}') ok
+    ok='{"serviceAccountName":"agent-sandbox","securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},
+      "containers":[{"name":"x","image":"registry.k8s.io/pause:3.10","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}'
+    ag_with() { jq -c "$1" <<<"$ok"; }
+    adm_probe admitted Pod v1 kruzer-verify-probe '{}' "$ok" || return 1
+    adm_probe "${pod[@]}" "$(ag_with '.serviceAccountName = "default" | .automountServiceAccountToken = false')" | grep -F 'runs as the ServiceAccount' || return 1
+    adm_probe "${pod[@]}" "$(ag_with '.volumes = [{name: "t", projected: {sources: [{serviceAccountToken: {path: "t"}}]}}]')" | grep -F 'no projected serviceAccountToken volume' || return 1
+    # Kubernetes also adds the token volume here; the automount rule answers first.
+    adm_probe "${pod[@]}" "$(ag_with '.automountServiceAccountToken = true')" | grep -F 'does not set automountServiceAccountToken' || return 1
+    adm_probe agent-runs-token-secrets Secret v1 kruzer-verify-probe '{"kubernetes.io/service-account.name":"default"}' null '{"type":"kubernetes.io/service-account-token"}' &&
+      adm_probe admitted Secret v1 kruzer-verify-probe '{}'
+  }
+  # One made before the policy would stay. Names only: never the Secrets' data.
+  ag_no_token_secret() {
+    local out
+    kubectl get namespace agent-runs || return 1
+    out="$(kubectl -n agent-runs get secrets --field-selector type=kubernetes.io/service-account-token -o name)" || return 1
+    [ -z "$out" ]
+  }
+  # Who may add an ephemeral container to a sandbox (the policies do not cover it): PUT and
+  # PATCH on pods/ephemeralcontainers, so update and patch; create is listed for good measure.
+  # Prints "Kind:namespace/name" per subject outside the allowlist; fails if it cannot read
+  # RBAC or misses system:masters (the positive control). RBAC only, as reader_extra_grants.
+  ag_ephemeral_grants() {
+    local subjects
+    # shellcheck disable=SC2016  # $x, $b… are jq variables
+    subjects="$(kubectl get clusterroles,roles,clusterrolebindings,rolebindings -A -o json | jq -r '
+      def has_any($xs): any(.[]?; . as $x | $xs | index($x));
+      def grants: ((.apiGroups // []) | has_any(["", "*"]))
+        and ((.resources // []) | has_any(["*", "*/*", "pods/*", "*/ephemeralcontainers", "pods/ephemeralcontainers"]))
+        and ((.verbs // []) | has_any(["create", "update", "patch", "*"]));
+      ([.items[] | select(.kind == "ClusterRole" or .kind == "Role")
+        | {key: "\(.kind)/\(.metadata.namespace // "")/\(.metadata.name)", value: any(.rules[]?; grants)}] | from_entries) as $roles
+      | [.items[] | select(.kind == "ClusterRoleBinding" or (.kind == "RoleBinding" and .metadata.namespace == "agent-runs"))
+        | . as $b | select($roles["\(.roleRef.kind)/\(if .roleRef.kind == "Role" then $b.metadata.namespace else "" end)/\(.roleRef.name)"])
+        | .subjects[]? | "\(.kind):\(.namespace // "")/\(.name)"] | unique | .[]')" || return 1
+    grep -xF 'Group:/system:masters' <<<"$subjects" >/dev/null || return 1
+    # Allowed: the cluster admins, Argo CD (it manages every object) and Kubernetes' garbage
+    # collector. Anyone else fails the check until added here, on purpose.
+    awk '
+      /^Group:\/system:masters$/ { next }
+      /^ServiceAccount:argocd\/argocd-(application-controller|server)$/ { next }
+      /^ServiceAccount:kube-system\/generic-garbage-collector$/ { next }
+      { printf " %s", $0 }' <<<"$subjects"
+  }
   check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
   check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
   check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
   check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
   check "every pod in agent-runs runs as the sandboxes' account, with no token" ag_sandbox_pods
+  check "admission rules for agent-runs bound and failing closed" ag_admission_bound
+  check "they refuse another account, a token volume and a token Secret, and admit a sandbox" ag_admission_works 6
+  check "agent-runs holds no ServiceAccount token Secret" ag_no_token_secret
+  if extra="$(ag_ephemeral_grants)"; then
+    if [ -z "$extra" ]; then
+      pass "only cluster admins, Argo CD and the garbage collector may add ephemeral containers to a sandbox (RBAC)"
+    else
+      fail "RBAC lets others add ephemeral containers in agent-runs:$extra"
+    fi
+  else
+    fail "could not read who may add ephemeral containers in agent-runs (RBAC)"
+  fi
 fi
 
 # --- Repos by kind and per-service secrets (phase 2 plan D13, D14; T6) -------------------

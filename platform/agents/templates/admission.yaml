@@ -1,0 +1,57 @@
+{{- /*
+Every pod in agent-runs runs as the sandboxes' own account, with no token (ADR 0025).
+The runtime's Job spec sets it; this refuses whatever does not, before it runs.
+A token Secret is refused too: the runtime may create Secrets there, and a pod could mount
+one made for `default` as a plain volume.
+Not covered: ephemeral containers (pods/ephemeralcontainers). They cannot add volumes or
+change the account; make verify checks who may add them.
+*/}}
+{{- $policies := list
+  (dict "name" "agent-runs-pods" "resource" "pods" "validations" (list
+    (dict "message" (printf "a pod in agent-runs runs as the ServiceAccount %s" .Values.sandbox.serviceAccount)
+      "expression" (printf "object.spec.?serviceAccountName.orValue('') == '%s'" .Values.sandbox.serviceAccount))
+    (dict "message" "a pod in agent-runs does not set automountServiceAccountToken: true"
+      "expression" "!object.spec.?automountServiceAccountToken.orValue(false)")
+    (dict "message" "a pod in agent-runs has no projected serviceAccountToken volume"
+      "expression" "!object.spec.?volumes.orValue([]).exists(v, v.?projected.?sources.orValue([]).exists(s, has(s.serviceAccountToken)))")))
+  (dict "name" "agent-runs-token-secrets" "resource" "secrets" "validations" (list
+    (dict "message" "agent-runs holds no Secret of type kubernetes.io/service-account-token"
+      "expression" "object.?type.orValue('') != 'kubernetes.io/service-account-token'")))
+}}
+{{- range $policies }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"   # before anything else in agent-runs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: [{{ .resource }}]
+        scope: Namespaced   # lesson 0042
+  validations:
+    {{- range .validations }}
+    - expression: {{ .expression | quote }}
+      message: {{ .message | quote }}
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: {{ .name }}
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: agent-runs   # set by Kubernetes: nobody can remove it
+{{- end }}

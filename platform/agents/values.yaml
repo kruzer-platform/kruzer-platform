@@ -12,7 +12,8 @@ agents:
   # create-service has no sandbox: it runs inside the runtime (plan Q5).
 
 # The sandboxes' own ServiceAccount (ADR 0025): the runtime's Job spec sets it (pending in
-# kruzer-agent-runtime), and make verify checks every pod in agent-runs uses it. No RBAC, no
+# kruzer-agent-runtime), templates/admission.yaml refuses any other in agent-runs, and make verify
+# checks both, with the name written there too (a rename changes scripts/verify.sh). No RBAC, no
 # OpenBao role, no Secret Manager binding (services_shared_* is bound to a dedicated reader,
 # ADR 0027). `default` stays for ESO's service-secrets.
 # A run gets only what the runtime hands it: its LiteLLM key, the agents' MCP token, its
