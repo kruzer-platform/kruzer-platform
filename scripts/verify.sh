@@ -932,8 +932,8 @@ adm_bound() {
       and (.resourceRules // []) == [] and (.excludeResourceRules // []) == [])'
 }
 adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"resources":["%s"],"scope":"%s"}' "$@"; }
-# A server-side dry run in $ADM_NS: refused by that policy, or admitted. The last argument is
-# merged into the object, for kinds without a spec. A refusal prints its message.
+# A server-side dry run in $ADM_NS: refused by that policy, or admitted. <more> is merged
+# into the object, for kinds without a spec. A refusal prints its message.
 adm_probe() {   # adm_probe <policy|admitted> <kind> <api version> <name> <annotations> [<spec>] [<more>]
   local out ns="$ADM_NS" verdict=admitted
   case "$2" in Namespace|ClusterRole) ns="" ;; esac

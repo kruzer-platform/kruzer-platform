@@ -1,7 +1,7 @@
 ---
 title: "A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container"
 date: 2026-12-24
-area: agents
+area: scripts
 tags: [kubernetes, rbac, testing]
 ---
 
@@ -13,7 +13,7 @@ T5c's task asked `make verify` to list who can `create pods/ephemeralcontainers`
 
 ## Root cause
 
-An ephemeral container is added to a pod that exists: `kubectl debug` sends a `PATCH` to `pods/ephemeralcontainers`, and the API also takes `PUT`. RBAC asks for `patch` or `update`, never `create`. The planted fault used the same wrong verb as the check, so it would have proved nothing.
+An ephemeral container is added to a pod that exists: `kubectl debug` sends a `PATCH` to `pods/ephemeralcontainers`, and the API also takes `PUT`. RBAC asks for `patch` or `update`, never `create` (seen on kind: an account with `get` and `create` is refused, one with `get` and `patch` is not). The planted fault used the same wrong verb as the check, so it would have proved nothing.
 
 ## Fix
 

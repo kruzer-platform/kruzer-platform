@@ -104,7 +104,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then. **`local` is stopped** (`make sleep ENV=local`, 2026-12-24): before it is woken, check this list, and run `make up ENV=local` and `make verify ENV=local`.
 
-- T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there.
+- T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there. Its check of who may add ephemeral containers may name RKE2's `kube-system/helm-*` accounts, which its helm-controller binds to `cluster-admin`: allowing them is Juank's decision.
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5e (added 2026-12-24): the network policy and the admission rules of the service namespaces reach `local` through Git, unchecked. When it comes back: its existing service namespaces need the Pod Security label, and `make verify ENV=local` runs T5e's checks.
