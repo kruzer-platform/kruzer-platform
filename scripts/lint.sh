@@ -224,9 +224,12 @@ if [ -f scripts/render.sh ]; then
   # (GKE plan §10, D21). Every component is rendered as enabled, in every environment: a name
   # is taken before its component is turned on. root is the bootstrap's.
   # Rendered from a copy without ignored files, as render.sh does: apps/ is medium risk, and a
-  # template could read a local secret inside the chart. Only the root .gitignore counts.
+  # template could read a local secret inside the chart. Only regular files that exist.
   charts="$rendered_dir/charts"; mkdir "$charts"
-  git ls-files -z -co --exclude-from=.gitignore apps platform/service-project > "$rendered_dir/charts.list"
+  git ls-files -z -co --exclude-standard apps platform/service-project > "$rendered_dir/charts.ls"
+  while IFS= read -r -d '' f; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s\0' "$f"; fi
+  done < "$rendered_dir/charts.ls" > "$rendered_dir/charts.list"
   tar -cf - --null -T "$rendered_dir/charts.list" | tar -xf - -C "$charts"
   apps_ok=1 app_names="$(yq -r '.metadata.name' bootstrap/root-app.yaml)" || apps_ok=0
   for values in clusters/*/values.yaml; do
