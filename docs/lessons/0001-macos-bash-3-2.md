@@ -1,11 +1,11 @@
 ---
-title: "macOS bash 3.2: no mapfile, empty arrays fail under set -u"
+title: "macOS bash 3.2: no mapfile, empty arrays fail under set -u, braces expand inside nested quotes"
 date: 2026-12-01
 area: scripts
-tags: [bash, macos, portability]
+tags: [bash, macos, portability, brace-expansion]
 ---
 
-# 0001. macOS bash 3.2: no mapfile, empty arrays fail under set -u
+# 0001. macOS bash 3.2: no mapfile, empty arrays fail under set -u, braces expand inside nested quotes
 
 ## Symptom
 

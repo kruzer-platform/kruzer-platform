@@ -1225,7 +1225,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
           or any(.volumes[]?; has("emptyDir") or has("secret") or has("configMap") or has("downwardAPI") or has("projected") | not)
           or any(.volumes[]?.projected.sources[]?; has("secret") or has("configMap") or has("downwardAPI") | not))] | length == 0' >/dev/null
   }
-  # The admission policies (T5c): the rules above, refused before a pod runs. Compared with
+  # The admission policies (T5c, T5g): the rules above, refused before a pod runs. Compared with
   # literals, like the services'.
   ag_admission_bound() {
     adm_bound agent-runs-pods agent-runs "$(adm_rule "" '"CREATE","UPDATE"' pods Namespaced)" \
