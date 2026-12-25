@@ -1214,14 +1214,16 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       | bao_root "sh -c '$1' external-secrets-services >/dev/null 2>&1" 2>/dev/null
   }
   # Every pod in agent-runs is a sandbox: each runs as the sandbox account, with no token
-  # (ADR 0025). Passes with no pod; enforced on what runs, since the runtime sets it.
+  # (ADR 0025), and only the volumes the admission policy allows: it does not look again at a
+  # pod that already runs. Passes with no pod; enforced on what runs, since the runtime sets it.
   ag_sandbox_pods() {
     local name
     name="$(yq -r '.sandbox.serviceAccount' "$AG_VALUES")" || return 1
     [[ $name =~ $PLAIN_NAME_RE ]] || return 1   # an argument to kubectl: never a flag (lesson 0035)
     kubectl -n agent-runs get pods -o json | jq -e --arg n "$name" '[.items[].spec
       | select(.serviceAccountName != $n or .automountServiceAccountToken == true
-          or any(.volumes[]?; .projected.sources[]?.serviceAccountToken != null))] | length == 0' >/dev/null
+          or any(.volumes[]?; has("emptyDir") or has("secret") or has("configMap") or has("downwardAPI") or has("projected") | not)
+          or any(.volumes[]?.projected.sources[]?; has("secret") or has("configMap") or has("downwardAPI") | not))] | length == 0' >/dev/null
   }
   # The admission policies (T5c): the rules above, refused before a pod runs. Compared with
   # literals, like the services'.
@@ -1229,20 +1231,37 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     adm_bound agent-runs-pods agent-runs "$(adm_rule "" '"CREATE","UPDATE"' pods Namespaced)" \
         "object.spec.?serviceAccountName.orValue('') == 'agent-sandbox'" \
         "!object.spec.?automountServiceAccountToken.orValue(false)" \
-        "!object.spec.?volumes.orValue([]).exists(v, v.?projected.?sources.orValue([]).exists(s, has(s.serviceAccountToken)))" &&
+        "object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) || has(v.secret) || has(v.configMap) || has(v.downwardAPI) || has(v.projected))" \
+        "object.spec.?volumes.orValue([]).all(v, v.?projected.?sources.orValue([]).all(s, has(s.secret) || has(s.configMap) || has(s.downwardAPI)))" &&
       adm_bound agent-runs-token-secrets agent-runs "$(adm_rule "" '"CREATE","UPDATE"' secrets Namespaced)" \
         "object.?type.orValue('') != 'kubernetes.io/service-account-token'"
   }
   # Dry runs: no pod starts. Each refused pod breaks one rule only, and the message must be
-  # that rule's; the admitted one leaves automountServiceAccountToken unset.
+  # that rule's; the admitted ones leave automountServiceAccountToken unset.
   ag_admission_works() {
-    local ADM_NS=agent-runs pod=(agent-runs-pods Pod v1 kruzer-verify-probe '{}') ok
+    local ADM_NS=agent-runs pod=(agent-runs-pods Pod v1 kruzer-verify-probe '{}') ok v
     ok='{"serviceAccountName":"agent-sandbox","securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},
       "containers":[{"name":"x","image":"registry.k8s.io/pause:3.10","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}'
     ag_with() { jq -c "$1" <<<"$ok"; }
     adm_probe admitted Pod v1 kruzer-verify-probe '{}' "$ok" || return 1
     adm_probe "${pod[@]}" "$(ag_with '.serviceAccountName = "default" | .automountServiceAccountToken = false')" | grep -F 'runs as the ServiceAccount' || return 1
-    adm_probe "${pod[@]}" "$(ag_with '.volumes = [{name: "t", projected: {sources: [{serviceAccountToken: {path: "t"}}]}}]')" | grep -F 'no projected serviceAccountToken volume' || return 1
+    # Every allowed volume type and projected source.
+    adm_probe admitted Pod v1 kruzer-verify-probe '{}' "$(ag_with '.volumes = [{name: "e", emptyDir: {}}, {name: "s", secret: {secretName: "x"}},
+      {name: "c", configMap: {name: "x"}}, {name: "d", downwardAPI: {items: [{path: "l", fieldRef: {fieldPath: "metadata.labels"}}]}},
+      {name: "p", projected: {sources: [{secret: {name: "x"}}, {configMap: {name: "x"}}, {downwardAPI: {items: [{path: "l", fieldRef: {fieldPath: "metadata.labels"}}]}}]}}]')" || return 1
+    # Whole jq filters in single quotes: bash 3.2 (macOS) expands braces in "$(ag_with "...")".
+    for v in '.volumes = [{name: "v", csi: {driver: "x.example.com"}}]' \
+        '.volumes = [{name: "v", persistentVolumeClaim: {claimName: "x"}}]' \
+        '.volumes = [{name: "v", ephemeral: {volumeClaimTemplate: {spec: {accessModes: ["ReadWriteOnce"], resources: {requests: {storage: "1Mi"}}}}}}]'; do
+      adm_probe "${pod[@]}" "$(ag_with "$v")" | grep -F 'a volume in agent-runs is emptyDir' || return 1
+    done
+    # Where the API server has podCertificate or clusterTrustBundle behind a disabled feature
+    # gate, it drops the field: that probe then only shows that an empty source is refused.
+    for v in '.volumes = [{name: "v", projected: {sources: [{serviceAccountToken: {path: "t"}}]}}]' \
+        '.volumes = [{name: "v", projected: {sources: [{podCertificate: {signerName: "example.com/x", keyType: "ED25519", credentialBundlePath: "t"}}]}}]' \
+        '.volumes = [{name: "v", projected: {sources: [{clusterTrustBundle: {name: "x", path: "t"}}]}}]'; do
+      adm_probe "${pod[@]}" "$(ag_with "$v")" | grep -F 'a projected source in agent-runs is secret' || return 1
+    done
     # Kubernetes also adds the token volume here; the automount rule answers first.
     adm_probe "${pod[@]}" "$(ag_with '.automountServiceAccountToken = true')" | grep -F 'does not set automountServiceAccountToken' || return 1
     adm_probe agent-runs-token-secrets Secret v1 kruzer-verify-probe '{"kubernetes.io/service-account.name":"default"}' null '{"type":"kubernetes.io/service-account-token"}' &&
@@ -1286,9 +1305,9 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
   check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
-  check "every pod in agent-runs runs as the sandboxes' account, with no token" ag_sandbox_pods
+  check "every pod in agent-runs runs as the sandboxes' account, with no token and only the allowed volumes" ag_sandbox_pods
   check "admission rules for agent-runs bound and failing closed" ag_admission_bound
-  check "they refuse another account, a token volume and a token Secret, and admit a sandbox" ag_admission_works 6
+  check "they refuse another account, any volume or projected source not allowed and a token Secret, and admit a sandbox" ag_admission_works 6
   check "agent-runs holds no ServiceAccount token Secret" ag_no_token_secret
   if extra="$(ag_ephemeral_grants)"; then
     if [ -z "$extra" ]; then

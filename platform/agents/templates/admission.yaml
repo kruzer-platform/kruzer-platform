@@ -3,6 +3,9 @@ Every pod in agent-runs runs as the sandboxes' own account, with no token (ADR 0
 The runtime's Job spec sets it; this refuses whatever does not, before it runs.
 A token Secret is refused too: the runtime may create Secrets there, and a pod could mount
 one made for `default` as a plain volume.
+Volumes are allowlists: other types and projected sources can carry a credential of the pod
+(a podCertificate, a CSI driver that asks for its token), and what a later Kubernetes adds is
+refused until it is listed. They do not limit which Secret of agent-runs a pod mounts.
 Not covered: ephemeral containers (pods/ephemeralcontainers). They cannot add volumes or
 change the account; make verify checks who may add them.
 */}}
@@ -12,8 +15,10 @@ change the account; make verify checks who may add them.
       "expression" (printf "object.spec.?serviceAccountName.orValue('') == '%s'" .Values.sandbox.serviceAccount))
     (dict "message" "a pod in agent-runs does not set automountServiceAccountToken: true"
       "expression" "!object.spec.?automountServiceAccountToken.orValue(false)")
-    (dict "message" "a pod in agent-runs has no projected serviceAccountToken volume"
-      "expression" "!object.spec.?volumes.orValue([]).exists(v, v.?projected.?sources.orValue([]).exists(s, has(s.serviceAccountToken)))")))
+    (dict "message" "a volume in agent-runs is emptyDir, secret, configMap, downwardAPI or projected"
+      "expression" "object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) || has(v.secret) || has(v.configMap) || has(v.downwardAPI) || has(v.projected))")
+    (dict "message" "a projected source in agent-runs is secret, configMap or downwardAPI"
+      "expression" "object.spec.?volumes.orValue([]).all(v, v.?projected.?sources.orValue([]).all(s, has(s.secret) || has(s.configMap) || has(s.downwardAPI)))")))
   (dict "name" "agent-runs-token-secrets" "resource" "secrets" "validations" (list
     (dict "message" "agent-runs holds no Secret of type kubernetes.io/service-account-token"
       "expression" "object.?type.orValue('') != 'kubernetes.io/service-account-token'")))

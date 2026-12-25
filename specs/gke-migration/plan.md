@@ -766,6 +766,22 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Raised for Juank (security review; approved by Juank on 2026-12-25, as T5g)**: the volume rule names only `serviceAccountToken`. A projected `podCertificate` source, or an inline `csi` volume whose driver asks for the pod's token, could also carry a credential. It would be `agent-sandbox`'s, which has nothing bound to it, so it gives no access today. Proposed: accept only `secret`, `configMap` and `downwardAPI` as projected sources, and refuse `csi` volumes. T5g's review widened the second part to an allowlist of volume types: a `persistentVolumeClaim` or `ephemeral` volume can use the same kind of driver.
 - **Left for T7**: the same refusals on `staging`, one fault planted there (the bindings at `[Warn]`), `make verify ENV=staging`, and the runtime's own pods admitted.
 
+**T5g — The volumes a pod in `agent-runs` may use** (2026-12-25, PR 3i `infra/sandbox-volumes`, ADR 0025). T5c's volume rule in `agent-runs-pods` is now two allowlists, one for volume types and one for projected sources; the other rules did not change. Tested on a throwaway kind cluster (Kubernetes 1.36.4, Argo CD's chart 10.20.2, the CRDs of ESO and Cilium), with Argo CD applying `platform/agents` from a local git repository. Nothing was changed on `staging`.
+
+| `--dry-run=server` | T5c's rules | T5g's rules |
+|---|---|---|
+| Projected `serviceAccountToken` | refused | refused, sources rule |
+| Projected `podCertificate`, `clusterTrustBundle` (gates on) | admitted, field kept | refused, sources rule |
+| `csi`, `persistentVolumeClaim`, `ephemeral` | admitted, field kept | refused, types rule |
+| `emptyDir`, `secret`, `configMap`, `downwardAPI`, `projected` with the three sources | admitted | admitted |
+
+- **`podCertificate` and `clusterTrustBundle` need feature gates that are off by default** in 1.36 (`PodCertificateRequest`, `ClusterTrustBundle`, `ClusterTrustBundleProjection`). With them off, the API server drops the field without a warning and the policy sees an empty source (lesson 0045). They were turned on in kind's API server for the test. **On `staging` they are off too** (read on 2026-12-25, `v1.36.6-gke.1403000`), so those two probes of `make verify` only show there that an empty source is refused; the expressions are compared in any case.
+- **An empty projected source** (`sources: [{}]`) is refused as well.
+- **A Job like the runtime's** (an `emptyDir` and a Secret), created as the runtime's ServiceAccount, completes with no token in its container. **With the ServiceAccount's `automountServiceAccountToken: true`**, a pod that leaves the field unset is refused by the sources rule.
+- **Seen failing on kind**, planted through Git, one at a time: `ag_admission_bound` and `ag_admission_works` with each of the five rules (four for pods, one for Secrets) turned into `true`, with `configMap` missing from the types, and with the bindings at `[Warn]`. `ag_sandbox_pods`, with pods planted meanwhile: one with an `ephemeral` volume, one with a `serviceAccountToken` source, and one with an empty source, which T5c's version of the check let pass. With the bindings back at `[Deny]` that last pod kept running and the check kept failing until it was deleted.
+- **Not covered**: which Secret of `agent-runs` a pod mounts (ADR 0025).
+- **Left for T7**: `make verify ENV=staging` with these rules, and the runtime's own pods admitted.
+
 **T5f — One AppProject per service** (2026-12-24). Built as §10 describes it: the chart `platform/service-project`, the ApplicationSet `service-projects`, and one generator and one list of refused kinds shared by everything in `platform/services`. Tested on a throwaway kind cluster with Argo CD's chart 10.20.2, the rendered charts and T5e's admission rules on; a list replaced the GitHub generator, and local Git repos the services'.
 
 - **The deletes are closed.** With a shared project, a `PreSync` hook and a `Force=true,Replace=true` resource deleted another service's ConfigMaps, and admission refused only what came after. With one project each, Argo CD refuses the whole sync (`namespace svc-b is not permitted in project`) and both objects keep their UID.
