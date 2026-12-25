@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md), amended on 2026-12-15 (environment `staging`, amd64 E2 nodes, no Mac workarounds). One task at a time. Before a task is marked `[x]`, the `qa` subagent checks its **Verify** line against the real system: no ❌ allowed, and 👤 items go to Juank. Every new check is seen failing once before it is trusted (lesson 0017). PR numbers refer to `plan.md` §1. **No cloud resource exists before this plan is approved**, and PRs 2–6 start after phase 2's T8 and T9 are closed. **Amended on 2026-12-22 after T1** (plan §7, D14–D17, ADR 0024): secrets live on the Mac, and `staging` uses GCP Secret Manager instead of OpenBao, so T2 has no KMS key, T5 is rewritten and T7 has no `secrets-resync` check. T1's results and this amendment go in their own docs PR (`infra/gke-secrets-plan`, plan §1), before PR 2.
 
-**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3h (T5f) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
+**Order from 2026-12-23 (ADR 0026: `local` frozen and stopped, staging-first)**: PR 3b (T4, T6) → PR 3e (T5d) → PR 3d (T5c) → PR 3g (T5e) → PR 3h (T5f) → PR 3i (T5g) → PR 3f (T7). Every task is checked on `staging`; nothing new is checked on `local`. What `local` misses is on the "Local debt" list.
 
 **Before PR 2** — 👤 Juank completes S1 (GCP, billing, project, tools, quota, prices), S2 (domain, Cloudflare token) and S3 (Tailscale, which T1 g needs) from `plan.md` §13; S4 (OAuth App) before T7. Verify: `gcloud config get project` prints the project; `gcloud billing projects describe <project> --format='value(billingEnabled)'` prints `True` (this format never shows the billing account ID); `~/.kruzer/staging/billing-account` exists with mode 600 (checked by mode, never printed); the CPU quota in `us-west4` is ≥ 10; `dig NS <domain>` answers Cloudflare's name servers.
 
@@ -104,7 +104,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then. **`local` is stopped** (`make sleep ENV=local`, 2026-12-24): before it is woken, check this list, and run `make up ENV=local` and `make verify ENV=local`.
 
-- T5c's admission policy reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there. Its check of who may add ephemeral containers may name RKE2's `kube-system/helm-*` accounts, which its helm-controller binds to `cluster-admin`: allowing them is Juank's decision.
+- T5c's admission policy, with T5g's rules, reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there. Its check of who may add ephemeral containers may name RKE2's `kube-system/helm-*` accounts, which its helm-controller binds to `cluster-admin`: allowing them is Juank's decision.
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
 - T5e (added 2026-12-24): the network policy and the admission rules of the service namespaces reach `local` through Git, unchecked. When it comes back: its existing service namespaces need the Pod Security label, and `make verify ENV=local` runs T5e's checks.
@@ -249,9 +249,30 @@ After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR
   - Result (2026-12-24): built, and the lines above checked on kind (plan §17). The box is ticked in T7, with the line below.
   - Verify, in T7, with `services` on `staging`: the GitHub API calls of both ApplicationSets are measured and go in §17; the hook case is refused between two real services, and `make verify-e2e ENV=staging` creates and archives a service with nothing left behind.
 
+## PR 3i — `kruzer-platform` · `infra/sandbox-volumes`
+
+After PR 3h (both change `scripts/verify.sh`), before PR 3f, so T7 checks the final rules on `staging`. Added on 2026-12-25 (Juank's decision, from the security review of T5c).
+
+- [ ] **T5g — The volumes a pod in `agent-runs` may use** (ADR 0025)
+  - Why: T5c's volume rule names only projected `serviceAccountToken` sources. Other volumes can also carry a credential of the pod: a projected `podCertificate` source, or a CSI driver that asks for the pod's token (`tokenRequests`), inline or through a `persistentVolumeClaim` or `ephemeral` volume. It would be `agent-sandbox`'s, which has nothing bound to it, so it gives no access today. This closes it before anything is bound to that account.
+  - `agent-runs-pods` (`platform/agents/templates/admission.yaml`): T5c's volume rule becomes two allowlists, each with its own message. What a later Kubernetes adds is refused by default.
+    - A volume is `emptyDir`, `secret`, `configMap`, `downwardAPI` or `projected`. Juank approved refusing inline `csi` on 2026-12-25; the allowlist, which also refuses `persistentVolumeClaim` and `ephemeral`, comes from the security review of this amendment and is approved by its merge. The sandboxes need only `emptyDir` and Secrets (phase 2 plan D3, D9).
+    - A projected source is `secret`, `configMap` or `downwardAPI`.
+  - Not covered: a pod may still mount any Secret of `agent-runs`. That a run gets only its own LiteLLM key depends on the runtime's Job spec, not on this policy; ADR 0025 must not claim otherwise.
+  - `make verify`:
+    - `ag_admission_bound` compares the new expressions. `ag_admission_works` probes each refusal with its new message, and a pod with the allowed volumes (admitted).
+    - `ag_sandbox_pods` applies the same two allowlists to the pods that already run: admission does not look at them again.
+  - Records: ADR 0025's Consequences, `docs/architecture.md` ("Agent isolation"), plan §17.
+  - Verify, before the merge, on a throwaway kind cluster with Argo CD applying the chart:
+    - Refused (`--dry-run=server`), with the message of its own rule: projected `serviceAccountToken`, `podCertificate` and `clusterTrustBundle` sources; inline `csi`, `persistentVolumeClaim` and `ephemeral` volumes. All but the first are first seen admitted with T5c's rules, and the output (`-o yaml`) still shows the field: the API server silently drops one behind a disabled feature gate, and the probe would then test an empty source. The gates are enabled on kind if needed; what cannot be tested, there or in `make verify` on `staging`, is recorded in plan §17.
+    - Admitted: a pod with `emptyDir`, `secret`, `configMap` and `downwardAPI` volumes and a projected one with the three allowed sources. A Job like the runtime's (`emptyDir`, a Secret) completes.
+    - With the ServiceAccount's `automountServiceAccountToken: true`, the injected volume is still refused.
+    - `ag_admission_bound` and `ag_admission_works` fail once with each rule turned into `true`. `ag_sandbox_pods` fails once per allowlist, on a running pod with a refused volume type and on one with a refused projected source, planted while the binding is at `[Warn]` (then removed).
+  - Verify, in T7: `make verify ENV=staging` passes with these rules, and the runtime's own pods are admitted. The box is ticked there.
+
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
-After PR 3e, PR 3g and PR 3h.
+After PR 3e, PR 3g, PR 3h and PR 3i.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
   - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
@@ -267,6 +288,7 @@ After PR 3e, PR 3g and PR 3h.
     - **A gate before `services` or the agents run on `staging`** (security review of PR 3b, proposed in plan §17; waits for Juank's decision): a service namespace cannot make itself public or take a platform host. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`; the two Service cases are built in T5e): an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, a Service of `type: LoadBalancer`, a Service with any `loadBalancerClass`, and `external-dns.kubernetes.io/*` or `tailscale.com/*` annotations. A compliant Ingress is admitted. The new `make verify` check is seen failing once.
     - T5e's and T5f's lines marked "in T7", above; their boxes are ticked here.
     - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted. `make verify` runs these. Left by hand: the Job as `default`, the binding at `[Warn]` seen failing, and the runtime's own pods admitted. T5c's box is ticked here.
+    - T5g's rules: `make verify ENV=staging` passes with them and the runtime's own pods are admitted. T5g's box is ticked here.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
