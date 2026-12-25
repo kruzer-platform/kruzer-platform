@@ -1,72 +1,27 @@
 {{- /*
-Two AppProjects for the repos this ApplicationSet deploys (plan §6; phase 2 plan D13):
-- services: never a platform namespace nor a platform component's namespace;
-- platform-components (repos with the platformComponentTopic): only their own namespaces.
-Both: only repos of the organization, and no cluster-scoped resources except the
-namespace Argo CD creates. RBAC is not allowed either: a generated service needs none, and
-a RoleBinding could grant a cluster role (the runtime's Role is created by the platform,
-platform/agents). Reading platform secrets is blocked by the stores (D7), and each service
-reads only its own secrets (D13).
+The AppProject of the platform components (repos with the platformComponentTopic; phase 2 plan
+D13): only their own namespaces, only repos of the organization, no cluster-scoped resources
+except the namespace Argo CD creates, and none of the refusedKinds. Each service has its own
+project (service-projects.yaml).
+Reading platform secrets is blocked by the stores (D7), and each service reads only its own
+secrets (D13).
 */}}
-{{- $owner := required "owner is required" .Values.owner }}
-{{- range $project := list "services" "platform-components" }}
----
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: {{ $project }}
+  name: platform-components
   namespace: argocd
 spec:
-  {{- if eq $project "services" }}
-  description: Services created from Kruzer templates (repos with the {{ $.Values.topic }} topic)
-  {{- else }}
-  description: Platform components deployed like services (repos with the {{ $.Values.platformComponentTopic }} topic)
-  {{- end }}
+  description: Platform components deployed like services (repos with the {{ .Values.platformComponentTopic }} topic)
   sourceRepos:
-    - https://github.com/{{ $owner }}/*
+    - https://github.com/{{ required "owner is required" .Values.owner }}/*
   destinations:
-    {{- if eq $project "services" }}
-    {{- range concat $.Values.reservedNamespaces $.Values.systemNamespaces $.Values.platformComponents }}
-    - server: https://kubernetes.default.svc
-      namespace: "!{{ . }}"
-    {{- end }}
-    - server: https://kubernetes.default.svc
-      namespace: "*"
-    {{- else }}
-    {{- range $.Values.platformComponents }}
+    {{- range .Values.platformComponents }}
     - server: https://kubernetes.default.svc
       namespace: {{ . }}
-    {{- end }}
     {{- end }}
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
   namespaceResourceBlacklist:
-    - group: rbac.authorization.k8s.io
-      kind: Role
-    - group: rbac.authorization.k8s.io
-      kind: RoleBinding
-    - group: ""
-      kind: ResourceQuota
-    - group: ""
-      kind: LimitRange
-    # Certificates and Traefik's own routes are platform business (GKE T4): a service could
-    # otherwise get a valid certificate for a platform host from the cluster's issuer, or
-    # attach a route to an entrypoint it should not use. Services use plain Ingresses.
-    - group: cert-manager.io
-      kind: "*"
-    - group: acme.cert-manager.io
-      kind: "*"
-    - group: traefik.io
-      kind: "*"
-    - group: traefik.containo.us
-      kind: "*"
-    # The network is the platform's (ADR 0028): policies add up, so one from a repo would
-    # widen service-default, and a Gateway would be another way in.
-    - group: networking.k8s.io
-      kind: NetworkPolicy
-    - group: cilium.io
-      kind: "*"
-    - group: gateway.networking.k8s.io
-      kind: "*"
-{{- end }}
+    {{- toYaml .Values.refusedKinds | nindent 4 }}

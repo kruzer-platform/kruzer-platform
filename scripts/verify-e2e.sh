@@ -110,6 +110,19 @@ as_agents() {
 status_of() { tail -1 <<<"$1"; }
 bump_pr() { gh pr list --repo "$REPO" --label deploy-bump --state open --json number,url,headRefOid --jq '.[0] // empty'; }
 
+# A service has two ApplicationSets: its project's and its own (GKE plan §10, D21).
+# Removed first: Argo CD reacts to the annotation being added, and one can be left behind.
+refresh_appsets() {
+  kubectl -n argocd annotate applicationset service-projects services argocd.applicationset.argoproj.io/refresh- >/dev/null 2>&1
+  kubectl -n argocd annotate applicationset service-projects services argocd.applicationset.argoproj.io/refresh=true >/dev/null 2>&1
+}
+# Nothing of the service is left in Argo CD. A failed read is not "gone".
+service_gone() {
+  local left
+  left="$(kubectl -n argocd get applications,appprojects -o json)" || return 1
+  jq -e --arg n "$NAME" '[.items[].metadata.name | select(. == $n or . == "project." + $n or . == "service-" + $n)] == []' <<<"$left"
+}
+
 # --- Cleanup: reversible steps only, and only on the repo this run created ----------
 cleanup() {
   [ "${KEEP:-}" = 1 ] && { log "KEEP=1: $REPO left as is"; return; }
@@ -119,8 +132,8 @@ cleanup() {
   [[ "$created" > "$STARTED" || "$created" == "$STARTED" ]] || { bad "cleanup: $REPO predates this run, left untouched"; return; }
   step "Cleanup (ADR 0016): undeploy, archive, unregister"
   gh repo edit "$REPO" --remove-topic kruzer-service >/dev/null && ok "topic removed"
-  kubectl -n argocd annotate applicationset services argocd.applicationset.argoproj.io/refresh=true --overwrite >/dev/null 2>&1
-  wait_for 240 "Argo CD removed the Application" bash -c "! kubectl -n argocd get application '$NAME'"
+  refresh_appsets
+  wait_for 240 "Argo CD removed the Application, its project and what created it" service_gone
   gh repo archive "$REPO" --yes >/dev/null && ok "repo archived (an admin deletes it by hand)"
   kubectl delete ns "$NAME" --ignore-not-found --wait=true >/dev/null && ok "namespace deleted"
   local uid loc lid
@@ -214,7 +227,10 @@ APPROVED_AT=$SECONDS
 
 # --- 6. Argo CD deploys it -----------------------------------------------------------
 step "Argo CD deploys it"
-kubectl -n argocd annotate applicationset services argocd.applicationset.argoproj.io/refresh=true --overwrite >/dev/null 2>&1
+# The Application is created only once its project exists: refresh again after it.
+refresh_appsets
+wait_for 300 "AppProject service-$NAME created" kubectl -n argocd get appproject "service-$NAME"
+refresh_appsets
 wait_for 300 "Application $NAME created" kubectl -n argocd get application "$NAME"
 path="$(kubectl -n argocd get application "$NAME" -o jsonpath='{.spec.source.path}')"
 if [ "$path" = "deploy/overlays/$ENV_NAME" ]; then ok "Application path is $path (criterion 17)"; else bad "Application path: $path"; fi

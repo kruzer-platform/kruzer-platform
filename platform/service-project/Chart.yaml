@@ -1,0 +1,5 @@
+apiVersion: v2
+name: service-project
+description: The AppProject of one service (GKE plan §10, D21), rendered by the service-projects ApplicationSet
+type: application
+version: 0.1.0

@@ -1,0 +1,48 @@
+{{- /*
+One AppProject per service (GKE plan §10, D21; ADR 0028). An ApplicationSet only makes
+Applications, so each one renders the project from platform/service-project, in this repo. It
+takes one thing from the service's repo: its name. These Applications run in the project
+"platform" and do not carry the service label.
+*/}}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: service-projects
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    {{- include "services.generators" . | nindent 4 }}
+  template:
+    metadata:
+      # No repo name has a dot, so this is never a service's own Application.
+      name: {{`'project.{{ .repository }}'`}}
+    spec:
+      project: platform
+      source:
+        repoURL: {{ required "platformRepo.url is required" .Values.platformRepo.url }}
+        targetRevision: {{ required "platformRepo.revision is required" .Values.platformRepo.revision }}
+        path: platform/service-project
+        helm:
+          releaseName: service-project   # the default, the Application's name, can pass Helm's 53 characters
+          valuesObject:
+            owner: {{ .Values.owner }}
+            repository: {{`'{{ .repository }}'`}}
+            reservedNamespaces: {{ toJson .Values.reservedNamespaces }}
+            systemNamespaces: {{ toJson .Values.systemNamespaces }}
+            platformComponents: {{ toJson .Values.platformComponents }}
+            refusedKinds: {{ toJson .Values.refusedKinds }}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m

@@ -1,0 +1,3 @@
+# Every value comes from platform/services/templates/service-projects.yaml: there are no
+# defaults on purpose. The chart fails without them (templates/project.yaml), so a list lost on
+# the way cannot give a reserved name a normal project.

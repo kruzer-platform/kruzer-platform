@@ -245,6 +245,7 @@ After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR
     - A compliant service syncs, also when its Application is created before its project.
     - Archiving a service removes its Application, its resources and its project, and leaves nothing stuck on a finalizer.
     - Each new or changed `make verify` check fails once on its own planted fault, at least: a second destination in a service's project, a refused kind removed, a project that allows a reserved namespace, a service namespace without its label, an Application in the shared project, `service-projects` with an error, and the two ApplicationSets with different exclusions.
+  - Result (2026-12-24): built, and the lines above checked on kind (plan §17). The box is ticked in T7, with the line below.
   - Verify, in T7, with `services` on `staging`: the GitHub API calls of both ApplicationSets are measured and go in §17; the hook case is refused between two real services, and `make verify-e2e ENV=staging` creates and archives a service with nothing left behind.
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`

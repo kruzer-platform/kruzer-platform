@@ -2,6 +2,9 @@
 owner: ""     # github.owner
 env: ""       # env: each cluster deploys deploy/overlays/<env> (D12)
 domain: ""    # cluster.domain: Ingress host <repo>.<domain>
+platformRepo:   # this repo, where service-projects reads platform/service-project
+  url: ""
+  revision: ""
 
 # Repos with this GitHub topic are services (set by the template's publish:github step).
 topic: kruzer-service
@@ -23,7 +26,7 @@ platformComponents:
   - kruzer-agent-runtime
 
 # Platform namespaces a service may never deploy into, whatever its repo is called. Globs
-# work (Argo CD matches destinations as globs). make lint checks that every namespace a
+# work ('*' only). make lint checks that every namespace a
 # platform app uses is here or in platformComponents; make verify, that every namespace on
 # the cluster without the service label is (GKE plan §7).
 #   shared: no service may be called that, because services_shared_* are the keys every
@@ -50,6 +53,65 @@ reservedNamespaces:
   - shared
   - tailscale
   - traefik
+
+# Names of the platform's own Applications, and of the root app. An ApplicationSet adopts an
+# Application that already has the name it generates, so a repo called "traefik" would take
+# over the platform's, and delete it when archived: both ApplicationSets skip these names.
+# make lint checks that every Application of apps/ is here, disabled components included.
+# Before adding one, check that no service has that name.
+platformApplications:
+  - agents
+  - argocd
+  - argocd-github
+  - backstage
+  - cert-manager
+  - cloudnative-pg
+  - external-dns
+  - external-secrets
+  - litellm
+  - local-path
+  - monitoring
+  - openbao
+  - registry-pull
+  - root
+  - secret-stores
+  - secrets-demo
+  - services
+  - tailscale
+  - traefik
+
+# Kinds no service nor platform component may bring in its repo (every AppProject of this
+# ApplicationSet; the services' projects get this list through service-projects).
+refusedKinds:
+  # RBAC: a generated service needs none, and a RoleBinding could grant a cluster role (the
+  # runtime's Role is created by the platform, platform/agents).
+  - group: rbac.authorization.k8s.io
+    kind: Role
+  - group: rbac.authorization.k8s.io
+    kind: RoleBinding
+  - group: ""
+    kind: ResourceQuota
+  - group: ""
+    kind: LimitRange
+  # Certificates and Traefik's own routes are platform business (GKE T4): a service could
+  # otherwise get a valid certificate for a platform host from the cluster's issuer, or
+  # attach a route to an entrypoint it should not use. Services use plain Ingresses.
+  - group: cert-manager.io
+    kind: "*"
+  - group: acme.cert-manager.io
+    kind: "*"
+  - group: traefik.io
+    kind: "*"
+  - group: traefik.containo.us
+    kind: "*"
+  # The network is the platform's (ADR 0028): policies add up, so one from a repo would
+  # widen service-default, and a Gateway would be another way in.
+  - group: networking.k8s.io
+    kind: NetworkPolicy
+  - group: cilium.io
+    kind: "*"
+  - group: gateway.networking.k8s.io
+    kind: "*"
 
 # The provider's own namespaces (clusters/<env>/values.yaml, systemNamespaces): injected by
 # the services Application.

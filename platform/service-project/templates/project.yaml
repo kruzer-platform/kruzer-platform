@@ -1,0 +1,49 @@
+{{- /*
+The AppProject of one service: its only destination is the namespace with its name, its only
+source is its repo. So Argo CD refuses a sync with an object of another namespace, hooks
+included, before it touches anything (ADR 0028).
+
+Never add a "!<namespace>" destination here: alone, it allows every other namespace (lesson
+0043). A reserved name gets a project with no destinations instead.
+*/}}
+{{- range $list := list "reservedNamespaces" "platformComponents" "refusedKinds" }}
+  {{- if not (and (kindIs "slice" (index $.Values $list)) (index $.Values $list)) }}
+    {{- fail (printf "%s must be a list with something in it" $list) }}
+  {{- end }}
+{{- end }}
+{{- if not (kindIs "slice" .Values.systemNamespaces) }}
+  {{- fail "systemNamespaces must be passed (an empty list if the provider has none)" }}
+{{- end }}
+{{- $repo := required "repository is required" .Values.repository }}
+{{- if not (kindIs "string" $repo) }}
+  {{- fail "repository must be a string: as a number, 1e3 is the namespace 1000" }}
+{{- end }}
+{{- $reserved := false }}
+{{- range concat .Values.reservedNamespaces .Values.systemNamespaces .Values.platformComponents }}
+  {{- if regexMatch (printf "^%s$" (replace "*" ".*" .)) $repo }}{{ $reserved = true }}{{ end }}
+{{- end }}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ printf "service-%s" $repo | quote }}
+  namespace: argocd
+  finalizers:
+    # Argo CD keeps the project while an Application uses it. Without it, archiving a service
+    # could delete the project first and leave its Application stuck, resources included.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: {{ printf "Service %s%s" $repo (ternary " (reserved name: deploys nowhere)" "" $reserved) | quote }}
+  sourceRepos:
+    - {{ printf "https://github.com/%s/%s.git" (required "owner is required" .Values.owner) $repo | quote }}
+  {{- if $reserved }}
+  destinations: []
+  {{- else }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ $repo | quote }}
+  {{- end }}
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace   # the one Argo CD creates; one in the repo is refused by admission
+  namespaceResourceBlacklist:
+    {{- toYaml .Values.refusedKinds | nindent 4 }}
