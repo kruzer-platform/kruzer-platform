@@ -373,7 +373,7 @@ Service repos created before this get the overlay by hand, through a normal agen
 
 ### Network policy of the service namespaces (D20, added 2026-12-24; ADR 0028)
 
-Found in T8's security review: neither the generated services nor `kruzer-agent-runtime` have a network policy. It must exist before the first of them runs on `staging`, so T7 enables `services` only with T5e merged. It also waits for T5f (one AppProject per service, Juank's decision of 2026-12-24), which closes the open point about deletes in §17; its mechanism is added to this section before any code.
+Found in T8's security review: neither the generated services nor `kruzer-agent-runtime` have a network policy. It must exist before the first of them runs on `staging`, so T7 enables `services` only with T5e merged. It also waits for T5f (one AppProject per service, Juank's decision of 2026-12-24), which closes the open point about deletes in §17; its mechanism is below.
 
 - **One `CiliumClusterwideNetworkPolicy`** in `platform/services`, for every pod whose namespace has the label `kruzer.io/service` (`k8s:io.cilium.k8s.namespace.labels.kruzer.io/service`, `Exists`) and is not `agent-runs` (`k8s:io.kubernetes.pod.namespace`, `NotIn`). `agent-runs` has the label too, and policies add up: selecting it would open the sandboxes to every public host on 443 (criterion 4). Default deny in both directions.
 
@@ -392,6 +392,39 @@ Found in T8's security review: neither the generated services nor `kruzer-agent-
 - **A service's repo only creates or changes objects in its own namespace** (deletes: §17, open). Before T5e, the `services` project let it put resources in another service's namespace (its destinations are every namespace that is not reserved) and ship a `Namespace` object with any name (destinations do not limit cluster-scoped objects). A pod or an `ExternalSecret` placed in another service's namespace could read that service's secrets; a `Namespace: agent-runs` could change its labels. Only Juank's review as code owner stops it.
   - Proposed: an admission rule on Argo CD's `argocd.argoproj.io/tracking-id` annotation, which Argo CD sets and the repo cannot choose (annotation tracking is on; `make verify` reads it). In a service namespace, the application it names must be the namespace. A reserved namespace may not be tracked by an application of the `services` ApplicationSet.
   - Built more simply (§17): no `Namespace` may carry the annotation at all, since Argo CD's own `CreateNamespace` does not set it.
+
+### One AppProject per service (D21, proposed 2026-12-24; T5f)
+
+A second ApplicationSet, `service-projects`, in `platform/services`, creates the projects. Tried on a throwaway kind cluster with the real Argo CD (3.6.3) and list generators in place of the GitHub one; nothing is built yet.
+
+- **Generator**: the same as `services` (organization, topic, overlay), so a repo enters and leaves both sets together.
+- **Application `project.<repo>`**, in the project `platform`. It renders a small chart of this repo, `platform/service-project`, and takes one thing from the service's repo: its name. Its only object is the AppProject. It does not carry the label `kruzer.io/service` (the checks find services by it), and its Helm release name is fixed: by default it is the Application's name, and Helm's limit is 53 characters.
+- **The chart is high risk**, like `platform/services`: `high platform/service-project/*` in `.github/risk-tiers`, with its `make risk-check` case. Without it, it would be medium, and a PR that widens every service's project could merge by itself.
+- **AppProject `service-<repo>`**: one destination (the namespace `<repo>`), one source (that repo), and the lists of refused and allowed kinds `services` has today, defined once for all the projects.
+- **`services`** puts each Application in `service-<repo>`, or in `platform-components` by topic, as today. The shared project `services` is removed: an Application that names it is invalid.
+
+| Question | Answer | Seen on kind |
+|---|---|---|
+| Does it stop the deletes? | Yes: Argo CD checks every object of a sync, hooks included, before touching any | With a shared project, a `PreSync` hook and `Force=true,Replace=true` replaced another service's ConfigMap. With this one: `namespace svc-b is not permitted in project`, same UID |
+| The Application comes before its project | The ApplicationSet does not create it until the project exists, and tries again on its next pass (`requeueAfterSeconds`, 120 s). A repo without a project does not hold back the others | Yes |
+| Archive: both leave at once | The project has the finalizer `resources-finalizer.argocd.argoproj.io`: Argo CD keeps it while an Application uses it | Nothing left after 19 s. With the project gone first, the Application stayed stuck and its resources stayed |
+| Reserved namespaces | The chart compares the name with `reservedNamespaces`, `systemNamespaces` and `platformComponents`, and renders a project **with no destinations** | `backstage`, `kube-x` and `kruzer-agent-runtime` without its topic deployed nothing |
+| Names that clash | Both sets only take repos whose name is a valid namespace name (`repositoryMatch`: up to 63 lowercase letters, digits and inner hyphens, starting with a letter as `create_service` asks), in the same filter entry as the topic and the overlay (Argo CD reads separate entries as "or"): no dots, so no repo can be called `project.<other>`. The prefix `service-` keeps projects apart from `platform` and `default` | A filter like it (shorter, and a digit could come first) on the real organization; the prefixes by construction |
+
+- **The name stays a string**: passed with `valuesObject` and quoted in every template. As a number, a repo called `1e3` could get the namespace `1000`, and `true` is not a string either.
+- **The chart does not render without its lists**, which `service-projects` passes from the values `platform/services` already has (no second copy): `reservedNamespaces` and `platformComponents` missing or empty, or `systemNamespaces` not passed (it is empty on `local`), is an error. Otherwise a list lost on the way would give `backstage` a normal project.
+- **The `!<namespace>` entries must not be copied into these projects.** In Argo CD, `!x` alone allows every namespace except `x`. The first version had them next to its one destination, and both attacks worked.
+- **Found on the way, and true today: a repo can take over a platform Application.** An ApplicationSet adopts an Application that already has the name it generates. With a repo called `traefik`, `services` rewrote the platform's `traefik` Application; when the repo left the set, Argo CD deleted the Application, whose resources go with it (the finalizer came from the ApplicationSet). `create_service`'s name pattern allows such a name. `staging` is not exposed while `services` is off.
+  - Fix, in the same PR: a list `platformApplications` in `platform/services/values.yaml`, excluded in both sets with the generator's `selector` (`repository`, `NotIn`). `make lint` checks that every Application this repo renders, and `root`, is in it, with every component enabled in every environment: a service must not take the name of a component that is off today. Before a new platform Application is added, no service may have its name. On kind, the excluded repo left the Application untouched.
+  - An excluded repo is simply never deployed, with no message. Making `create_service` refuse these names is a change in `kruzer-portal`, proposed for after T7.
+- **A service's identity is its name.** Renaming a repo is archiving one service and creating another: Argo CD deletes the old Application's resources, and leaves its namespace and its `services_<repo>_*` secrets, which a new repo with that name would inherit. So the namespace and those secrets are removed before a name is used again. T5f writes this in `docs/architecture.md`; `verify-e2e` already deletes the namespace.
+- **Cost in GitHub API calls**: it doubles, since each set lists the organization and checks each service's overlay. An estimate, not measured: with a pass every 120 s and about two calls per service, 40 services would use about 4,800 calls an hour of the App's limit (at least 5,000). T5f measures it. `requeueAfterSeconds` is the knob; both sets share it.
+
+Alternatives considered:
+
+- **One ApplicationSet that makes both Applications** (a `matrix` generator with `templatePatch`): half the calls, but the two templates become one with conditions, in the place where a mistake crosses services. Worth another look if the calls get close to the limit.
+- **Sync impersonation** (Argo CD acts with an account per namespace): Kubernetes itself would refuse, but every new namespace needs its account and RoleBinding first, which is the same creation problem with more parts.
+- **The projects listed in this repo**: a PR here for each service, against ADR 0012.
 
 ## 11. Data, backups and the runbook
 
@@ -549,6 +582,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | D18 | Store for `services_shared_*` | Proposed by Claude on 2026-12-23, approved by Juank's merge of this amendment: a third store, `shared-secrets`, reading as `external-secrets/shared-secrets-reader`; each `services_shared_*` secret bound to that reader instead of the cluster `principalSet` (amends D17); on `local`, rendered with `service-secrets`' OpenBao settings (§7) |
 | D19 | `local` during the migration | Juank's decision of 2026-12-23 (ADR 0026): **frozen, staging-first**, and **stopped** from 2026-12-24. What works at `main` 9c8afe4 stays working; new work is designed and checked on `staging`; what `local` misses goes on the "Local debt" list in `tasks.md` |
 | D20 | Network of the service namespaces | Juank's decision of 2026-12-24: the platform owns the policy (not the template), with DNS and the internet as egress. Proposed by Claude, approved by Juank's merge of this amendment: one `CiliumClusterwideNetworkPolicy` by namespace label, and AppProjects and admission rules that keep service repos from getting around it (§10, ADR 0028) |
+| D21 | One AppProject per service | Juank's decision of 2026-12-24 to have one per service. Proposed by Claude, approved by Juank's merge of this amendment: a second ApplicationSet creates them from a chart of this repo, and neither set touches a repo named like a platform Application (§10) |
 | D13 | Infra-as-code tool | Amended on 2026-12-21: **Terraform**, not OpenTofu, for every infra layer (`infra/gke/` now, the future `infra/eks/`) (§4). Its BSL licence is an accepted exception to "open source first" while Kruzer is not commercial; OpenTofu is the way back. Recorded in the "Dev environment on GKE" ADR (T10) |
 
 ## 17. Implementation results: deviations and findings
