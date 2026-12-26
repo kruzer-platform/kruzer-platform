@@ -13,6 +13,8 @@ A service is reached only on the tailnet and only at <its name>.<domain> (GKE T7
   platform host, and one without a host would match every host by its path.
 - Traefik picks certificates by the names inside them, for every host: one in a service's
   spec.tls would replace the platform's on a platform host.
+- A path cannot add a host to the rule, because Traefik (3.7.20) quotes it and only takes three
+  matchers: recheck it when Traefik is upgraded (GKE plan §17, T7).
 - A ClusterIP Service with tailscale.com/expose would get its own tailnet address.
 The runtime's public webhook (phase 2, T14) needs an exception here.
 */}}
