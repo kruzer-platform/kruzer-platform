@@ -290,6 +290,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i.
     - **A gate before `services` or the agents run on `staging`** (security review of PR 3b; **approved by Juank on 2026-12-25**, with the host rule and without exceptions): a service namespace cannot make itself public or take a platform host. It is on `main`, applied on `staging` and checked there before either is turned on. In a `kruzer.io/service` namespace, each of these is refused (`--dry-run=server`):
       - an Ingress whose `traefik.ingress.kubernetes.io/router.entrypoints` names `webhooks`, in any case (Traefik also reads `router.entryPoints`);
       - an Ingress with a rule whose host is not `<namespace>.<domain>`, or without a host, or without rules;
+      - an Ingress with a `tls` section (added from the review: Traefik would serve its certificate on a platform host);
       - any object with an `external-dns.kubernetes.io/*` or `tailscale.com/*` annotation;
       - a Service of `type: LoadBalancer`, or with any `loadBalancerClass` (T5e's rule, not repeated).
       - A compliant Ingress is admitted. The names of the platform's hosts are reserved (`make lint` compares them). The new `make verify` check is seen failing once.
@@ -297,7 +298,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i.
     - T5e's and T5f's lines marked "in T7", above; their boxes are ticked here.
     - T5c's admission checks on `staging`, as T5c's Verify lists them (the `--dry-run=server` cases): a pod as `default`, a `service-account-token` Secret and a pod with a projected token volume are rejected, with messages naming the policy; a compliant pod is admitted. `make verify` runs these. Left by hand: the Job as `default`, the binding at `[Warn]` seen failing, and a Job like the runtime's. T5c's box is ticked here.
     - **The runtime's pods** (amended on 2026-12-25, Juank): the runtime launches no Job until phase 2's T10. T7 creates a Job with phase 2 D9's spec as the runtime's ServiceAccount, and it completes; the real one is a Verify line of phase 2's T10.
-    - T5g's rules: `make verify ENV=staging` passes with them and a Job like the runtime's is admitted (below). T5g's box is ticked here.
+    - T5g's rules: `make verify ENV=staging` passes with them and a Job like the runtime's is admitted (above). T5g's box is ticked here.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.

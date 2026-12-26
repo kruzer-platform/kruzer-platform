@@ -963,7 +963,8 @@ fi
 if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   # applicationSets: false turns on the rules and the network policy without deploying any
   # service (GKE T7).
-  svc_deployed="$(values_cfg '.components.services.applicationSets != false')"
+  echo "Services"
+  svc_deployed="$(yq '.components.services.applicationSets != false' "$PLATFORM_VALUES")"
   no_appsets() {
     kubectl -n argocd get applicationsets,applications -o json \
       | jq -e '[.items[] | select(.kind == "ApplicationSet" or any(.metadata.ownerReferences[]?; .kind == "ApplicationSet"))] == []'
@@ -1101,7 +1102,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       adm_bound service-ingresses services "$(adm_rule networking.k8s.io '"CREATE","UPDATE"' ingresses Namespaced)" \
         "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)" \
         "$ann.all(k, !k.lowerAscii().startsWith('traefik.ingress.kubernetes.io/router.entrypoints') || !object.metadata.annotations[k].lowerAscii().contains('webhooks'))" \
-        "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.$DOMAIN')"
+        "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.$DOMAIN')" \
+        "object.spec.?tls.orValue([]).size() == 0"
   }
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
@@ -1128,6 +1130,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       adm_probe "$ing" Ingress "$net" x "{\"$ep.entryPoints\":\"websecure, webhooks\"}" "$ok" &&
       adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",\"rules\":[$own,{\"host\":\"portal.$DOMAIN\",$http}]}" &&
       adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",\"rules\":[$own,{$http}]}" &&
+      adm_probe "$ing" Ingress "$net" x '{}' '{"ingressClassName":"traefik","defaultBackend":{"service":{"name":"x","port":{"number":80}}}}' &&
+      adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",$be,\"tls\":[{\"secretName\":\"x\"}]}" &&
       adm_probe service-annotations Ingress "$net" x '{"external-dns.kubernetes.io/hostname":"x.example.invalid"}' "$ok" &&
       adm_probe service-annotations Service v1 x '{"tailscale.com/expose":"true"}' "{$port}" &&
       adm_probe admitted Ingress "$net" x '{}' "$ok" &&

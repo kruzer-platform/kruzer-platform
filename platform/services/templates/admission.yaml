@@ -11,6 +11,8 @@ A service is reached only on the tailnet and only at <its name>.<domain> (GKE T7
   entrypoint rule ignores case.
 - The ApplicationSet sets the host of an Ingress's first rule only: a second one could name a
   platform host, and one without a host would match every host by its path.
+- Traefik picks certificates by the names inside them, for every host: one in a service's
+  spec.tls would replace the platform's on a platform host.
 - A ClusterIP Service with tailscale.com/expose would get its own tailnet address.
 The runtime's public webhook (phase 2, T14) needs an exception here.
 */}}
@@ -54,7 +56,9 @@ The runtime's public webhook (phase 2, T14) needs an exception here.
     (dict "message" "a service's Ingress never uses the public entrypoint, webhooks"
       "expression" "object.metadata.?annotations.orValue({}).all(k, !k.lowerAscii().startsWith('traefik.ingress.kubernetes.io/router.entrypoints') || !object.metadata.annotations[k].lowerAscii().contains('webhooks'))")
     (dict "message" (printf "every rule of a service's Ingress has the host <namespace>.%s" $domain)
-      "expression" (printf "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.%s')" $domain))))
+      "expression" (printf "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.%s')" $domain))
+    (dict "message" "a service's Ingress has no tls section: the platform's certificate covers every host"
+      "expression" "object.spec.?tls.orValue([]).size() == 0")))
 }}
 {{- range $policies }}
 ---
