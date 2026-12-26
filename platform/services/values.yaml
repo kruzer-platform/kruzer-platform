@@ -2,6 +2,7 @@
 owner: ""     # github.owner
 env: ""       # env: each cluster deploys deploy/overlays/<env> (D12)
 domain: ""    # cluster.domain: Ingress host <repo>.<domain>
+applicationSets: true   # false: only the rules and the network policy, no service is deployed
 platformRepo:   # this repo, where service-projects reads platform/service-project
   url: ""
   revision: ""
@@ -31,18 +32,24 @@ platformComponents:
 # the cluster without the service label is (GKE plan §7).
 #   shared: no service may be called that, because services_shared_* are the keys every
 #   service namespace can be given (ADR 0027).
+#   alertmanager, bao, grafana, hooks, portal, prometheus: hosts of the platform. A service's
+#   host is <name>.<domain>, so its name would take one (make lint compares them).
 #   kruzer-verify-*: the namespaces make verify creates for its tests (one has no service
 #   label, and a run can leave it Terminating).
 reservedNamespaces:
   - agent-runs
+  - alertmanager
   - argocd
   - backstage
+  - bao
   - cert-manager
   - cilium-secrets
   - cnpg-system
   - default
   - external-dns
   - external-secrets
+  - grafana
+  - hooks
   - kruzer-demo
   - kube-*
   - kruzer-verify-*
@@ -50,6 +57,8 @@ reservedNamespaces:
   - local-path-storage
   - monitoring
   - openbao
+  - portal
+  - prometheus
   - shared
   - tailscale
   - traefik

@@ -5,9 +5,21 @@ these read the content. Pod Security "restricted", which service-namespaces requ
 hostNetwork (the node's identity, which no pod policy covers), hostPath and privileged pods.
 Argo CD writes the tracking annotation "<application>:<group>/<kind>:<namespace>/<name>" on
 everything it applies from a repo, over whatever the repo says.
+
+A service is reached only on the tailnet and only at <its name>.<domain> (GKE T7):
+- Traefik reads its annotations' names in any case (router.entryPoints works too), so the
+  entrypoint rule ignores case.
+- The ApplicationSet sets the host of an Ingress's first rule only: a second one could name a
+  platform host, and one without a host would match every host by its path.
+- A ClusterIP Service with tailscale.com/expose would get its own tailnet address.
+The runtime's public webhook (phase 2, T14) needs an exception here.
 */}}
 {{- $label := .Values.serviceLabel }}
 {{- $tracking := "argocd.argoproj.io/tracking-id" }}
+{{- $domain := required "domain is required" .Values.domain }}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $domain) }}
+{{- fail "domain must be a DNS name: it goes into an admission expression" }}
+{{- end }}
 {{- $reserved := list }}
 {{- range concat .Values.reservedNamespaces .Values.systemNamespaces }}
 {{- if regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" . }}
@@ -30,12 +42,19 @@ everything it applies from a repo, over whatever the repo says.
   (dict "name" "service-own-namespace" "groups" (list "*") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
     (dict "message" "a service's repo only touches the namespace with its own name"
       "expression" (printf "!('%s' in object.metadata.?annotations.orValue({})) || object.metadata.annotations['%s'].startsWith(namespaceObject.metadata.name + ':')" $tracking $tracking))))
+  (dict "name" "service-annotations" "groups" (list "*") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
+    (dict "message" "a service has no external-dns.kubernetes.io or tailscale.com annotation: DNS and the tailnet are the platform's"
+      "expression" "object.metadata.?annotations.orValue({}).all(k, !k.startsWith('external-dns.kubernetes.io/') && !k.startsWith('tailscale.com/'))")))
   (dict "name" "service-services" "groups" (list "") "resources" (list "services") "scope" "Namespaced" "all" false "validations" (list
     (dict "message" "a service namespace only has ClusterIP Services without externalIPs: Traefik is the only way in"
       "expression" "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0")))
   (dict "name" "service-ingresses" "groups" (list "networking.k8s.io") "resources" (list "ingresses") "scope" "Namespaced" "all" false "validations" (list
     (dict "message" "a service's Ingress uses ingressClassName: traefik, without the kubernetes.io/ingress.class annotation"
-      "expression" "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in object.metadata.?annotations.orValue({}))")))
+      "expression" "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in object.metadata.?annotations.orValue({}))")
+    (dict "message" "a service's Ingress never uses the public entrypoint, webhooks"
+      "expression" "object.metadata.?annotations.orValue({}).all(k, !k.lowerAscii().startsWith('traefik.ingress.kubernetes.io/router.entrypoints') || !object.metadata.annotations[k].lowerAscii().contains('webhooks'))")
+    (dict "message" (printf "every rule of a service's Ingress has the host <namespace>.%s" $domain)
+      "expression" (printf "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.%s')" $domain))))
 }}
 {{- range $policies }}
 ---
