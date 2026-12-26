@@ -20,6 +20,9 @@ spec:
           owner: {{ $.Values.github.owner }}
           env: {{ required "env is required" $.Values.env }}
           domain: {{ include "apps.domain" $ }}
+          {{- if hasKey . "applicationSets" }}
+          applicationSets: {{ .applicationSets }}
+          {{- end }}
           systemNamespaces: {{ toJson ($.Values.systemNamespaces | default list) }}
           platformRepo:
             url: {{ include "apps.repoURL" $ }}

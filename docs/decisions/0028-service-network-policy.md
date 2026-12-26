@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-24
-- **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); active there once T7 enables `services`.
+- **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); T7 applies them there before any service runs.
 
 ## Context
 
@@ -26,6 +26,7 @@ The third option. Juank decided on 2026-12-24 that the platform owns the policy 
 - **Service repos cannot get around it.** A policy alone does not stop that, so two controls go with it:
   - Each service's AppProject and `platform-components` refuse `NetworkPolicy`, every `cilium.io` kind and Gateway API's.
   - Admission (`ValidatingAdmissionPolicy` and Pod Security, both built into Kubernetes): a namespace that is not reserved for the platform must carry `kruzer.io/service` with its own name and Pod Security `restricted`. In those namespaces, Services are `ClusterIP` without `externalIPs`, and Ingresses use the class `traefik`. A service's repo only creates or changes objects in the namespace with its own name, and Argo CD never deletes a namespace. So no pod runs unselected, or with `hostNetwork` (the node's identity, which no pod policy covers), and nothing opens another way in.
+- **A service cannot make itself public or take a platform host** (added on 2026-12-25, Juank's decision, GKE plan T7), also by admission: its Ingresses never name the public entrypoint (`webhooks`), every rule has the host `<namespace>.<domain>`, there is no `tls` section (Traefik would use its certificate for any host it names), and nothing in its namespace has an `external-dns.kubernetes.io` or `tailscale.com` annotation. The names of the platform's hosts are reserved, because a service's host is its name. No exceptions: the runtime's public webhook (phase 2, T14) will need one here.
 - **Exceptions live in this repo**, next to what needs them, and are cluster-wide policies too: the namespace may not exist yet. The first is `kruzer-agent-runtime`: results from the sandboxes, and the Kubernetes API to launch their Jobs.
 
 ## Consequences

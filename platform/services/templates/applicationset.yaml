@@ -7,6 +7,7 @@ into prod. The Ingress host is set here, never in the service repo.
 {{- $owner := required "owner is required" .Values.owner }}
 {{- $env := required "env is required" .Values.env }}
 {{- $domain := required "domain is required" .Values.domain }}
+{{- if .Values.applicationSets }}
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -62,3 +63,4 @@ spec:
             duration: 10s
             factor: 2
             maxDuration: 5m
+{{- end }}

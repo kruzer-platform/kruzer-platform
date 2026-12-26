@@ -4,6 +4,7 @@ Applications, so each one renders the project from platform/service-project, in 
 takes one thing from the service's repo: its name. These Applications run in the project
 "platform" and do not carry the service label.
 */}}
+{{- if .Values.applicationSets }}
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -46,3 +47,4 @@ spec:
             duration: 10s
             factor: 2
             maxDuration: 5m
+{{- end }}

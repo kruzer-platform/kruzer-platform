@@ -76,3 +76,9 @@ components:
     version: 94.3.0
   secretsDemo:
     enabled: true
+  services:
+    enabled: true
+    # Only the admission rules and the network policy, which must be on and checked before any
+    # service runs here (GKE T7). Removing this line deploys the services. Never set it back to
+    # false with services running: Argo CD would delete them.
+    applicationSets: false

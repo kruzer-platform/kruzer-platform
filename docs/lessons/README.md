@@ -88,3 +88,4 @@ PRs, plan sections, docs.
 | [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
 | [0044](0044-ephemeral-containers-rbac-verb.md) | A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container | scripts | 2026-12-24 |
 | [0045](0045-dry-run-drops-gated-fields.md) | A server-side dry run silently drops a field behind a disabled feature gate | scripts | 2026-12-25 |
+| [0046](0046-traefik-annotation-names-any-case.md) | Traefik reads its annotations' names in any case | gitops | 2026-12-25 |
