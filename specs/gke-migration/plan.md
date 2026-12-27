@@ -829,4 +829,13 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **`make down`** deletes the LoadBalancer Services and the volumes first (T4's pending line, lesson 0047).
 - **Seen failing**: each new check with one planted fault, on copies of the scripts and without touching `staging`; the release on kind without its cordon.
 - **`make verify ENV=staging`** from the branch, before the review fixes: 80 ✔; the only failures are `verify-isolation`'s, whose secret `make up ENV=staging` creates (Juank's permission pending). The checks the reviews changed were run again on their own.
+- **`make up ENV=staging`** (Juank's permission) then created only that secret and its binding, and `make verify ENV=staging` passed whole for the first time: 83 ✔.
 - **Not tried**: `make down` itself against `staging` (the rebuild of T7's sixth PR), and `verify-e2e.sh` (fifth PR).
+
+**T7, third PR — CloudNativePG, Argo CD's GitHub credentials, LiteLLM and the portal** (2026-12-26, `infra/gke-verify-base`).
+
+- **`components.cloudnativePg.enablePDB`** (`false` on `staging`, unset on `local`) reaches both databases. Seen on kind with the pinned operator: by default a single-instance cluster gets a PodDisruptionBudget, and turning `enablePDB` off removes it. The new check of `make verify` failed with the budget and passed without it.
+- **CloudNativePG's operator joins the list of who may act as `shared-secrets-reader`** (T5d): it creates pods and Secrets in every namespace.
+- **The check of the sandboxes' `mcp-agents` copy** needs `agent-runs`, so it only runs where the agents are on.
+- **After the merge** the portal waits for its Argo CD token, which `make up ENV=staging` issues: `backstage` is not healthy until it runs.
+- **CPU requests before this PR**: 2.15 of 5.85; it adds about 0.31 (portal 0.1, LiteLLM 0.1, two databases 0.1, operator 0.01).

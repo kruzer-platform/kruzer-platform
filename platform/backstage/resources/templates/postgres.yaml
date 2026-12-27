@@ -8,6 +8,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   instances: {{ .Values.postgres.instances }}
+  enablePDB: {{ .Values.postgres.enablePDB }}
   imageName: {{ required "postgresImage is required" .Values.postgresImage }}
   storage:
     size: {{ .Values.postgres.storage }}

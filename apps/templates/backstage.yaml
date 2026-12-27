@@ -76,6 +76,12 @@ spec:
         releaseName: backstage-resources
         valuesObject:
           postgresImage: {{ required "components.backstage.postgresImage is required" .postgresImage }}
+          {{- with $.Values.components.cloudnativePg }}
+          {{- if hasKey . "enablePDB" }}
+          postgres:
+            enablePDB: {{ .enablePDB }}
+          {{- end }}
+          {{- end }}
     {{- include "apps.valuesSource" $ | nindent 4 }}
   {{- include "apps.common" (dict "namespace" "backstage" "nsLabels" (dict "kruzer.io/registry-pull" "true")) | nindent 2 }}
 {{- end }}
