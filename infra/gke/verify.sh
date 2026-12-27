@@ -111,6 +111,18 @@ else
   fail "the public load balancer's source ranges are not GitHub's (< GitHub, > ours): $(diff <(echo "$want") <(echo "$have") | grep '^[<>]' | tr '\n' ' ')"
 fi
 
+# Every public way in, as Google has it: an Ingress of GKE's own class or a Gateway would make
+# a load balancer that no Service of type LoadBalancer shows (plan §6).
+public_ip="$(cluster_cfg '.publicIP')"
+if ! rules="$(gcloud compute forwarding-rules list --project "$PROJECT" --format=json \
+    | jq -r '.[] | select(.loadBalancingScheme | startswith("EXTERNAL")) | "\(.IPAddress):\(.portRange // (.ports // [] | join(",")))"')"; then
+  fail "could not list the project's forwarding rules"
+elif [ "$rules" = "$public_ip:443-443" ]; then
+  pass "the project's only public forwarding rule is the reserved IP's, on port 443"
+else
+  fail "the project must have one public forwarding rule, $public_ip on 443; it has: $(tr '\n' ' ' <<<"$rules")"
+fi
+
 # A Secret Manager binding names a namespace and an account, not a cluster: it holds in every
 # cluster of the project, so there is only this one (plan §7).
 if ! clusters="$(gcloud container clusters list --project "$PROJECT" --format='value(name,location)')"; then

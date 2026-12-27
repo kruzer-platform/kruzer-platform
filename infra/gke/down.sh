@@ -9,7 +9,9 @@ source "$(dirname "$0")/terraform.sh"
 
 found="$(gcloud container clusters list --project "$PROJECT" --filter="name=$CLUSTER" --format='value(name)')" \
   || die "could not list the clusters of $PROJECT"
-if [ -n "$found" ] && [ "${SKIP_RELEASE:-}" != 1 ]; then
+if [ -n "$found" ] && [ "${SKIP_RELEASE:-}" = 1 ]; then
+  warn "SKIP_RELEASE=1: the load balancers and disks GKE made are not deleted. Look for them in $PROJECT afterwards"
+elif [ -n "$found" ]; then
   write_kubeconfig
   release_cloud_resources
 fi

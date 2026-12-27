@@ -176,12 +176,19 @@ check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6
 # --- What is public and what is not (GKE plan §6, §14) ------------------------------
 # Only where the platform serves TLS and has a public entrypoint. The hosts are the ones the
 # cluster's Ingresses really have; hooks.<domain> is the only one meant to be public.
+# "<host> <path>" per line: a service has nothing on /, so it is asked for its /healthz.
+if [ "$PROVIDER" = gke ] && [ "$SCHEME" != https ]; then
+  fail "the contract of a gke environment must have tls: true (make infra-up ENV=$ENV)"
+fi
 if [ "$SCHEME" = https ]; then
-  exp_hosts="$(kubectl get ingress -A -o json | jq -r --arg d ".$DOMAIN" '[.items[].spec.rules[]?.host // empty | select(endswith($d) and . != "hooks" + $d)] | unique | .[]')"
-  exp_each() {   # exp_each <function>: runs it on every host; fails with no host
-    local h
+  exp_hosts="$({ kubectl get namespaces -l kruzer.io/service -o json; kubectl get ingress -A -o json; } | jq -rs --arg d ".$DOMAIN" '
+    [.[0].items[].metadata.name] as $svc
+    | [.[1].items[] | (if IN(.metadata.namespace; $svc[]) then "/healthz" else "/" end) as $p
+       | .spec.rules[]?.host // empty | select(endswith($d) and . != "hooks" + $d) | "\(.) \($p)"] | unique | .[]')"
+  exp_each() {   # exp_each <function>: runs it on every host and path; fails with no host
+    local h p
     [ -n "$exp_hosts" ] || return 1
-    while IFS= read -r h; do "$1" "$h" || return 1; done <<<"$exp_hosts"
+    while read -r h p; do "$1" "$h" "$p" || return 1; done <<<"$exp_hosts"
   }
   # curl checks the chain and the name (no -k): any HTTP answer will do.
   exp_cert_of() { curl -s -o /dev/null --max-time 10 "https://$1/"; }
@@ -193,21 +200,34 @@ if [ "$SCHEME" = https ]; then
   # The public entrypoint knows no UI. The load balancer only takes GitHub's addresses, so
   # this asks Traefik's own ports through a tunnel. The control: the same host does answer on
   # websecure, so a 404 is about the entrypoint.
-  exp_code() { curl -sk -o /dev/null --max-time 10 -w '%{http_code}' --resolve "$1:$2:127.0.0.1" "https://$1:$2/"; }
-  exp_public_404_of() { [ "$(exp_code "$1" "$exp_pub")" = 404 ] && [[ "$(exp_code "$1" "$exp_ui")" =~ ^(2|3|401) ]]; }
-  exp_public_404() {
-    local log pid rc=1 ports
+  exp_code() { curl -sk -o /dev/null --max-time 10 -w '%{http_code}' --resolve "$1:$3:127.0.0.1" "https://$1:$3$2"; }
+  exp_public_404_of() { [ "$(exp_code "$1" "$2" "$exp_pub")" = 404 ] && [[ "$(exp_code "$1" "$2" "$exp_ui")" =~ ^(2|3|401) ]]; }
+  exp_public_404() (   # a subshell: its trap closes the tunnel, also on Ctrl-C
+    rc=1 pid=""
     ports="$(kubectl -n traefik get deploy traefik -o json | jq -r '[.spec.template.spec.containers[0].ports[] | {(.name): .containerPort}] | add | "\(.webhooks) \(.websecure)"')"
     [[ "$ports" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
-    log="$(mktemp "${TMPDIR:-/tmp}/kruzer-forward.XXXXXX")"
+    log="$(mktemp "${TMPDIR:-/tmp}/kruzer-forward.XXXXXX")" || return 1
+    trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; rm -f "$log"' EXIT
+    trap 'exit 130' INT TERM
     kubectl -n traefik port-forward deploy/traefik ":${ports% *}" ":${ports#* }" >"$log" 2>&1 &
     pid=$!
     for _ in $(seq 20); do [ "$(grep -c '^Forwarding from 127' "$log")" = 2 ] && break; sleep 0.5; done
     exp_pub="$(sed -n "s/^Forwarding from 127.0.0.1:\([0-9]*\) -> ${ports% *}\$/\1/p" "$log")"
     exp_ui="$(sed -n "s/^Forwarding from 127.0.0.1:\([0-9]*\) -> ${ports#* }\$/\1/p" "$log")"
     [ -n "$exp_pub" ] && [ -n "$exp_ui" ] && exp_each exp_public_404_of && rc=0
-    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$log"
-    return "$rc"
+    exit "$rc"
+  )
+  # The probe asks one path per host; the configuration covers the rest. No Ingress names the
+  # public entrypoint (Traefik reads the annotation's name in any case, lesson 0046), all use
+  # Traefik's class, and there is no IngressRoute. hooks.<domain> will be the exact exception
+  # (phase 2, T14).
+  exp_public_config() {
+    local routes
+    routes="$(kubectl get ingressroutes.traefik.io,ingressroutetcps.traefik.io,ingressrouteudps.traefik.io -A -o name)" || return 1
+    [ -z "$routes" ] && kubectl get ingress -A -o json | jq -e '(.items | length > 0) and all(.items[];
+      .spec.ingressClassName == "traefik" and (.metadata.annotations // {} | has("kubernetes.io/ingress.class") | not)
+      and ([.metadata.annotations // {} | to_entries[] | select(.key | ascii_downcase | endswith("/router.entrypoints"))
+        | select(.value | ascii_downcase | contains("webhooks"))] == []))'
   }
   # One public load balancer in the cluster: Traefik's, on the reserved IP, port 443, with
   # source ranges (infra/<provider>/verify.sh compares them with GitHub's).
@@ -225,7 +245,8 @@ if [ "$SCHEME" = https ]; then
   check "every UI has a valid HTTPS certificate" exp_cert 6
   check "http:// redirects to https:// on every UI" exp_redirect 6
   check "no UI answers on the public entrypoint (404)" exp_public_404 3
-  check "the only public load balancer is Traefik's, on port 443 and with source ranges" exp_public_lb 3
+  check "no route names the public entrypoint: Ingresses of class traefik, no IngressRoute" exp_public_config 3
+  check "the only public load balancer Service is Traefik's, on port 443 and with source ranges" exp_public_lb 3
 fi
 
 # --- Storage (T9) -----------------------------------------------------------------
