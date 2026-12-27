@@ -213,6 +213,28 @@ if [ -f scripts/render.sh ]; then
       pass "every namespace of a platform app is reserved for the platform ($(grep -c . <<<"$used") namespaces)"
     fi
   fi
+  # A service's host is <its name>.<domain>: no name may give it a platform host (GKE T7). The
+  # hosts come from the Ingresses and from external-dns, in every environment's render.
+  if ! hosts="$(yq ea -r '(select(.kind == "Ingress") | .spec.rules[].host),
+      (select(.kind == "Service") | .metadata.annotations["external-dns.kubernetes.io/hostname"] // "")' "$rendered" \
+        | sed -n 's/^\([a-z0-9-]*\)\.lint\.invalid$/\1/p' | sort -u)" || [ -z "$hosts" ]; then
+    fail "could not read the rendered platform hosts"
+  else
+    free_hosts=""
+    while IFS= read -r host; do
+      matched=0
+      while IFS= read -r pat; do
+        # shellcheck disable=SC2053  # the pattern is a glob on purpose
+        [[ "$host" == $pat ]] && { matched=1; break; }
+      done <<<"$reserved"
+      [ "$matched" = 1 ] || free_hosts="$free_hosts $host"
+    done <<<"$hosts"
+    if [ -n "$free_hosts" ]; then
+      fail "platform hosts a service could take by its name; add them to reservedNamespaces in platform/services/values.yaml:$free_hosts"
+    else
+      pass "every platform host is a reserved name ($(tr '\n' ' ' <<<"$hosts"))"
+    fi
+  fi
   # A service namespace called "shared" would read services_shared_* as its own keys (ADR 0027).
   if grep -xF shared <<<"$reserved" >/dev/null; then
     pass "the namespace name 'shared' is reserved"

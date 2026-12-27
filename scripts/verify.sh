@@ -961,6 +961,14 @@ if [ "$(values_cfg '.components.argocdGithub.enabled')" = true ]; then
   check "Argo CD credential template for https://github.com/$OWNER/ (GitHub App)" repo_creds 12
 fi
 if [ "$(values_cfg '.components.services.enabled')" = true ]; then
+  # applicationSets: false turns on the rules and the network policy without deploying any
+  # service (GKE T7).
+  echo "Services"
+  svc_deployed="$(yq '.components.services.applicationSets != false' "$PLATFORM_VALUES")"
+  no_appsets() {
+    kubectl -n argocd get applicationsets,applications -o json \
+      | jq -e '[.items[] | select(.kind == "ApplicationSet" or any(.metadata.ownerReferences[]?; .kind == "ApplicationSet"))] == []'
+  }
   # Both generators listed the organization with the App: no error condition. They must also
   # take the same repos, or a service would lose its project (GKE plan §10, D21), and skip the
   # names of the platform's Applications.
@@ -983,9 +991,13 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   }
   appset_services_ok() { appset_ok services; }
   appset_projects_ok() { appset_ok service-projects; }
-  check "services ApplicationSet lists the organization's repos without errors" appset_services_ok 24
-  check "service-projects ApplicationSet lists them without errors" appset_projects_ok 24
-  check "both take only the default branch of repos with the topic and the overlay, and no platform name" appsets_alike
+  if [ "$svc_deployed" = true ]; then
+    check "services ApplicationSet lists the organization's repos without errors" appset_services_ok 24
+    check "service-projects ApplicationSet lists them without errors" appset_projects_ok 24
+    check "both take only the default branch of repos with the topic and the overlay, and no platform name" appsets_alike
+  else
+    check "no service is deployed (applicationSets: false)" no_appsets
+  fi
   # Each service's Application runs in its own project, whose only destination is its
   # namespace and whose only source is its repo: a sync with another service's object is
   # refused before it touches it. A "!" destination would allow the rest (lesson 0043).
@@ -1019,7 +1031,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
           and (.spec.destinations // []) == (if any($reserved[]; . as $r | $n | test($r)) then [] else [dest($n)] end))
       and ($by | has("services") | not)'
   }
-  check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 30   # a new service waits for a pass (120 s)
+  [ "$svc_deployed" != true ] || check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 30   # a new service waits for a pass (120 s)
   # Every deployed service's namespace reads only service-secrets and gets ghcr-pull. Found by
   # the Applications, not by the namespaces' own label, which is what is checked.
   service_namespaces_labelled() {
@@ -1031,7 +1043,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       | [$a[0].items[] | select(any(.metadata.ownerReferences[]?; .kind == "ApplicationSet" and .name == "services"))]
       | length > 0 and all(.[]; .metadata.name as $app | $l[.spec.destination.namespace] | .["kruzer.io/service"] == $app and .["kruzer.io/registry-pull"] == "true")'
   }
-  check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
+  [ "$svc_deployed" != true ] || check "service namespaces labelled (service-secrets, ghcr-pull)" service_namespaces_labelled 12
 
   # Their network (ADR 0028): one cluster-wide policy, and the rules that keep a service's
   # repo from getting around it. Real traffic was checked when GKE's T5e closed.
@@ -1083,17 +1095,26 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         "request.userInfo.username != 'system:serviceaccount:argocd:argocd-application-controller'" &&
       adm_bound service-own-namespace services "$(adm_rule '*' '"CREATE","UPDATE"' '*' Namespaced)" \
         "!($t in $ann) || object.metadata.annotations[$t].startsWith(namespaceObject.metadata.name + ':')" &&
+      adm_bound service-annotations services "$(adm_rule '*' '"CREATE","UPDATE"' '*' Namespaced)" \
+        "$ann.all(k, !k.startsWith('external-dns.kubernetes.io/') && !k.startsWith('tailscale.com/'))" &&
       adm_bound service-services services "$(adm_rule "" '"CREATE","UPDATE"' services Namespaced)" \
         "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0" &&
       adm_bound service-ingresses services "$(adm_rule networking.k8s.io '"CREATE","UPDATE"' ingresses Namespaced)" \
-        "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)"
+        "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)" \
+        "$ann.all(k, !k.lowerAscii().startsWith('traefik.ingress.kubernetes.io/router.entrypoints') || !object.metadata.annotations[k].lowerAscii().contains('webhooks'))" \
+        "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.$DOMAIN')" \
+        "object.spec.?tls.orValue([]).size() == 0"
   }
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
   ADM_NS=kruzer-verify-admission
   svc_admission_works() {
     local t=argocd.argoproj.io/tracking-id port='"ports":[{"port":80}]' svc=service-services ing=service-ingresses net=networking.k8s.io/v1
-    local be='"defaultBackend":{"service":{"name":"x","port":{"number":80}}}' out
+    # Each refused Ingress breaks one rule only, so a rule that stops working shows.
+    local http='"http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"x","port":{"number":80}}}}]}' out
+    local own="{\"host\":\"$ADM_NS.$DOMAIN\",$http}" ep=traefik.ingress.kubernetes.io/router ok
+    local be="\"rules\":[$own]"
+    ok="{\"ingressClassName\":\"traefik\",$be}"
     kubectl create namespace "$ADM_NS" --dry-run=client -o yaml \
       | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - || return 1
     adm_probe service-namespaces Namespace v1 unlabelled-probe '{}' &&
@@ -1105,7 +1126,16 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       adm_probe admitted Service v1 x '{}' "{$port}" &&
       adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"other\",$be}" &&
       adm_probe "$ing" Ingress "$net" x '{"kubernetes.io/ingress.class":"traefik"}' "{$be}" &&
-      adm_probe admitted Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",$be}" &&
+      adm_probe "$ing" Ingress "$net" x "{\"$ep.entrypoints\":\"webhooks\"}" "$ok" &&
+      adm_probe "$ing" Ingress "$net" x "{\"$ep.entryPoints\":\"websecure, webhooks\"}" "$ok" &&
+      adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",\"rules\":[$own,{\"host\":\"portal.$DOMAIN\",$http}]}" &&
+      adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",\"rules\":[$own,{$http}]}" &&
+      adm_probe "$ing" Ingress "$net" x '{}' '{"ingressClassName":"traefik","defaultBackend":{"service":{"name":"x","port":{"number":80}}}}' &&
+      adm_probe "$ing" Ingress "$net" x '{}' "{\"ingressClassName\":\"traefik\",$be,\"tls\":[{\"secretName\":\"x\"}]}" &&
+      adm_probe service-annotations Ingress "$net" x '{"external-dns.kubernetes.io/hostname":"x.example.invalid"}' "$ok" &&
+      adm_probe service-annotations Service v1 x '{"tailscale.com/expose":"true"}' "{$port}" &&
+      adm_probe admitted Ingress "$net" x '{}' "$ok" &&
+      adm_probe admitted Ingress "$net" x "{\"$ep.entrypoints\":\"websecure\"}" "$ok" &&
       # Argo CD must still manage the platform's cluster-scoped objects.
       adm_probe admitted ClusterRole rbac.authorization.k8s.io/v1 kruzer-verify-probe "{\"$t\":\"x:rbac.authorization.k8s.io/ClusterRole:x/kruzer-verify-probe\"}" || return 1
     ! out="$(kubectl delete namespace "$ADM_NS" --dry-run=server --as system:serviceaccount:argocd:argocd-application-controller 2>&1)" &&
