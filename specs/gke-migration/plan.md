@@ -873,3 +873,14 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Raised for phase 2's T10** (security review), before the first real sandbox: the sandboxes' DNS rule allows every name, and their MCP token can call `create_service`.
 - `make verify ENV=staging`: 138 ✔ and 1 ✘, "CI green", which never passes on a test branch.
 - **Not tested**: `podCertificate` and `clusterTrustBundle` (gates off on GKE, lesson 0045); the path between a sandbox and the runtime, and the runtime's to the API server (T5e's lines, with the services, fifth PR); two sandboxes at once (sizing, sixth PR).
+
+**T5i — A service gets nothing from an operator's own identity** (2026-12-27, `infra/services-own-stores`, ADR 0029). Found in the security review of T7's fifth PR, which waits for it.
+
+- **Both holes were real on `staging`**, from a planted namespace with the service label: a `SecretStore` with no credentials read `platform_demo_example` as ESO's own account, and a `ServiceMonitor` with `bearerTokenFile` got Prometheus' token (only lengths were printed). No service had been deployed from `main`.
+- **Terraform** replaced the 20 bindings of `platform_*` and nothing else; a second plan had no changes. ESO's own account has no binding left.
+- **After it**, the same store gets `PermissionDenied` where admission does not apply (a namespace without the label), and the monitor that asks for the token is never scraped, while a plain one next to it is. In a service namespace both are refused, each with its rule's message.
+- **Nothing of the platform broke**: every `ExternalSecret` was read again with the new account, and no Prometheus target was down. The `ghcr-pull` ones ignore a forced refresh (their `ClusterExternalSecret` removes the annotation): `backstage`'s was seen at its hourly one.
+- **Wider than the finding**: PushSecrets, generators and the other kinds of the Prometheus operator are refused too, and a service's `ServiceMonitor` has an allowlist of fields, because a relabeling can point Prometheus at any address.
+- **Seen failing**: the IAM check, the account check and the check that ESO reads nothing, before Terraform ran; the bindings at `[Warn]`; Prometheus allowed to read files; the refused kinds, on a copy of the live `platform-components` with one removed. The check of every service's project only runs with services on: T7's fifth PR.
+- **The order matters**: Terraform and Git change apart, so `main`'s stores cannot refresh between one and the other. The Secrets already in the cluster stay.
+- `make verify ENV=staging`: @@V@@
