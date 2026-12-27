@@ -110,6 +110,13 @@ for env_dir in clusters/*/; do
     app_yaml="$work/app-$env-$app.yaml"
     APP="$app" yq 'select(.kind == "Application" and .metadata.name == strenv(APP))' "$root" > "$app_yaml"
     ns="$(yq -r '.spec.destination.namespace' "$app_yaml")"
+    # Only what is resolved below: Argo CD would also apply helm.parameters, kustomize patches
+    # or a second spec.source, and lint would check something else than what runs.
+    unread="$(yq -o json "$app_yaml" | jq -r '
+      ((.spec | keys) - ["destination", "ignoreDifferences", "project", "sources", "syncPolicy"])
+      + ([.spec.sources[]? | keys[]] - ["chart", "helm", "path", "ref", "repoURL", "targetRevision"])
+      + ([.spec.sources[]?.helm // {} | keys[]] - ["ignoreMissingValueFiles", "releaseName", "valueFiles", "valuesObject"]) | join(" ")')"
+    [ -z "$unread" ] || die "$app uses fields this script does not render: $unread"
     count="$(yq '.spec.sources | length' "$app_yaml")"
 
     for i in $(seq 0 $((count - 1))); do

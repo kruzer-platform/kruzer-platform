@@ -25,6 +25,9 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
+    # No monitor may send a file of Prometheus' pod, its own token first, to a target (ADR 0029).
+    arbitraryFSAccessThroughSMs:
+      deny: true
     resources:
       requests: { cpu: 100m, memory: 400Mi }
       limits: { memory: 1536Mi }
@@ -56,7 +59,9 @@ grafana:
   sidecar:
     dashboards:
       enabled: true
-      searchNamespace: ALL
+      # Only the platform's namespaces: Grafana loads what it finds with its own identity, so
+      # a service could replace a platform dashboard (ADR 0029).
+      searchNamespace: "monitoring,litellm"
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 768Mi }   # ~500Mi in use right after start

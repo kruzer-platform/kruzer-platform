@@ -22,12 +22,13 @@ backend: ""
 
 # The account ESO authenticates with, per store, on every backend. Without a namespace, ESO
 # uses the namespace of the ExternalSecret (phase 2 plan D13: each service reads only its own).
-# shared-secrets-reader: an identity no pod runs as; ESO requests its tokens (ADR 0027). This
-# chart creates it on gcpsm; infra/gke/cluster/main.tf binds it to each services_shared_*
-# secret (infra/gke/verify.sh checks that both name the same account).
+# The two readers: identities no pod runs as; ESO requests their tokens (ADR 0027, 0029). This
+# chart creates them on gcpsm; infra/gke/cluster/main.tf binds each to its secrets
+# (infra/gke/verify.sh checks that both name the same accounts). ESO's own account reads
+# nothing: a SecretStore without credentials, in any namespace, reads as it.
 serviceAccounts:
   platform-secrets:
-    name: external-secrets
+    name: platform-secrets-reader
     namespace: external-secrets
   service-secrets:
     name: default

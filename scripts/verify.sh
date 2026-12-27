@@ -321,7 +321,7 @@ if [ "$(values_cfg '.components.externalSecrets.enabled')" = true ]; then
   echo "External Secrets Operator"
   check "CRDs installed (ExternalSecret, ClusterSecretStore, SecretStore)" eso_crds
   check "controller, webhook and cert-controller ready" eso_ready 6
-  check "service account external-secrets/external-secrets (bound in OpenBao)" eso_sa
+  check "service account external-secrets/external-secrets" eso_sa
   check "webhook CA injected by the cert-controller" eso_webhook 6
   check "app Synced and Healthy (CA injection is not drift)" eso_app_ok 12
 fi
@@ -358,12 +358,10 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   store_backend() { [ "$(kubectl get clustersecretstores -o json | jq -r --arg b "$backend" '[.items[] | select(.metadata.labels["kruzer.io/secrets-backend"] == $b)] | length')" = 3 ]; }
   only_stores()   { [ "$(kubectl get clustersecretstores -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | sort | tr '\n' ' ')" = "platform-secrets service-secrets shared-secrets " ]; }
 
-  # Isolation (D7): a throwaway namespace labelled as a service may use service-secrets
-  # but not platform-secrets. Both directions are tested for real:
-  #   - allowed: a throwaway value at services_<namespace>_example must reach a Secret there;
-  #   - denied: no Secret from platform-secrets, and ESO logs that the store's namespace
-  #     condition rejected it (the ExternalSecret status only says "could not get secret
-  #     data from provider", so the status alone cannot tell this apart from other errors).
+  # Isolation (D7): a throwaway namespace labelled as a service may use service-secrets: a
+  # throwaway value at services_<namespace>_example must reach a Secret there. Not
+  # platform-secrets: admission refuses the ExternalSecret (service-external-secrets, ADR 0029,
+  # tried under "Services"), and behind it the store's namespace condition, compared here.
   # shared-secrets (ADR 0027) reads services_shared_* there and nothing else: a platform_* key
   # and another namespace's key, both existing, are refused by the backend.
   # The namespace and the throwaway value are deleted afterwards.
@@ -386,9 +384,8 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
     iso_value_put
     kubectl create namespace "$ISO_NS" --dry-run=client -o yaml \
       | kubectl label --local -f - kruzer.io/service=verify -o yaml | kubectl apply -f - >/dev/null
-    for store in platform-secrets service-secrets other shared shared-platform shared-other; do
+    for store in service-secrets other shared shared-platform shared-other; do
       case "$store" in
-        platform-secrets) ref="platform_demo_example"; prop=message; via=platform-secrets ;;
         service-secrets)  ref="$ISO_PATH"; prop=message; via=service-secrets ;;
         other)            ref="$ISO_OTHER"; prop=key; via=service-secrets ;;
         shared)           ref="services_shared_ghcr-pull"; prop=token; via=shared-secrets ;;
@@ -410,11 +407,9 @@ EOF
     done
   }
   es_not_ready() { kubectl -n "$ISO_NS" get externalsecret "via-$1" -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "False"'; }
-  iso_platform_denied() {
-    es_not_ready platform-secrets || return 1
-    ! kubectl -n "$ISO_NS" get secret via-platform-secrets >/dev/null 2>&1 || return 1
-    kubectl -n external-secrets logs deploy/external-secrets --since=5m \
-      | grep 'platform-secrets' | grep 'not allowed from namespace' | grep "$ISO_NS" >/dev/null
+  platform_store_closed() {
+    kubectl get clustersecretstore platform-secrets -o json \
+      | jq -e '.spec.conditions == [{namespaceSelector: {matchExpressions: [{key: "kruzer.io/service", operator: "DoesNotExist"}]}}]'
   }
   iso_services_allowed() { [ -n "$(kubectl -n "$ISO_NS" get secret via-service-secrets -o jsonpath='{.data.value}')" ]; }
   iso_shared_allowed()   { [ -n "$(kubectl -n "$ISO_NS" get secret via-shared -o jsonpath='{.data.value}')" ]; }
@@ -431,19 +426,50 @@ EOF
     kubectl -n external-secrets logs deploy/external-secrets --since=5m \
       | grep "\"via-$1\"" | grep "$ISO_NS" | grep "$DENIED" >/dev/null
   }
+  # A SecretStore without credentials reads as ESO itself, whose account must read nothing
+  # (ADR 0029). In a namespace without the service label: with it, admission refuses the store.
+  OWN_NS=kruzer-verify-own-store
+  OWN_ES="own-$RANDOM$RANDOM"   # new on every run: the log lines of the last one do not count
+  own_setup() {
+    kubectl create namespace "$OWN_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl apply -f - >/dev/null <<EOF
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata: { name: own, namespace: $OWN_NS }
+spec: { provider: { gcpsm: { projectID: $(cluster_cfg '.gcp.project') } } }
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: $OWN_ES, namespace: $OWN_NS }
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: SecretStore, name: own }
+  target: { name: $OWN_ES }
+  data: [{ secretKey: value, remoteRef: { key: platform_demo_example, property: message } }]
+EOF
+  }
+  own_denied() {
+    kubectl -n "$OWN_NS" get externalsecret "$OWN_ES" -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "False"' || return 1
+    ! kubectl -n "$OWN_NS" get secret "$OWN_ES" >/dev/null 2>&1 || return 1
+    kubectl -n external-secrets logs deploy/external-secrets --since=5m | grep "$OWN_ES" | grep "$DENIED" >/dev/null
+  }
   iso_other_denied()           { backend_denied other; }
   iso_shared_platform_denied() { backend_denied shared-platform; }
   iso_shared_other_denied()    { backend_denied shared-other; }
 
-  # The reader of shared-secrets on gcpsm (ADR 0027): the live store names the account of
-  # platform/secret-stores/values.yaml, its token is not mounted and no pod runs as it.
+  # The readers of platform-secrets and shared-secrets on gcpsm (ADR 0027, 0029): the live store
+  # names the account of platform/secret-stores/values.yaml, its token is not mounted and no
+  # pod runs as it.
   SS_VALUES="$REPO_ROOT/platform/secret-stores/values.yaml"
-  READER="$(yq -r '.serviceAccounts."shared-secrets".name' "$SS_VALUES")"
-  READER_NS="$(yq -r '.serviceAccounts."shared-secrets".namespace' "$SS_VALUES")"
+  reader_of() {   # reader_of <store>: the reader the functions below look at
+    READER_STORE="$1"
+    READER="$(yq -r ".serviceAccounts.\"$1\".name" "$SS_VALUES")"
+    READER_NS="$(yq -r ".serviceAccounts.\"$1\".namespace" "$SS_VALUES")"
+  }
   reader_plain() { [[ $READER =~ $PLAIN_NAME_RE && $READER_NS =~ $PLAIN_NAME_RE ]]; }   # arguments to kubectl (lesson 0035)
   reader_unused() {
     reader_plain || return 1
-    kubectl get clustersecretstore shared-secrets -o json | jq -e --arg n "$READER" --arg ns "$READER_NS" \
+    kubectl get clustersecretstore "$READER_STORE" -o json | jq -e --arg n "$READER" --arg ns "$READER_NS" \
       '.spec.provider.gcpsm.auth.workloadIdentity.serviceAccountRef | .name == $n and .namespace == $ns' >/dev/null || return 1
     kubectl -n "$READER_NS" get serviceaccount "$READER" -o json | jq -e '.automountServiceAccountToken == false' >/dev/null || return 1
     kubectl -n "$READER_NS" get pods -o json | jq -e --arg n "$READER" '[.items[] | select(.spec.serviceAccountName == $n)] | length == 0' >/dev/null
@@ -504,22 +530,28 @@ EOF
   check "they are the only ClusterSecretStores (ExternalSecrets never name a backend)" only_stores
   iso_setup
   check "a service namespace can use service-secrets (a value at $ISO_PATH reaches a Secret)" iso_services_allowed 24
-  check "a service namespace cannot use platform-secrets (no Secret; ESO: denied by the store's condition)" iso_platform_denied 12
+  check "platform-secrets is closed to service namespaces (the store's condition)" platform_store_closed
   check "a service namespace reads services_shared_* through shared-secrets (ghcr-pull)" iso_shared_allowed 24
   check "a service namespace cannot read another's secrets ($ISO_OTHER: no Secret, $backend: $DENIED)" iso_other_denied 12
   check "shared-secrets refuses a platform_* key (no Secret, $backend: $DENIED)" iso_shared_platform_denied 12
   check "shared-secrets refuses another service's key ($ISO_OTHER: no Secret, $backend: $DENIED)" iso_shared_other_denied 12
   if [ "$backend" = gcpsm ]; then
-    check "shared-secrets reads as $READER_NS/$READER: token not mounted, no pod runs as it" reader_unused
-    if extra="$(reader_extra_grants)"; then
-      if [ -z "$extra" ]; then
-        pass "only ESO, the control plane and the platform's operators could act as $READER (RBAC)"
+    own_setup
+    check "ESO's own account reads nothing (a SecretStore without credentials: no Secret, $DENIED)" own_denied 12
+    kubectl delete namespace "$OWN_NS" --wait=false >/dev/null 2>&1 || true
+    for store in platform-secrets shared-secrets; do
+      reader_of "$store"
+      check "$store reads as $READER_NS/$READER: token not mounted, no pod runs as it" reader_unused
+      if extra="$(reader_extra_grants)"; then
+        if [ -z "$extra" ]; then
+          pass "only ESO, the control plane and the platform's operators could act as $READER (RBAC)"
+        else
+          fail "RBAC lets others act as $READER_NS/$READER (create pods, tokens or Secrets there):$extra"
+        fi
       else
-        fail "RBAC lets others act as $READER_NS/$READER (create pods, tokens or Secrets there):$extra"
+        fail "could not read who may act as $READER_NS/$READER (RBAC)"
       fi
-    else
-      fail "could not read who may act as $READER_NS/$READER (RBAC)"
-    fi
+    done
   fi
   kubectl delete namespace "$ISO_NS" --wait=false >/dev/null 2>&1 || true
   iso_value_delete
@@ -852,6 +884,18 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     prom_api /api/v1/status/config | jq -r '.data.yaml' \
       | yq -e ".global.external_labels.env == \"$ENV_LABEL\" and .global.external_labels.cluster == \"$CLUSTER_LABEL\""
   }
+  prom_no_files()  { kubectl -n monitoring get prometheuses -o json | jq -e '[.items[].spec.arbitraryFSAccessThroughSMs.deny] == [true]'; }
+  grafana_own_dashboards() {
+    kubectl -n monitoring get deploy monitoring-grafana -o json \
+      | jq -e '[.spec.template.spec.containers[] | select(.name == "grafana-sc-dashboard") | .env[] | select(.name == "NAMESPACE") | .value] == ["monitoring,litellm"]'
+  }
+  prom_monitors() {
+    local services monitors pools
+    services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name]')" || return 1
+    monitors="$(kubectl get servicemonitors -A -o json | jq -c --argjson s "$services" '[.items[].metadata | select(.namespace as $n | $s | index($n) | not) | "serviceMonitor/\(.namespace)/\(.name)"]')" || return 1
+    pools="$(prom_api "/api/v1/query?query=$(jq -rn '"prometheus_target_scrape_pool_targets > 0" | @uri')" | jq -c '[.data.result[].metric.scrape_job | sub("/[0-9]+$"; "")]')" || return 1
+    jq -en --argjson m "$monitors" --argjson p "$pools" '($m | length) > 0 and ($m - $p) == []'
+  }
   am_ready()       { [ "$(http_code alertmanager /-/ready)" = 200 ]; }
   # GKE plan §8: the capacity dashboard, on every environment.
   capacity_dash()  { grafana_api '/api/search?type=dash-db&query=Kruzer%20capacity' | jq -e 'any(.[]; .title == "Kruzer capacity")'; }
@@ -909,6 +953,9 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "Prometheus ready ($SCHEME://prometheus.$DOMAIN/)" prom_ready 12
   check "every scraped series carries env=$ENV_LABEL and cluster=$CLUSTER_LABEL" env_labels 24
   check "Prometheus external labels are env=$ENV_LABEL and cluster=$CLUSTER_LABEL" external_labels 12
+  check "no monitor can send a file of Prometheus' pod, its token included, to a target" prom_no_files 6
+  check "Grafana loads dashboards from the platform's namespaces only" grafana_own_dashboards 6
+  check "every ServiceMonitor of the platform has targets (the operator drops a refused one silently)" prom_monitors 12
   check "Alertmanager ready ($SCHEME://alertmanager.$DOMAIN/)" am_ready 12
   check "Grafana lists the \"Kruzer capacity\" dashboard" capacity_dash 12
   if [ -n "$PROM_RETENTION" ]; then
@@ -1191,7 +1238,10 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       def refused: [{group: "rbac.authorization.k8s.io", kind: "Role"}, {group: "rbac.authorization.k8s.io", kind: "RoleBinding"},
         {group: "", kind: "ResourceQuota"}, {group: "", kind: "LimitRange"}, {group: "cert-manager.io", kind: "*"}, {group: "acme.cert-manager.io", kind: "*"},
         {group: "traefik.io", kind: "*"}, {group: "traefik.containo.us", kind: "*"}, {group: "networking.k8s.io", kind: "NetworkPolicy"},
-        {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"}];
+        {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"},
+        {group: "external-secrets.io", kind: "SecretStore"}, {group: "external-secrets.io", kind: "PushSecret"}, {group: "generators.external-secrets.io", kind: "*"},
+        {group: "", kind: "Endpoints"}, {group: "discovery.k8s.io", kind: "EndpointSlice"}]
+        + ("Alertmanager AlertmanagerConfig PodMonitor Probe Prometheus PrometheusAgent ScrapeConfig ThanosRuler" | split(" ") | map({group: "monitoring.coreos.com", kind: .}));
       def common: (refused - .spec.namespaceResourceBlacklist) == [] and .spec.clusterResourceWhitelist == [{group: "", kind: "Namespace"}];
       def dest($n): {server: "https://kubernetes.default.svc", namespace: $n};
       ($p[0].items | map({(.metadata.name): .}) | add) as $by
@@ -1282,7 +1332,60 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         "object.spec.?ingressClassName.orValue('') == 'traefik' && !('kubernetes.io/ingress.class' in $ann)" \
         "$ann.all(k, !k.lowerAscii().startsWith('traefik.ingress.kubernetes.io/router.entrypoints') || !object.metadata.annotations[k].lowerAscii().contains('webhooks'))" \
         "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.$DOMAIN')" \
-        "object.spec.?tls.orValue([]).size() == 0"
+        "object.spec.?tls.orValue([]).size() == 0" &&
+      adm_bound service-external-secrets services "$(adm_rule 'external-secrets.io","generators.external-secrets.io' '"CREATE","UPDATE"' '*' Namespaced)" \
+        "request.resource.group == 'external-secrets.io' && request.resource.resource == 'externalsecrets'" \
+        "request.resource.resource != 'externalsecrets' || (object.spec.?secretStoreRef.?kind.orValue('') == 'ClusterSecretStore' && object.spec.?secretStoreRef.?name.orValue('') in ['service-secrets', 'shared-secrets'])" \
+        "request.resource.resource != 'externalsecrets' || (object.spec.?data.orValue([]).all(d, !has(d.sourceRef)) && object.spec.?dataFrom.orValue([]).all(d, !has(d.sourceRef)))" &&
+      adm_bound service-monitoring services "$(adm_rule monitoring.coreos.com '"CREATE","UPDATE"' '*' Namespaced)" \
+        "request.resource.resource in ['servicemonitors', 'prometheusrules']" \
+        "request.resource.resource != 'servicemonitors' || object.spec.all(k, k in ['selector', 'endpoints'])" \
+        "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))" \
+        "request.resource.resource != 'prometheusrules' || object.spec.?groups.orValue([]).all(g, g.?rules.orValue([]).all(r, !has(r.record)))"
+  }
+  # Objects ESO and Prometheus act on with their own identity (ADR 0029). A refusal must carry
+  # its own rule's message: the policies have several.
+  svc_operators_refused() {
+    local es=external-secrets.io/v1 mon=monitoring.coreos.com/v1 p=service-external-secrets m=service-monitoring v
+    local data='[{"secretKey":"x","remoteRef":{"key":"x"}}]' sel='"selector":{"matchLabels":{"app":"x"}}'
+    es_with() { jq -nc --argjson d "$data" "{secretStoreRef: {kind: \"ClusterSecretStore\", name: \"service-secrets\"}, target: {name: \"x\"}, data: \$d} | $1"; }
+    adm_probe "$p" SecretStore "$es" x '{}' '{"provider":{"gcpsm":{"projectID":"x"}}}' | grep -F 'brings no SecretStore' || return 1
+    adm_probe "$p" Password generators.external-secrets.io/v1alpha1 x '{}' '{"length":8,"allowRepeat":true,"noUpper":false}' | grep -F 'brings no SecretStore' || return 1
+    for v in '.secretStoreRef.name = "platform-secrets"' '.secretStoreRef = {kind: "SecretStore", name: "service-secrets"}' 'del(.secretStoreRef)'; do
+      adm_probe "$p" ExternalSecret "$es" x '{}' "$(es_with "$v")" | grep -F 'reads through the ClusterSecretStore' || return 1
+    done
+    for v in '.data[0].sourceRef = {storeRef: {kind: "ClusterSecretStore", name: "platform-secrets"}}' \
+        '.dataFrom = [{sourceRef: {generatorRef: {apiVersion: "generators.external-secrets.io/v1alpha1", kind: "Password", name: "x"}}}]'; do
+      adm_probe "$p" ExternalSecret "$es" x '{}' "$(es_with "$v")" | grep -F 'has no sourceRef' || return 1
+    done
+    adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with .)" || return 1
+    adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with '.secretStoreRef.name = "shared-secrets"')" || return 1
+    [ "$(values_cfg '.components.monitoring.enabled')" = true ] || return 0
+    adm_probe "$m" PodMonitor "$mon" x '{}' "{$sel,\"podMetricsEndpoints\":[{\"port\":\"http\"}]}" | grep -F 'only ServiceMonitors and PrometheusRules' || return 1
+    adm_probe "$m" ServiceMonitor "$mon" x '{}' "{$sel,\"namespaceSelector\":{\"any\":true},\"endpoints\":[{\"port\":\"http\"}]}" | grep -F 'only has selector and endpoints' || return 1
+    for v in '"bearerTokenFile":"/x"' '"tlsConfig":{"caFile":"/x"}' '"relabelings":[{"targetLabel":"__address__","replacement":"x:80"}]'; do
+      adm_probe "$m" ServiceMonitor "$mon" x '{}' "{$sel,\"endpoints\":[{\"port\":\"http\",$v}]}" | grep -F 'only has port, path' || return 1
+    done
+    adm_probe "$m" PrometheusRule "$mon" x '{}' '{"groups":[{"name":"x","rules":[{"record":"x","expr":"vector(1)"}]}]}' | grep -F 'only has alerts' || return 1
+    adm_probe admitted PrometheusRule "$mon" x '{}' '{"groups":[{"name":"x","rules":[{"alert":"X","expr":"vector(1)"}]}]}' || return 1
+    adm_probe admitted ServiceMonitor "$mon" x '{}' "{$sel,\"endpoints\":[{\"port\":\"http\",\"path\":\"/metrics\",\"interval\":\"30s\"}]}"
+  }
+  # Admission only sees what is created or changed: what was there before it stays.
+  svc_operators_leftovers() {
+    local services kinds
+    services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
+    kinds="$(for g in external-secrets.io generators.external-secrets.io monitoring.coreos.com; do kubectl api-resources --api-group="$g" --namespaced -o name || exit 1; done | paste -sd, -)" || return 1
+    [[ "$kinds" == *secretstores.external-secrets.io* ]] || return 1
+    kubectl get "$kinds" -A -o json | jq -e --argjson s "$services" '
+      [.items[] | select(.metadata.namespace as $n | $s | index($n)) | select(
+        if .kind == "ExternalSecret" then
+          (.spec.secretStoreRef | .kind == "ClusterSecretStore" and (.name | IN("service-secrets", "shared-secrets")))
+          and all((.spec.data // [])[], (.spec.dataFrom // [])[]; has("sourceRef") | not)
+        elif .kind == "ServiceMonitor" then
+          (.spec | keys) - ["selector", "endpoints"] == []
+          and all(.spec.endpoints[]; keys - ["port", "path", "interval", "scrapeTimeout", "scheme"] == [])
+        elif .kind == "PrometheusRule" then all((.spec.groups // [])[].rules[]?; has("record") | not)
+        else false end | not)] == []'
   }
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
@@ -1315,6 +1418,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       adm_probe service-annotations Service v1 x '{"tailscale.com/expose":"true"}' "{$port}" &&
       adm_probe admitted Ingress "$net" x '{}' "$ok" &&
       adm_probe admitted Ingress "$net" x "{\"$ep.entrypoints\":\"websecure\"}" "$ok" &&
+      svc_operators_refused &&
       # Argo CD must still manage the platform's cluster-scoped objects.
       adm_probe admitted ClusterRole rbac.authorization.k8s.io/v1 kruzer-verify-probe "{\"$t\":\"x:rbac.authorization.k8s.io/ClusterRole:x/kruzer-verify-probe\"}" || return 1
     ! out="$(kubectl delete namespace "$ADM_NS" --dry-run=server --as system:serviceaccount:argocd:argocd-application-controller 2>&1)" &&
@@ -1331,6 +1435,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   check "no other network policy widens it" svc_only_policies
   check "admission rules for service namespaces bound and failing closed" svc_admission_bound
   check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
+  check "no service namespace has an object those rules refuse, from before them" svc_operators_leftovers
   kubectl delete namespace "$ADM_NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   check "every service namespace has its own name as label and Pod Security restricted" svc_namespaces_closed
 fi
