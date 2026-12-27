@@ -24,7 +24,7 @@ github:
     id: 6016921
     installationId: 188055280
     clientId: Iv23li5y3YTRpcA5bkWm   # gitleaks:allow
-  agentsApp:           # GitHub App "kruzer-agents", the agents' identity (ADR 0019)
+  agentsApp:           # GitHub App "kruzer-agents", the agents' identity (ADR 0019); make verify-e2e reads it
     id: 6141292
     installationId: 191044699
   # OAuth App "Kruzer Portal (staging)", portal sign-in: its own, because an OAuth App has one
@@ -109,7 +109,7 @@ components:
     repo: https://backstage.github.io/charts
     chart: backstage
     version: 2.12.0
-    # The portal image, built by kruzer-portal's CI: the same tag as local's.
+    # The portal image, built by kruzer-portal's CI. Bump it with make portal-bump ENV=staging.
     image:
       repository: kruzer-portal
       tag: ba7fb77d87327cba7d7c58a8362e8aa786e34993

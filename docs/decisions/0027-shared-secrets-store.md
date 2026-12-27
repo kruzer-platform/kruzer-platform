@@ -30,3 +30,5 @@ The third option, proposed by Claude and approved by Juank's merge of the GKE pl
 - On `staging`, no pod identity reads a shared secret. ESO, impersonating the reader, is the only path.
 - The `principalSet` binding and the one-cluster-per-project note about it go away for shared secrets. The note still holds for the per-namespace bindings.
 - The ESO service account's power is unchanged: it can already request tokens for any ServiceAccount (`serviceaccounts/token`), which `service-secrets` relies on.
+
+Platform operators whose job is creating pods or Secrets in every namespace could act as the reader too: Argo CD, cert-manager, the Prometheus operator and, since 2026-12-26, CloudNativePG. They are trusted at that level; `make verify` names any other (`reader_extra_grants`).
