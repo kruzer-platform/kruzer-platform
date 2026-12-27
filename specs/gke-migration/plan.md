@@ -39,6 +39,7 @@ PRs (few and large; risk tier in brackets):
 | 3i | kruzer-platform | `infra/sandbox-volumes` | T5g the volumes a pod in `agent-runs` may use (added 2026-12-25), after 3h and before 3f; checked on `staging` in T7 | high (`scripts/verify.sh`) |
 | 3j | kruzer-platform | `infra/platform-network` | T5h the network policy of LiteLLM and the portal (added 2026-12-26), between 3f's third and fourth PRs | high (`platform/`, `scripts/verify.sh`) |
 | 3k | kruzer-platform | `infra/services-own-stores` | T5i a service gets nothing from an operator's own identity (added 2026-12-27), between 3f's fourth and fifth PRs | high (`infra/`, `platform/`, `scripts/verify.sh`) |
+| 3l | kruzer-platform | `infra/prometheus-egress` | T5j where Prometheus may connect (added 2026-12-27), before 3f's fifth PR | high (`platform/*network-polic*`, `scripts/verify.sh`) |
 | 3f | kruzer-platform | `infra/gke-verify-*` | T7 `make up`/`verify` green on GKE, after 3e, 3g, 3h and 3i; six PRs (2026-12-25, tasks.md) | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
@@ -885,3 +886,11 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Seen failing**: the IAM check, the account check and the check that ESO reads nothing, before Terraform ran; the bindings at `[Warn]`; Prometheus allowed to read files; the refused kinds, on a copy of the live `platform-components` with one removed. After the reviews: the rule for recorded series removed; a `SecretStore` made before its namespace had the label; a scrape pool left out of Prometheus' answer; the lint rules on a copy. The check of every service's project only runs with services on: T7's fifth PR.
 - **The order matters**: Terraform and Git change apart, so `main`'s stores cannot refresh between one and the other. The Secrets already in the cluster stay.
 - `make verify ENV=staging`: on the test branch, 142 ✔ and 1 ✘ before the reviews, 144 ✔ and 1 ✘ after most of their fixes. The ✘ is "CI green", which never passes on a test branch. The check of Grafana's namespaces came later and was run alone, with its section. `render.sh` now refuses the fields of an Application it does not render: `helm.parameters` would have undone a setting that lint saw as right.
+
+**T5i, after the merge** (2026-12-27, #82): Terraform ran from `main` (20 bindings). In between, `secrets-demo` was `Degraded` for a few minutes, as expected, and recovered with a refresh. `make verify ENV=staging` from `main`: @@M@@
+
+**T5j — Where Prometheus may connect** (2026-12-27, `infra/prometheus-egress`, ADR 0029). Juank's decision on what T5i left open, before any service is deployed.
+
+- Before it, Prometheus' pod reached Argo CD, the metadata server and the internet.
+- The list comes from its live targets and from Hubble. It has no DNS: targets and Alertmanager are found by address.
+@@T@@

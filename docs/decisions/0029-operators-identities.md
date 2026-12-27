@@ -37,7 +37,7 @@ Added after the reviews, approved by Juank's merge of the PR:
 
 ## Consequences
 
-- **What stays open**: Prometheus follows redirects, so a service's `/metrics` can send it to an address it reaches. It is a GET without credentials, and the service does not see the answer. Closing it needs `followRedirects: false` in the template and in every existing repo, or an egress policy for Prometheus. A service's alerts also query every namespace's metrics.
+- **What stays open**: Prometheus follows redirects, so a service's `/metrics` can send it to another address, with a GET without credentials whose answer the service does not see. Since 2026-12-27 (Juank's decision, GKE plan T5j) Prometheus has an egress policy, `platform/monitoring/manifests/network-policy.yaml`: it only reaches what it scrapes. So what is left is a redirect to another scraped destination: a pod of another service, LiteLLM's port, a node's kubelet or the API server, which ask for credentials except the services. Closing that too needs `followRedirects: false` in the template and in every existing repo. A service's alerts also query every namespace's metrics.
 - `Endpoints`, `EndpointSlice`, `cert-manager.io` and `traefik.io` are refused to the services' repos, not by admission: only the platform writes in those namespaces by another way.
 - `make verify` tries it: a `SecretStore` without credentials must get `PermissionDenied`, and each rule is tried on a dry run.
 - Any operator added later that reads objects of service namespaces raises the same question: with whose identity does it act on them?

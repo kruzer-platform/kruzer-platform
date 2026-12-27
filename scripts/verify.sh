@@ -896,6 +896,31 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     pools="$(prom_api "/api/v1/query?query=$(jq -rn '"prometheus_target_scrape_pool_targets > 0" | @uri')" | jq -c '[.data.result[].metric.scrape_job | sub("/[0-9]+$"; "")]')" || return 1
     jq -en --argjson m "$monitors" --argjson p "$pools" '($m | length) > 0 and ($m - $p) == []'
   }
+  prom_platform_up() {
+    local down services
+    down="$(prom_api "/api/v1/query?query=$(jq -rn '"up == 0" | @uri')" | jq -ce 'select(.status == "success") | .data.result | map(.metric.namespace // "") | unique')" || return 1
+    services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name]')" || return 1
+    jq -en --argjson d "$down" --argjson s "$services" '$d - $s == []'
+  }
+  # prom_try <url>, from Prometheus' own pod (no shell: promtool asks for the URL). open: it
+  # answered, whatever it said; closed: no answer in promtool's 10 s; error: anything else.
+  prom_try() {
+    local out
+    out="$(kubectl -n monitoring exec prometheus-monitoring-kube-prometheus-prometheus-0 -c prometheus -- promtool check healthy --url="$1" 2>&1)" || true
+    case "$out" in
+      *"is Healthy"* | *status=*) echo open ;;
+      *"context deadline exceeded"* | *"i/o timeout"*) echo closed ;;
+      *) echo error ;;
+    esac
+  }
+  # Services by address: the policy gives it no DNS. Alertmanager is the control.
+  prom_egress() {
+    local argocd am
+    argocd="$(kubectl -n argocd get service argocd-server -o jsonpath='{.spec.clusterIP}')" || return 1
+    am="$(kubectl -n monitoring get service monitoring-kube-prometheus-alertmanager -o jsonpath='{.spec.clusterIP}')" || return 1
+    [ "$(prom_try "http://$am:9093")" = open ] && [ "$(prom_try "http://$argocd")" = closed ] &&
+      [ "$(prom_try http://169.254.169.254)" = closed ] && [ "$(prom_try https://1.1.1.1)" = closed ]
+  }
   am_ready()       { [ "$(http_code alertmanager /-/ready)" = 200 ]; }
   # GKE plan §8: the capacity dashboard, on every environment.
   capacity_dash()  { grafana_api '/api/search?type=dash-db&query=Kruzer%20capacity' | jq -e 'any(.[]; .title == "Kruzer capacity")'; }
@@ -956,6 +981,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "no monitor can send a file of Prometheus' pod, its token included, to a target" prom_no_files 6
   check "Grafana loads dashboards from the platform's namespaces only" grafana_own_dashboards 6
   check "every ServiceMonitor of the platform has targets (the operator drops a refused one silently)" prom_monitors 12
+  check "every target of the platform is up (Prometheus' network policy lets it through)" prom_platform_up 12
+  check "Prometheus reaches Alertmanager, not Argo CD, the metadata server nor the internet" prom_egress 2
   check "Alertmanager ready ($SCHEME://alertmanager.$DOMAIN/)" am_ready 12
   check "Grafana lists the \"Kruzer capacity\" dashboard" capacity_dash 12
   if [ -n "$PROM_RETENTION" ]; then
