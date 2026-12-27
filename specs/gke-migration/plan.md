@@ -422,7 +422,7 @@ A second ApplicationSet, `service-projects`, in `platform/services`, creates the
   - Fix, in the same PR: a list `platformApplications` in `platform/services/values.yaml`, excluded in both sets with the generator's `selector` (`repository`, `NotIn`). `make lint` checks that every Application this repo renders, and `root`, is in it, with every component enabled in every environment: a service must not take the name of a component that is off today. Before a new platform Application is added, no service may have its name. On kind, the excluded repo left the Application untouched.
   - An excluded repo is simply never deployed, with no message. Making `create_service` refuse these names is a change in `kruzer-portal`, proposed for after T7.
 - **A service's identity is its name.** Renaming a repo is archiving one service and creating another: Argo CD deletes the old Application's resources, and leaves its namespace and its `services_<repo>_*` secrets, which a new repo with that name would inherit. So the namespace and those secrets are removed before a name is used again. T5f writes this in `docs/architecture.md`; `verify-e2e` already deletes the namespace.
-- **Cost in GitHub API calls**: it doubles, since each set lists the organization and checks each service's overlay. An estimate, not measured: with a pass every 120 s and about two calls per service, 40 services would use about 4,800 calls an hour of the App's limit (at least 5,000). Measured in T7, once `services` runs on `staging`. `requeueAfterSeconds` is the knob; both sets share it.
+- **Cost in GitHub API calls**: it doubles, since each set lists the organization and checks each service's overlay. An estimate, not measured: with a pass every 120 s and about two calls per service, 40 services would use about 4,800 calls an hour of the App's limit (at least 5,000). Measured on `staging` on 2026-12-27 (§17, T7's fifth PR): 540 an hour with one service, 60 × (1 + repos + services), archived repos included. `requeueAfterSeconds` is the knob; both sets share it.
 
 Alternatives considered:
 
@@ -899,3 +899,27 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Found in review**: the first version of that check failed for the wrong reason (its control did not know Alertmanager's answer), so its first ✘ proved nothing. It was run again, printing what each address answers.
 - **Not closed**: a redirect to another destination Prometheus scrapes (ADR 0029). `followRedirects: false` in the template and in the existing repos would close it.
 - `make verify ENV=staging`, on the test branch: 147 ✔ and 1 ✘, "CI green", which never passes there.
+
+**T7, fifth PR — The services** (2026-12-27, `infra/gke-verify-services`). `applicationSets: false` is gone: `staging` deploys every repo with the topic and the overlay, today only `kruzer-agent-runtime`. Everything below was seen while `staging` followed a test branch, before the merge.
+
+- **The runtime** got its project (`platform-components`), its namespace's labels and `ghcr-pull`, and was `Synced`/`Healthy` in under a minute.
+- **Its network** (T5e's lines): a sandbox gets 200 from its port. A pod with the runtime's labels gets 401 from the Kubernetes API; one without them, in the same namespace, gets no answer from the API. Neither reaches the metadata server, LiteLLM, or another pod of the namespace.
+- **`make verify-e2e ENV=staging`** ran three times: 37 ✔ for the one that also archives, with nothing left in Argo CD, the cluster or the catalog. The deploy took 97 to 141 s from the merge of the bump.
+- **Between two real services** (T5e, T5f), planted one at a time on `main` of a disposable service, each PR opened by the agents' App and approved by Juank:
+
+| Planted in service A | Refused by | Message |
+|---|---|---|
+| A `PreSync` hook named like B's Service | A's project | `namespace <B> is not permitted in project 'service-<A>'`; B's Service kept its UID |
+| A `NetworkPolicy` | A's project | `resource networking.k8s.io:NetworkPolicy is not permitted in project service-<A>` |
+| An `ExternalSecret` in B's namespace | A's project | `namespace <B> is not permitted …` |
+| Its own `Namespace`, without the label | Admission, `service-namespaces` | `a namespace is never managed from a repo` |
+| The `Namespace` `agent-runs` | Admission, `service-namespaces` | The same; `agent-runs` kept its UID and labels |
+
+- **The two `Namespace` cases met the tracking rule, not the label rule**: Argo CD's annotation is refused first. The label rule is seen on the dry runs of `make verify` and on kind.
+- **A hook alone does not start a sync** (lesson 0049): the first check looked too early and saw `Synced`. The next bump ran it.
+- **A failed sync holds back the next commit**: each fault's retries were ended by hand (`argocd app terminate-op`) to see the next one.
+- **GitHub API calls, measured** (T5f): 22 every 2 min with three services, 18 with one, and about 25 an hour with the generators off. With seven repos in the organization both times, that fits one call to list, one per repo, **archived ones included**, and one per service, for each of the two sets: 60 × (1 + repos + services) an hour. So 540 an hour today, of 5,000. The limit comes near 40 services, as §10 estimated, sooner if archived repos are not deleted. The formula fits these readings; it was not checked in Argo CD's code. Raising `requeueAfterSeconds` to 300 would divide it by 2.5.
+- **Checks seen failing on `staging`**, through Git: a private range no longer excluded; the bindings at `[Warn]`; one more cluster-wide policy; a kind no longer refused. A `NetworkPolicy` in a service's namespace could not be planted that way: `service-own-namespace` refuses the platform's own app too. That fault was only seen on kind.
+- **"Traefik running" failed once** from `main` with Traefik healthy (the same pod for two days, no restart). The check had one attempt of 5 s; it has three now. The cause was not found.
+- `make verify ENV=staging`: @@V@@
+- **Not tested**: the runtime launching its own Jobs (phase 2's T10); more than three services at once.
