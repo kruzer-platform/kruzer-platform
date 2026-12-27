@@ -43,6 +43,15 @@ cluster_cfg() {
   yq -e "$1" "$CLUSTER_FILE"
 }
 
+# https where the contract says the platform serves TLS, http where it does not (local has no key).
+platform_scheme() {
+  case "$(cluster_cfg '.tls // "false"')" in
+    true)  echo https ;;
+    false) echo http ;;
+    *)     die "tls in $CLUSTER_FILE must be true or false" ;;
+  esac
+}
+
 # HTTP code of an image manifest in the registry (200 = it exists). The gh token goes
 # to curl through stdin, never on a command line. Needs gh with read:packages.
 # Usage: registry_manifest_code <registry> <owner/name> <tag>

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Acceptance checks that need Google Cloud's API (plan §7, §14): scripts/verify.sh runs it on
 # the gke environments. Read-only. Prints ✔/✘ per check and exits non-zero if any fails.
-# T7 adds the load balancer's ranges, the budget and the one-cluster rule.
 #
 # Who reads each secret (D17, ADR 0027), as Google has it and not as Terraform's state says.
 # The IAM bindings are the real boundary: any pod can call Secret Manager as its own account.
@@ -97,6 +96,62 @@ elif [ -n "$wide" ]; then
   fail "the project's IAM policy opens the secrets, or gives the cluster's ServiceAccounts a role:$wide"
 else
   pass "no project-level role for any ServiceAccount of the cluster (nor the principalSet), and none that reads secrets for a service account"
+fi
+
+echo "  Google Cloud project"
+# GitHub's hook addresses are the only ones the public load balancer lets in (plan §6). They
+# change now and then: the fix is loadBalancerSourceRanges in clusters/<env>/overrides/traefik.yaml.
+want="$(curl -sf --max-time 20 https://api.github.com/meta | jq -r '.hooks[] | select(contains(":") | not)' | sort)"
+have="$(k -n traefik get service traefik -o json | jq -r '.spec.loadBalancerSourceRanges[]?' | sort)"
+if [ -z "$want" ] || [ -z "$have" ]; then
+  fail "could not read GitHub's hook ranges or the load balancer's"
+elif [ "$want" = "$have" ]; then
+  pass "the public load balancer lets in exactly GitHub's IPv4 hook ranges ($(wc -l <<<"$want" | tr -d ' '))"
+else
+  fail "the public load balancer's source ranges are not GitHub's (< GitHub, > ours): $(diff <(echo "$want") <(echo "$have") | grep '^[<>]' | tr '\n' ' ')"
+fi
+
+# Every public way in, as Google has it: an Ingress of GKE's own class or a Gateway would make
+# a load balancer that no Service of type LoadBalancer shows (plan §6).
+public_ip="$(cluster_cfg '.publicIP')"
+if ! rules="$(gcloud compute forwarding-rules list --project "$PROJECT" --format=json \
+    | jq -r '.[] | select(.loadBalancingScheme | startswith("EXTERNAL")) | "\(.IPAddress):\(.portRange // (.ports // [] | map("\(.)-\(.)") | join(",")))"')"; then
+  fail "could not list the project's forwarding rules"
+elif [ "$rules" = "$public_ip:443-443" ]; then
+  pass "the project's only public forwarding rule is the reserved IP's, on port 443"
+else
+  fail "the project must have one public forwarding rule, $public_ip on 443; it has: $(tr '\n' ' ' <<<"$rules")"
+fi
+
+# A Secret Manager binding names a namespace and an account, not a cluster: it holds in every
+# cluster of the project, so there is only this one (plan §7).
+if ! clusters="$(gcloud container clusters list --project "$PROJECT" --format='value(name,location)')"; then
+  fail "could not list the project's clusters"
+elif [ "$clusters" = "$CLUSTER"$'\t'"$ZONE" ]; then
+  pass "$CLUSTER is the project's only cluster"
+else
+  fail "the project must have exactly one cluster, $CLUSTER in $ZONE; it has: $(tr '\t\n' '/ ' <<<"$clusters")"
+fi
+
+# The budget (plan §9, D9). The billing account ID is personal data: it goes to curl through
+# stdin and is never printed, so only yes or no comes out of here.
+budget_ok() {
+  local id token usd
+  usd="$(infra_cfg '.budget.usd')" || return 1
+  id="$(tr -d '[:space:]' < "$ENV_HOME/billing-account")" || return 1
+  [[ "$id" =~ ^[A-Z0-9]{6}-[A-Z0-9]{6}-[A-Z0-9]{6}$ ]] || return 1
+  token="$(gcloud auth print-access-token)" && [ -n "$token" ] || return 1
+  { printf '%s' "$token" | bearer_config
+    printf 'header = "x-goog-user-project: %s"\nurl = "https://billingbudgets.googleapis.com/v1/billingAccounts/%s/budgets?pageSize=100"\n' "$PROJECT" "$id"
+  } | curl -sf --max-time 20 -K - \
+    | jq -e --arg n "$CLUSTER monthly" --arg usd "$usd" 'any(.budgets[]?; .displayName == $n
+        and .amount.specifiedAmount.units == $usd and .amount.specifiedAmount.currencyCode == "USD"
+        and ([.thresholdRules[]?.thresholdPercent] | sort == [0.5, 0.9, 1, 1]))'
+}
+if budget_ok >/dev/null 2>&1; then
+  pass "the monthly budget exists, with its alerts"
+else
+  fail "no budget '$CLUSTER monthly' with infra.yaml's amount and its alerts (or it could not be read)"
 fi
 
 exit "$failed"

@@ -26,14 +26,10 @@ export KUBECONFIG="$KUBECONFIG_FILE"
 PROVIDER="$(cluster_cfg '.provider')"
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
-# HTTPS where the contract says the platform serves it (gke); local has no key (GKE T6
-# brings this forward for the UI checks; T7 extends it to the rest).
-TLS="$(yq -r '.tls // false' "$CLUSTER_FILE")" || die "cannot read tls from $CLUSTER_FILE"
-case "$TLS" in
-  true)  SCHEME=https PORT=443 ;;
-  false) SCHEME=http PORT=80 ;;
-  *)     die "tls in $CLUSTER_FILE must be true or false, not '$TLS'" ;;
-esac
+# HTTPS where the contract says the platform serves it (gke).
+SCHEME="$(platform_scheme)" || exit 1
+PORT=80; [ "$SCHEME" = http ] || PORT=443
+[ "$PROVIDER" != gke ] || [ "$SCHEME" = https ] || die "the contract of a gke environment must have tls: true (make infra-up ENV=$ENV)"
 REPO_SLUG="$(platform_repo_slug)"
 REVISION="$(values_cfg '.repo.revision')"
 
@@ -178,6 +174,78 @@ check "IngressClass traefik is the default" default_class
 check "every Ingress has an address${INGRESS_IP:+ ($INGRESS_IP)}" ingress_address 12
 check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6
 
+# --- What is public and what is not (GKE plan §6, §14) ------------------------------
+# Only where the platform serves TLS and has a public entrypoint. The hosts are the ones the
+# cluster's Ingresses really have; hooks.<domain> is the only one meant to be public.
+# "<host> <path>" per line: a service has nothing on /, so it is asked for its /healthz.
+if [ "$SCHEME" = https ]; then
+  exp_hosts="$({ kubectl get namespaces -l kruzer.io/service -o json; kubectl get ingress -A -o json; } | jq -rs --arg d ".$DOMAIN" '
+    [.[0].items[].metadata.name] as $svc
+    | [.[1].items[] | (if IN(.metadata.namespace; $svc[]) then "/healthz" else "/" end) as $p
+       | .spec.rules[]?.host // empty | select(endswith($d) and . != "hooks" + $d) | "\(.) \($p)"] | unique | .[]')"
+  exp_each() {   # exp_each <function>: runs it on every host and path; fails with no host
+    local h p
+    [ -n "$exp_hosts" ] || return 1
+    while read -r h p; do "$1" "$h" "$p" || return 1; done <<<"$exp_hosts"
+  }
+  # curl checks the chain and the name (no -k): any HTTP answer will do.
+  exp_cert_of() { curl -s -o /dev/null --max-time 10 "https://$1/"; }
+  exp_redirect_of() {
+    local out
+    out="$(curl -s -o /dev/null --max-time 10 -w '%{http_code} %{redirect_url}' "http://$1/")"
+    [[ "$out" =~ ^30[18]\ https://$1(:443)?/ ]]
+  }
+  # The public entrypoint knows no UI. The load balancer only takes GitHub's addresses, so
+  # this asks Traefik's own ports through a tunnel. The control: the same host does answer on
+  # websecure, so a 404 is about the entrypoint.
+  exp_code() { curl -sk -o /dev/null --max-time 10 -w '%{http_code}' --resolve "$1:$3:127.0.0.1" "https://$1:$3$2"; }
+  exp_public_404_of() { [ "$(exp_code "$1" "$2" "$exp_pub")" = 404 ] && [[ "$(exp_code "$1" "$2" "$exp_ui")" =~ ^(2|3|401) ]]; }
+  exp_public_404() (   # a subshell: its EXIT trap closes the tunnel, also on Ctrl-C
+    rc=1 pid=""
+    ports="$(kubectl -n traefik get deploy traefik -o json | jq -r '[.spec.template.spec.containers[0].ports[] | {(.name): .containerPort}] | add | "\(.webhooks) \(.websecure)"')"
+    [[ "$ports" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
+    log="$(mktemp "${TMPDIR:-/tmp}/kruzer-forward.XXXXXX")" || return 1
+    trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; rm -f "$log"' EXIT
+    kubectl -n traefik port-forward deploy/traefik ":${ports% *}" ":${ports#* }" >"$log" 2>&1 &
+    pid=$!
+    for _ in $(seq 20); do [ "$(grep -c '^Forwarding from 127' "$log")" = 2 ] && break; sleep 0.5; done
+    exp_pub="$(sed -n "s/^Forwarding from 127.0.0.1:\([0-9]*\) -> ${ports% *}\$/\1/p" "$log")"
+    exp_ui="$(sed -n "s/^Forwarding from 127.0.0.1:\([0-9]*\) -> ${ports#* }\$/\1/p" "$log")"
+    [ -n "$exp_pub" ] && [ -n "$exp_ui" ] && exp_each exp_public_404_of && rc=0
+    exit "$rc"
+  )
+  # The probe asks one path per host; the configuration covers the rest. No Ingress names the
+  # public entrypoint (Traefik reads the annotation's name in any case, lesson 0046), all use
+  # Traefik's class, and there is no IngressRoute. hooks.<domain> will be the exact exception
+  # (phase 2, T14).
+  exp_public_config() {
+    local routes
+    routes="$(kubectl get ingressroutes.traefik.io,ingressroutetcps.traefik.io,ingressrouteudps.traefik.io -A -o name)" || return 1
+    [ -z "$routes" ] && kubectl get ingress -A -o json | jq -e '(.items | length > 0) and all(.items[];
+      .spec.ingressClassName == "traefik" and (.metadata.annotations // {} | has("kubernetes.io/ingress.class") | not)
+      and ([.metadata.annotations // {} | to_entries[] | select(.key | ascii_downcase | endswith("/router.entrypoints"))
+        | select(.value | ascii_downcase | contains("webhooks"))] == []))'
+  }
+  # One public load balancer in the cluster: Traefik's, on the reserved IP, port 443, with
+  # source ranges (infra/<provider>/verify.sh compares them with GitHub's).
+  exp_public_lb() {
+    kubectl get services -A -o json | jq -e --arg ip "$(cluster_cfg '.publicIP')" '
+      [.items[] | select(.spec.type == "LoadBalancer" and .spec.loadBalancerClass != "tailscale")]
+      | length == 1 and (.[0] | .metadata.namespace == "traefik" and .metadata.name == "traefik"
+        and [.spec.ports[] | {port, protocol}] == [{port: 443, protocol: "TCP"}]
+        and (.spec.loadBalancerSourceRanges // [] | length > 0)
+        and [.status.loadBalancer.ingress[]?.ip] == [$ip])'
+  }
+  exp_cert()     { exp_each exp_cert_of; }
+  exp_redirect() { exp_each exp_redirect_of; }
+  echo "Exposure"
+  check "every UI has a valid HTTPS certificate" exp_cert 6
+  check "http:// redirects to https:// on every UI" exp_redirect 6
+  check "no UI answers on the public entrypoint (404)" exp_public_404 3
+  check "no route names the public entrypoint: Ingresses of class traefik, no IngressRoute" exp_public_config 3
+  check "the only public load balancer Service is Traefik's, on port 443 and with source ranges" exp_public_lb 3
+fi
+
 # --- Storage (T9) -----------------------------------------------------------------
 default_sc_count() { kubectl get storageclass -o json | jq '[.items[] | select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true")] | length'; }
 one_default_sc()   { [ "$(default_sc_count)" = 1 ]; }
@@ -293,6 +361,8 @@ if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   # The namespace and the throwaway value are deleted afterwards.
   ISO_NS=kruzer-verify-isolation
   # Its own key: service-secrets reads only services_<namespace>_* (phase 2 plan D13, D16).
+  # On OpenBao the value is written here; on Secret Manager it is the catalog's
+  # verify-isolation, because a new secret's IAM binding takes minutes to work.
   ISO_PATH=services_${ISO_NS}_example
   # Another namespace's secret it must never read (the sandboxes' LiteLLM key).
   ISO_OTHER=services_agent-runs_litellm-create-pr
@@ -519,18 +589,18 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # it, every script fails on the self-signed certificate and the page is black.
   bs_csp_http() {
     local resolve=()
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
-    ! curl -sI --max-time 10 ${resolve[@]+"${resolve[@]}"} "http://portal.$DOMAIN/" | grep -i '^content-security-policy' | grep -q 'upgrade-insecure-requests'
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
+    ! curl -sI --max-time 10 ${resolve[@]+"${resolve[@]}"} "$SCHEME://portal.$DOMAIN/" | grep -i '^content-security-policy' | grep -q 'upgrade-insecure-requests'
   }
   # The read-only Argo CD token (T10): it lists applications and may not sync one.
   # It goes from the Secret into curl's config through stdin, never on a command line.
   argocd_with_token() {
     local method=$1 path=$2 resolve=()
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:80:$INGRESS_IP")
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:$PORT:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.ARGOCD_TOKEN}' | base64 -d \
       | bearer_config \
       | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -K - -X "$method" ${resolve[@]+"${resolve[@]}"} \
-          -H 'Content-Type: application/json' ${3:+-d "$3"} "http://argocd.$DOMAIN/api/v1$path"
+          -H 'Content-Type: application/json' ${3:+-d "$3"} "$SCHEME://argocd.$DOMAIN/api/v1$path"
   }
   bs_token_reads()   { [ "$(argocd_with_token GET /applications)" = 200 ]; }
   # A well-formed sync request (JSON body, dry run), so the only possible rejection is
@@ -553,9 +623,9 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # callback on this environment's portal hostname (plan D3).
   bs_signin() {
     local loc resolve=() cb
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
-    loc="$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 10 ${resolve[@]+"${resolve[@]}"} "http://portal.$DOMAIN/api/auth/github/start?env=production")"
-    cb="$(jq -rn --arg u "http://portal.$DOMAIN/api/auth/github/handler/frame" '$u|@uri')"
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
+    loc="$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 10 ${resolve[@]+"${resolve[@]}"} "$SCHEME://portal.$DOMAIN/api/auth/github/start?env=production")"
+    cb="$(jq -rn --arg u "$SCHEME://portal.$DOMAIN/api/auth/github/handler/frame" '$u|@uri')"
     [[ "$loc" == https://github.com/login/oauth/authorize?* ]] &&
       [[ "$loc" == *"client_id=$(values_cfg '.github.oauthClientId')"* ]] &&
       [[ "$loc" == *"redirect_uri=$cb"* ]]
@@ -564,10 +634,10 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # stdin: never printed, never on a command line.
   portal_api() {
     local resolve=()
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d \
       | bearer_config \
-      | curl -sf --max-time 60 -K - ${resolve[@]+"${resolve[@]}"} "http://portal.$DOMAIN/api$1"
+      | curl -sf --max-time 60 -K - ${resolve[@]+"${resolve[@]}"} "$SCHEME://portal.$DOMAIN/api$1"
   }
   bs_components() {
     local names
@@ -587,7 +657,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   }
   bs_links() {
     portal_api '/catalog/entities/by-name/component/default/kruzer-portal' \
-      | jq -e --arg u "http://argocd.$DOMAIN/applications/argocd/backstage" '[.metadata.links[]?.url] | index($u) != null'
+      | jq -e --arg u "$SCHEME://argocd.$DOMAIN/applications/argocd/backstage" '[.metadata.links[]?.url] | index($u) != null'
   }
 
   # The platform MCP (plan §8, §12): JSON-RPC over HTTP with a static token, through
@@ -595,12 +665,12 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # the token (ADR 0011): MCP_TOKEN (Claude Code), MCP_AGENTS_TOKEN, MCP_RUNTIME_TOKEN.
   mcp_rpc() {
     local resolve=()
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
     kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d \
       | bearer_config \
       | curl -sf --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
           -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-          -d "$1" "http://portal.$DOMAIN/api/mcp-actions/v1" \
+          -d "$1" "$SCHEME://portal.$DOMAIN/api/mcp-actions/v1" \
       | sed 's/^data: //' | grep '^{'
   }
   # A tool's result as JSON (structured content, or the text content).
@@ -626,12 +696,12 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # not any failure (a portal down or bad input would not prove the token's scope).
   create_denied() {
     local resolve=() out
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:80:$INGRESS_IP")
+    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
     out="$(kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d | bearer_config \
       | curl -s --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
           -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
           -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_service","arguments":{"name":"verify-token-check","description":"make verify: token check"}}}' \
-          "http://portal.$DOMAIN/api/mcp-actions/v1")" || return 1
+          "$SCHEME://portal.$DOMAIN/api/mcp-actions/v1")" || return 1
     grep -qiE 'not ?allowed|unauthori[sz]ed|forbidden|denied|permission' <<<"$out"
   }
   mcp_agents_no_create() { MCP_KEY=MCP_AGENTS_TOKEN create_denied; }
@@ -672,8 +742,8 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "secrets synced from the backend (portal-db-credentials, backstage-secrets)" bs_secrets 12
   check "Backstage ready" bs_ready 24
   check "runs the image pinned in values.yaml ($BS_IMAGE)" bs_image
-  check "portal answers through the ingress (http://portal.$DOMAIN/healthcheck)" bs_health 24
-  check "the portal's CSP does not upgrade HTTP requests to HTTPS (no TLS here)" bs_csp_http 24
+  check "portal answers through the ingress ($SCHEME://portal.$DOMAIN/healthcheck)" bs_health 24
+  [ "$SCHEME" != http ] || check "the portal's CSP does not upgrade HTTP requests to HTTPS (no TLS here)" bs_csp_http 24
   check "Argo CD token of the portal can read applications" bs_token_reads 6
   check "Argo CD token of the portal cannot sync (read-only)" bs_token_no_sync 6
   check "Postgres data survives a restart of the Backstage pod (criterion 11)" bs_persist
@@ -872,6 +942,15 @@ bad = [a["name"] for a in want if a["name"] not in have
        or sorted(have[a["name"]].get("models") or []) != sorted(a["models"])]
 sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
   }
+  # The hash of a key's field "key" in the backend; the value is never shown.
+  ll_backend_sha() {
+    local project
+    case "$(secrets_backend)" in
+      openbao) bao_root_q "bao kv get -mount=secret -field=key $1" ;;
+      gcpsm)   project="$(cluster_cfg '.gcp.project')" && [[ $project =~ $PLAIN_NAME_RE ]] || return 1
+               gcloud secrets versions access latest --secret "$1" --project "$project" | jq -j '.key // empty' ;;
+    esac | openssl dgst -sha256 -r | cut -d' ' -f1
+  }
   # The three copies of each agent key are the same value (compared by hash, never shown).
   ll_key_copies() {
     local agent path h first empty
@@ -882,7 +961,7 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
       [[ "$agent" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || return 1
       first=""
       for path in "platform_litellm_keys_$agent" "services_agent-runs_litellm-$agent" "services_kruzer-agent-runtime_litellm-$agent"; do
-        h="$(bao_root_q "bao kv get -mount=secret -field=key $path" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+        h="$(ll_backend_sha "$path")"
         [ "$h" != "$empty" ] || return 1
         [ -n "$first" ] || first=$h
         [ "$h" = "$first" ] || return 1
@@ -1391,9 +1470,15 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     [ -n "$want" ] || return 0
     [ -z "$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))" ]
   }
-  # service-secrets authenticates with the requesting namespace's own account, and the
-  # OpenBao policy is templated by that namespace (each service reads only its own secrets).
+  # service-secrets authenticates with the requesting namespace's own account. On OpenBao the
+  # policy is templated by that namespace; on Secret Manager each secret is bound to one
+  # account (infra/gke/verify.sh reads the bindings).
   secrets_scoped() {
+    if [ "$(secrets_backend)" = gcpsm ]; then
+      kubectl get clustersecretstore service-secrets -o json \
+        | jq -e '.spec.provider.gcpsm.auth | keys == ["workloadIdentity"] and (.workloadIdentity.serviceAccountRef | .name == "default" and (has("namespace") | not))' >/dev/null
+      return
+    fi
     kubectl get clustersecretstore service-secrets -o json \
       | jq -e '.spec.provider.vault.auth.kubernetes.serviceAccountRef | .name == "default" and (has("namespace") | not)' >/dev/null &&
     bao_root_q 'bao read -format=json auth/kubernetes/role/external-secrets-services' \
@@ -1446,7 +1531,7 @@ check "no kubeconfig, key, .env, state or init file tracked in Git" no_sensitive
 check "every running image has a pinned tag (no latest)" running_images_pinned
 
 echo "Access from this machine"
-if curl -s -o /dev/null --max-time 5 "http://argocd.$DOMAIN/"; then
+if curl -s -o /dev/null --max-time 5 "$SCHEME://argocd.$DOMAIN/"; then
   pass "*.$DOMAIN resolves"
 else
   warn_check "*.$DOMAIN doesn't resolve here (not a cluster problem): run 'make dns-check'"

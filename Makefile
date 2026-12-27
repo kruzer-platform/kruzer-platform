@@ -118,15 +118,17 @@ unseal: ## Unseal OpenBao of ENV (after a VM restart); make up also does it
 
 urls: ## Print the URLs of the platform UIs of ENV
 	@d=$$(yq -e '.domain' $(KRUZER_HOME)/$(ENV)/cluster.yaml) || exit 1; \
+	s=http; [ "$$(yq -r '.tls // false' $(KRUZER_HOME)/$(ENV)/cluster.yaml)" != true ] || s=https; \
 	echo ""; \
-	echo "  Argo CD:      http://argocd.$$d/        user admin, password: make argocd-password"; \
-	echo "  Grafana:      http://grafana.$$d/       user admin, password: make grafana-password"; \
-	echo "  Prometheus:   http://prometheus.$$d/"; \
-	echo "  Alertmanager: http://alertmanager.$$d/"; \
-	echo "  OpenBao:      http://bao.$$d/ui/        root token: make openbao-token"; \
-	echo "  Portal:       http://portal.$$d/        sign-in with GitHub (from T14)"; \
+	echo "  Argo CD:      $$s://argocd.$$d/        user admin, password: make argocd-password"; \
+	echo "  Grafana:      $$s://grafana.$$d/       user admin, password: make grafana-password"; \
+	echo "  Prometheus:   $$s://prometheus.$$d/"; \
+	echo "  Alertmanager: $$s://alertmanager.$$d/"; \
+	[ "$$(yq -r '.components.openbao.enabled // false' $(CLUSTER_DIR)/values.yaml)" != true ] || \
+	echo "  OpenBao:      $$s://bao.$$d/ui/        root token: make openbao-token"; \
+	echo "  Portal:       $$s://portal.$$d/        sign-in with GitHub (from T14)"; \
 	echo ""; \
-	echo "  GitHub sign-in callback (OAuth App): http://portal.$$d/api/auth/github/handler/frame"; \
+	echo "  GitHub sign-in callback (OAuth App): $$s://portal.$$d/api/auth/github/handler/frame"; \
 	echo ""
 
 # Credentials go to the clipboard, never to the terminal (CLAUDE.md, security rule 4).

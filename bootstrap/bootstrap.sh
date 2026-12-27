@@ -22,8 +22,8 @@ export KUBECONFIG="$KUBECONFIG_FILE"
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
 PUBLIC_IP="$(cluster_cfg '.publicIP // ""')"   # only on providers with a public entrypoint (gke)
-TLS="$(yq -r '.tls // false' "$CLUSTER_FILE")" || die "cannot read tls from $CLUSTER_FILE"   # local has no key: no TLS
-case "$TLS" in true|false) ;; *) die "tls in $CLUSTER_FILE must be true or false, not '$TLS'" ;; esac
+SCHEME="$(platform_scheme)"   # https where the contract's tls is true
+TLS=false; [ "$SCHEME" = http ] || TLS=true
 [ -z "$PUBLIC_IP" ] || [[ "$PUBLIC_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "publicIP in $CLUSTER_FILE is not an IPv4 address"
 REVISION="$(values_cfg '.repo.revision')"
 
@@ -130,7 +130,7 @@ step_root_app() {
 step_oauth_callback() {
   [ -n "$(values_cfg '.github.oauthClientId // ""')" ] || return 0
   local callback last="$ENV_HOME/oauth-callback"
-  callback="http://portal.$DOMAIN/api/auth/github/handler/frame"
+  callback="$SCHEME://portal.$DOMAIN/api/auth/github/handler/frame"
   [ -f "$last" ] && [ "$(cat "$last")" = "$callback" ] && return 0
   warn "GitHub sign-in: the domain changed. Set the OAuth App's 'Authorization callback URL' to:"
   warn "  $callback"

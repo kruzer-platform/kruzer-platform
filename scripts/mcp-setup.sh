@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Registers the platform MCP in Claude Code at user scope (plan §8, D8): an HTTP server
-# at http://portal.<domain>/api/mcp-actions/v1 whose Authorization header comes from
+# at http(s)://portal.<domain>/api/mcp-actions/v1 whose Authorization header comes from
 # scripts/mcp-headers.sh on every connection. User scope, because Claude Code runs a
 # headersHelper of local or project scope only after the folder's trust dialog (T1).
 # Idempotent: re-run it after the VM gets a new IP (the domain changes).
@@ -10,7 +10,7 @@ require_tools claude jq kubectl
 
 NAME=kruzer
 domain="$(cluster_cfg '.domain')"
-url="http://portal.$domain/api/mcp-actions/v1"
+url="$(platform_scheme)://portal.$domain/api/mcp-actions/v1"
 helper="$REPO_ROOT/scripts/mcp-headers.sh"
 
 # The helper must work before Claude Code depends on it (its output is not shown).

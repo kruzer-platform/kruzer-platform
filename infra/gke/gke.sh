@@ -85,3 +85,58 @@ wait_cluster_ready() {
   for _ in $(seq 120); do system_ready && break; sleep 5; done
   system_ready || die "system pods not ready after 10 min (see: make status ENV=$ENV)"
 }
+
+# release_until <what> <seconds> <function>: waits until the function prints nothing. A failing
+# read is not "nothing left".
+release_until() {
+  local left end=$((SECONDS + $2))
+  while :; do
+    if left="$("$3")" && [ -z "$left" ]; then return 0; fi
+    [ "$SECONDS" -lt "$end" ] || die "still there after $2 s, $1: ${left:-(could not read them)}. Terraform destroyed nothing, but the release is partly done: run make down ENV=$ENV again, or go back with: kubectl --kubeconfig $KUBECONFIG_FILE uncordon -l kubernetes.io/os=linux, then FORCE=1 make up ENV=$ENV (deleted volumes stay deleted)"
+    sleep 5
+  done
+}
+lb_services() { k get services -A -o json | jq -r '.items[] | select(.spec.type == "LoadBalancer") | "\(.metadata.namespace)/\(.metadata.name)"'; }
+argocd_controller() { k get pods -n argocd -l app.kubernetes.io/name=argocd-application-controller -o name; }
+cloud_disks() { k get pv -o json | jq -r '.items[] | select(.spec.persistentVolumeReclaimPolicy == "Delete") | .metadata.name'; }
+
+# GKE creates forwarding rules, firewall rules and disks for the LoadBalancer Services and the
+# volumes. Terraform does not know them: left behind, they cost money and block the VPC's
+# destroy. So they go first, through Kubernetes, while its controllers still run.
+release_cloud_resources() {
+  local list ns name
+  # Asleep, Tailscale's operator cannot run to release its Service: stop before touching anything.
+  list="$(k get nodes -o name)"
+  [ -n "$list" ] || die "$CLUSTER has no nodes (asleep?): run make wake ENV=$ENV first. This run touched nothing"
+  list="$(k get services -A -o json | jq -r '.items[] | select(.spec.loadBalancerClass == "tailscale") | .metadata.name')"
+  [ -z "$list" ] || k -n tailscale rollout status deploy/operator --timeout=180s >/dev/null \
+    || die "Tailscale's operator is not running: it has to release its Service. This run touched nothing. If an earlier make down left the nodes cordoned: kubectl --kubeconfig $KUBECONFIG_FILE uncordon -l kubernetes.io/os=linux"
+  list="$(k get pv -o json | jq -r '.items[] | select(.spec.persistentVolumeReclaimPolicy != "Delete") | .metadata.name')"
+  [ -z "$list" ] || warn "these volumes keep their disk (reclaim policy), delete it by hand: $(tr '\n' ' ' <<<"$list")"
+
+  # Nothing may bring them back: Argo CD's controller stops, and on cordoned nodes a pod created
+  # again stays Pending, so its new claim gets no disk (the classes wait for the first consumer).
+  list="$(k get statefulsets -n argocd -l app.kubernetes.io/name=argocd-application-controller -o name)"
+  if [ -n "$list" ]; then
+    k -n argocd scale "$list" --replicas=0 >/dev/null
+    release_until "Argo CD's controller" 120 argocd_controller
+  fi
+  k cordon -l kubernetes.io/os=linux >/dev/null
+
+  # Tailscale's operator is still running: it removes its device from the tailnet.
+  list="$(lb_services)"
+  if [ -n "$list" ]; then
+    log "Deleting the LoadBalancer Services: $(tr '\n' ' ' <<<"$list")"
+    while IFS=/ read -r ns name; do k -n "$ns" delete service "$name" --wait=false --ignore-not-found >/dev/null; done <<<"$list"
+    release_until "LoadBalancer Services" 300 lb_services
+  fi
+
+  list="$(cloud_disks)"
+  if [ -n "$list" ]; then
+    log "Deleting the volumes ($(wc -l <<<"$list" | tr -d ' ')) and the pods that use them"
+    k delete pvc -A --all --wait=false >/dev/null
+    list="$(k get pods -A -o json | jq -r '.items[] | select(any(.spec.volumes[]?; .persistentVolumeClaim)) | "\(.metadata.namespace)/\(.metadata.name)"')"
+    [ -z "$list" ] || while IFS=/ read -r ns name; do k -n "$ns" delete pod "$name" --wait=false --ignore-not-found >/dev/null; done <<<"$list"
+    release_until "volumes" 300 cloud_disks
+  fi
+}

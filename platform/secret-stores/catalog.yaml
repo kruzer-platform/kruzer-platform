@@ -131,6 +131,14 @@ secrets:
     description: Non-sensitive example value (make verify follows it through the flow)
     targets:
       - { key: platform_demo_example, property: message }
+  - name: verify-isolation
+    scope: env
+    environments: [staging]   # on OpenBao, make verify writes its own
+    source: generated
+    generator: demo
+    description: Non-sensitive value make verify reads as a service's own secret
+    targets:
+      - { key: services_kruzer-verify-isolation_example, property: message }
   - name: backstage-postgres-password
     scope: env
     environments: [local, staging]
