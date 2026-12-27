@@ -169,7 +169,7 @@ traefik_ready() { kubectl -n traefik rollout status deploy/traefik --timeout=5s;
 default_class() { kubectl get ingressclass traefik -o jsonpath='{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}' | grep -x true; }
 
 echo "Ingress (Traefik)"
-check "Traefik running" traefik_ready
+check "Traefik running" traefik_ready 3   # a slow answer of the API server is not Traefik down
 check "IngressClass traefik is the default" default_class
 check "every Ingress has an address${INGRESS_IP:+ ($INGRESS_IP)}" ingress_address 12
 check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6

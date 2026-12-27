@@ -6,7 +6,7 @@
 # Growing towards local's component list (plan §5): Argo CD, ESO, the secret stores on
 # GCP Secret Manager and the demo secret (T5), the GHCR pull secret (T5d); Traefik, cert-manager, external-dns and
 # Tailscale (T4); monitoring (T6); CloudNativePG, the GitHub App's credentials for Argo CD,
-# LiteLLM, the portal and the agents' namespace (T7). Storage is GKE's default standard-rwo
+# LiteLLM, the portal, the agents' namespace and the services (T7). Storage is GKE's default standard-rwo
 # StorageClass (no local-path).
 env: staging
 
@@ -120,7 +120,3 @@ components:
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie
   services:
     enabled: true
-    # Only the admission rules and the network policy, which must be on and checked before any
-    # service runs here (GKE T7). Removing this line deploys the services. Never set it back to
-    # false with services running: Argo CD would delete them.
-    applicationSets: false
