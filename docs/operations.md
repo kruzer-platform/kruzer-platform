@@ -107,6 +107,18 @@ make home-restore-test FILE=/Volumes/<disk>/kruzer-<date>.age       # every file
 - `make home-restore-test` decrypts into a private temporary folder, compares every file's path, mode and SHA-256 with `~/.kruzer/`, prints only the names that differ, and deletes the folder.
 - To restore on a new Mac: `make home-restore FILE=<path>`. It refuses when `~/.kruzer/` exists, keeps the files' modes and checks `600`/`700` afterwards.
 
+## Force a pass of the services' generators
+
+Argo CD lists the organization's repos every 5 min (`requeueAfterSeconds`, `platform/services/values.yaml`). To take a service in, or out after removing its `kruzer-service` topic, without waiting:
+
+```bash
+export KUBECONFIG=~/.kruzer/<env>/kubeconfig
+kubectl -n argocd annotate applicationset service-projects services argocd.applicationset.argoproj.io/refresh-
+kubectl -n argocd annotate applicationset service-projects services argocd.applicationset.argoproj.io/refresh=true
+```
+
+A new service needs it twice: its Application is created only once its project exists.
+
 ## Use the platform MCP from Claude Code
 
 The portal exposes the platform as MCP tools at `http://portal.<domain>/api/mcp-actions/v1`: `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates` and `create_service` (a **dry run** unless you pass `dryRun: false`).

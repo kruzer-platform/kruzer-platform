@@ -119,4 +119,4 @@ components:
     # Postgres of the portal and LiteLLM, managed by CloudNativePG (dated tag: immutable).
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie
   services:
-    enabled: true
+    enabled: true   # applicationSets: false here would delete the running services (platform/services/values.yaml)

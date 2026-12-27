@@ -1245,8 +1245,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   appset_services_ok() { appset_ok services; }
   appset_projects_ok() { appset_ok service-projects; }
   if [ "$svc_deployed" = true ]; then
-    check "services ApplicationSet lists the organization's repos without errors" appset_services_ok 24
-    check "service-projects ApplicationSet lists them without errors" appset_projects_ok 24
+    check "services ApplicationSet lists the organization's repos without errors" appset_services_ok 66   # an error can stay until the next pass (300 s)
+    check "service-projects ApplicationSet lists them without errors" appset_projects_ok 66
     check "both take only the default branch of repos with the topic and the overlay, and no platform name" appsets_alike
   else
     check "no service is deployed (applicationSets: false)" no_appsets
@@ -1287,7 +1287,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
           and (.spec.destinations // []) == (if any($reserved[]; . as $r | $n | test($r)) then [] else [dest($n)] end))
       and ($by | has("services") | not)'
   }
-  [ "$svc_deployed" != true ] || check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 66   # a new service waits for a pass (300 s)
+  [ "$svc_deployed" != true ] || check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 66   # a new service's Application can come one pass (300 s) after its project
   # Every deployed service's namespace reads only service-secrets and gets ghcr-pull. Found by
   # the Applications, not by the namespaces' own label, which is what is checked.
   service_namespaces_labelled() {

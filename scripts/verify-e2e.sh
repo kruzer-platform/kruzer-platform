@@ -137,7 +137,7 @@ cleanup() {
   step "Cleanup (ADR 0016): undeploy, archive, unregister"
   gh repo edit "$REPO" --remove-topic kruzer-service >/dev/null && ok "topic removed"
   refresh_appsets
-  wait_for 240 "Argo CD removed the Application, its project and what created it (if a sync is still retrying: argocd app terminate-op $NAME)" service_gone || true   # recorded; go on cleaning
+  wait_for 360 "Argo CD removed the Application, its project and what created it (if a sync is still retrying: argocd app terminate-op $NAME)" service_gone || true   # recorded; go on cleaning
   gh repo archive "$REPO" --yes >/dev/null && ok "repo archived (an admin deletes it by hand)"
   kubectl delete ns "$NAME" --ignore-not-found --wait=true >/dev/null && ok "namespace deleted"
   local uid loc lid
@@ -233,11 +233,12 @@ APPROVED_AT=$SECONDS
 
 # --- 6. Argo CD deploys it -----------------------------------------------------------
 step "Argo CD deploys it"
-# The Application is created only once its project exists: refresh again after it.
+# The Application is created only once its project exists: refresh again after it. The waits are
+# longer than a pass of the generators (300 s), in case a refresh is lost.
 refresh_appsets
-wait_for 300 "AppProject service-$NAME created" kubectl -n argocd get appproject "service-$NAME"
+wait_for 360 "AppProject service-$NAME created" kubectl -n argocd get appproject "service-$NAME"
 refresh_appsets
-wait_for 300 "Application $NAME created" kubectl -n argocd get application "$NAME"
+wait_for 360 "Application $NAME created" kubectl -n argocd get application "$NAME"
 path="$(kubectl -n argocd get application "$NAME" -o jsonpath='{.spec.source.path}')"
 if [ "$path" = "deploy/overlays/$ENV_NAME" ]; then ok "Application path is $path (criterion 17)"; else bad "Application path: $path"; fi
 wait_for 420 "Synced and Healthy" bash -c "[ \"\$(kubectl -n argocd get application '$NAME' -o jsonpath='{.status.sync.status}/{.status.health.status}')\" = Synced/Healthy ]"
