@@ -10,7 +10,7 @@
 An operator acts on objects from any namespace with its own identity, so what a service cannot do itself it can ask an operator to do. Both cases were seen on `staging` on 2026-12-27, from a planted service namespace, before any service was deployed from `main`:
 
 - **External Secrets.** The conditions of the `ClusterSecretStore`s keep services away from `platform-secrets`, but a namespace may have its own `SecretStore`. Without credentials in it, ESO read as its own ServiceAccount, which was bound to every `platform_*` secret: the demo secret reached the service's namespace.
-- **Prometheus.** A `ServiceMonitor` with `bearerTokenFile` made Prometheus send its own ServiceAccount token to the service's pod. That token may use `nodes/proxy`. A monitor can also point Prometheus, which the services' network policy does not cover, at another namespace or address.
+- **Prometheus.** A `ServiceMonitor` with `bearerTokenFile` made Prometheus send its own ServiceAccount token to the service's pod. That token lists every pod and Service and reads the nodes' metrics. A monitor can also point Prometheus, which the services' network policy does not cover, at another namespace or address.
 
 The only thing in the way was the code owner's review of the service's PR.
 
@@ -26,12 +26,15 @@ Both, approved by Juank on 2026-12-27.
 
 - **ESO's own account reads nothing.** On `staging`, `platform-secrets` reads as `external-secrets/platform-secrets-reader`, like `shared-secrets-reader`: no pod runs as it, its token is not mounted, and each `platform_*` secret is bound to it alone.
 - **A service brings only `ExternalSecret`s**, through `service-secrets` or `shared-secrets` in `spec.secretStoreRef`, with no `sourceRef`. No `SecretStore`, `PushSecret` or generator.
-- **A service brings only `ServiceMonitor`s and `PrometheusRule`s**, and a `ServiceMonitor` only has the fields the template uses and a few harmless ones: an allowlist, so a new field is refused until it is added.
-- The AppProjects refuse the kinds, and admission refuses them again and reads the content.
+- **A service brings only `ServiceMonitor`s and `PrometheusRule`s**, and a `ServiceMonitor` only has the fields the template uses and a few harmless ones: an allowlist, so a new field is refused until it is added. A `PrometheusRule` only has alerts: a recorded series could pass for another namespace's.
+- **Grafana loads dashboards only from `monitoring` and `litellm`**, not from every namespace: a service's could replace a platform one.
+- The AppProjects refuse the kinds (and `Endpoints` and `EndpointSlice`, which would point a plain monitor or an Ingress at any address), and admission refuses them again and reads the content.
 - **Prometheus refuses any monitor that names a file** (`arbitraryFSAccessThroughSMs.deny`), the platform's included: they take their token from a Secret.
 
 ## Consequences
 
+- **What stays open**: Prometheus follows redirects, so a service's `/metrics` can send it to an address it reaches. It is a GET without credentials, and the service does not see the answer. Closing it needs `followRedirects: false` in the template and in every existing repo, or an egress policy for Prometheus. A service's alerts also query every namespace's metrics.
+- `Endpoints`, `cert-manager.io` and `traefik.io` are refused to the services' repos, not by admission: only the platform writes in those namespaces by another way.
 - `make verify` tries it: a `SecretStore` without credentials must get `PermissionDenied`, and each rule is tried on a dry run.
 - Any operator added later that reads objects of service namespaces raises the same question: with whose identity does it act on them?
 - ESO can still request a token for any ServiceAccount: whoever runs code in ESO's pod reads everything. Not changed here.

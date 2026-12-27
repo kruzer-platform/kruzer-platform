@@ -121,6 +121,12 @@ refusedKinds:
     kind: "*"
   - group: gateway.networking.k8s.io
     kind: "*"
+  # They would point a service's Service, and so Prometheus or Traefik, at any address. Argo CD
+  # skips them by default (resource.exclusions); this does not depend on that default.
+  - group: ""
+    kind: Endpoints
+  - group: discovery.k8s.io
+    kind: EndpointSlice
   # Objects an operator acts on with its own identity (ADR 0029). Admission refuses them too
   # (templates/admission.yaml), and reads the ExternalSecrets and ServiceMonitors.
   - group: external-secrets.io

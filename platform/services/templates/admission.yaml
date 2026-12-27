@@ -23,7 +23,8 @@ Operators act on a service's objects with their own identity (ADR 0029):
   has ExternalSecrets, and only through the two stores made for services.
 - Prometheus, outside service-default, calls whatever a monitor says: a file of its own as the
   token, another namespace's pods, or any address through relabelings. So a ServiceMonitor only
-  has the fields listed here; a new one is added on purpose.
+  has the fields listed here; a new one is added on purpose. Its answer can still redirect
+  Prometheus (a GET without credentials, whose answer the service does not see): ADR 0029.
 */}}
 {{- $label := .Values.serviceLabel }}
 {{- $tracking := "argocd.argoproj.io/tracking-id" }}
@@ -81,7 +82,9 @@ Operators act on a service's objects with their own identity (ADR 0029):
     (dict "message" "a service's ServiceMonitor only has selector and endpoints"
       "expression" "request.resource.resource != 'servicemonitors' || object.spec.all(k, k in ['selector', 'endpoints'])")
     (dict "message" "an endpoint of a service's ServiceMonitor only has port, path, interval, scrapeTimeout and scheme"
-      "expression" "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))")))
+      "expression" "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))")
+    (dict "message" "a service's PrometheusRule only has alerts: a recorded series could take any name and labels"
+      "expression" "request.resource.resource != 'prometheusrules' || object.spec.?groups.orValue([]).all(g, g.?rules.orValue([]).all(r, !has(r.record)))")))
 }}
 {{- range $policies }}
 ---

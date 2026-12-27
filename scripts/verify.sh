@@ -321,7 +321,7 @@ if [ "$(values_cfg '.components.externalSecrets.enabled')" = true ]; then
   echo "External Secrets Operator"
   check "CRDs installed (ExternalSecret, ClusterSecretStore, SecretStore)" eso_crds
   check "controller, webhook and cert-controller ready" eso_ready 6
-  check "service account external-secrets/external-secrets (bound in OpenBao)" eso_sa
+  check "service account external-secrets/external-secrets" eso_sa
   check "webhook CA injected by the cert-controller" eso_webhook 6
   check "app Synced and Healthy (CA injection is not drift)" eso_app_ok 12
 fi
@@ -429,6 +429,7 @@ EOF
   # A SecretStore without credentials reads as ESO itself, whose account must read nothing
   # (ADR 0029). In a namespace without the service label: with it, admission refuses the store.
   OWN_NS=kruzer-verify-own-store
+  OWN_ES="own-$RANDOM$RANDOM"   # new on every run: the log lines of the last one do not count
   own_setup() {
     kubectl create namespace "$OWN_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     kubectl apply -f - >/dev/null <<EOF
@@ -439,18 +440,18 @@ spec: { provider: { gcpsm: { projectID: $(cluster_cfg '.gcp.project') } } }
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
-metadata: { name: own, namespace: $OWN_NS }
+metadata: { name: $OWN_ES, namespace: $OWN_NS }
 spec:
   refreshInterval: 1h
   secretStoreRef: { kind: SecretStore, name: own }
-  target: { name: own }
+  target: { name: $OWN_ES }
   data: [{ secretKey: value, remoteRef: { key: platform_demo_example, property: message } }]
 EOF
   }
   own_denied() {
-    kubectl -n "$OWN_NS" get externalsecret own -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "False"' || return 1
-    ! kubectl -n "$OWN_NS" get secret own >/dev/null 2>&1 || return 1
-    kubectl -n external-secrets logs deploy/external-secrets --since=5m | grep "$OWN_NS" | grep "$DENIED" >/dev/null
+    kubectl -n "$OWN_NS" get externalsecret "$OWN_ES" -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "False"' || return 1
+    ! kubectl -n "$OWN_NS" get secret "$OWN_ES" >/dev/null 2>&1 || return 1
+    kubectl -n external-secrets logs deploy/external-secrets --since=5m | grep "$OWN_ES" | grep "$DENIED" >/dev/null
   }
   iso_other_denied()           { backend_denied other; }
   iso_shared_platform_denied() { backend_denied shared-platform; }
@@ -884,6 +885,13 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
       | yq -e ".global.external_labels.env == \"$ENV_LABEL\" and .global.external_labels.cluster == \"$CLUSTER_LABEL\""
   }
   prom_no_files()  { kubectl -n monitoring get prometheuses -o json | jq -e '[.items[].spec.arbitraryFSAccessThroughSMs.deny] == [true]'; }
+  prom_monitors() {
+    local services monitors pools
+    services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name]')" || return 1
+    monitors="$(kubectl get servicemonitors -A -o json | jq -c --argjson s "$services" '[.items[].metadata | select(.namespace as $n | $s | index($n) | not) | "serviceMonitor/\(.namespace)/\(.name)"]')" || return 1
+    pools="$(prom_api "/api/v1/query?query=$(jq -rn '"prometheus_target_scrape_pool_targets > 0" | @uri')" | jq -c '[.data.result[].metric.scrape_job | sub("/[0-9]+$"; "")]')" || return 1
+    jq -en --argjson m "$monitors" --argjson p "$pools" '($m | length) > 0 and ($m - $p) == []'
+  }
   am_ready()       { [ "$(http_code alertmanager /-/ready)" = 200 ]; }
   # GKE plan §8: the capacity dashboard, on every environment.
   capacity_dash()  { grafana_api '/api/search?type=dash-db&query=Kruzer%20capacity' | jq -e 'any(.[]; .title == "Kruzer capacity")'; }
@@ -941,7 +949,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "Prometheus ready ($SCHEME://prometheus.$DOMAIN/)" prom_ready 12
   check "every scraped series carries env=$ENV_LABEL and cluster=$CLUSTER_LABEL" env_labels 24
   check "Prometheus external labels are env=$ENV_LABEL and cluster=$CLUSTER_LABEL" external_labels 12
-  check "no monitor can send a file of Prometheus' pod, its token included, to a target" prom_no_files
+  check "no monitor can send a file of Prometheus' pod, its token included, to a target" prom_no_files 6
+  check "every ServiceMonitor of the platform is scraped (the operator drops a refused one silently)" prom_monitors 12
   check "Alertmanager ready ($SCHEME://alertmanager.$DOMAIN/)" am_ready 12
   check "Grafana lists the \"Kruzer capacity\" dashboard" capacity_dash 12
   if [ -n "$PROM_RETENTION" ]; then
@@ -1225,7 +1234,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         {group: "", kind: "ResourceQuota"}, {group: "", kind: "LimitRange"}, {group: "cert-manager.io", kind: "*"}, {group: "acme.cert-manager.io", kind: "*"},
         {group: "traefik.io", kind: "*"}, {group: "traefik.containo.us", kind: "*"}, {group: "networking.k8s.io", kind: "NetworkPolicy"},
         {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"},
-        {group: "external-secrets.io", kind: "SecretStore"}, {group: "external-secrets.io", kind: "PushSecret"}, {group: "generators.external-secrets.io", kind: "*"}]
+        {group: "external-secrets.io", kind: "SecretStore"}, {group: "external-secrets.io", kind: "PushSecret"}, {group: "generators.external-secrets.io", kind: "*"},
+        {group: "", kind: "Endpoints"}, {group: "discovery.k8s.io", kind: "EndpointSlice"}]
         + ("Alertmanager AlertmanagerConfig PodMonitor Probe Prometheus PrometheusAgent ScrapeConfig ThanosRuler" | split(" ") | map({group: "monitoring.coreos.com", kind: .}));
       def common: (refused - .spec.namespaceResourceBlacklist) == [] and .spec.clusterResourceWhitelist == [{group: "", kind: "Namespace"}];
       def dest($n): {server: "https://kubernetes.default.svc", namespace: $n};
@@ -1325,7 +1335,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       adm_bound service-monitoring services "$(adm_rule monitoring.coreos.com '"CREATE","UPDATE"' '*' Namespaced)" \
         "request.resource.resource in ['servicemonitors', 'prometheusrules']" \
         "request.resource.resource != 'servicemonitors' || object.spec.all(k, k in ['selector', 'endpoints'])" \
-        "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))"
+        "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))" \
+        "request.resource.resource != 'prometheusrules' || object.spec.?groups.orValue([]).all(g, g.?rules.orValue([]).all(r, !has(r.record)))"
   }
   # Objects ESO and Prometheus act on with their own identity (ADR 0029). A refusal must carry
   # its own rule's message: the policies have several.
@@ -1350,7 +1361,26 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     for v in '"bearerTokenFile":"/x"' '"tlsConfig":{"caFile":"/x"}' '"relabelings":[{"targetLabel":"__address__","replacement":"x:80"}]'; do
       adm_probe "$m" ServiceMonitor "$mon" x '{}' "{$sel,\"endpoints\":[{\"port\":\"http\",$v}]}" | grep -F 'only has port, path' || return 1
     done
+    adm_probe "$m" PrometheusRule "$mon" x '{}' '{"groups":[{"name":"x","rules":[{"record":"x","expr":"vector(1)"}]}]}' | grep -F 'only has alerts' || return 1
+    adm_probe admitted PrometheusRule "$mon" x '{}' '{"groups":[{"name":"x","rules":[{"alert":"X","expr":"vector(1)"}]}]}' || return 1
     adm_probe admitted ServiceMonitor "$mon" x '{}' "{$sel,\"endpoints\":[{\"port\":\"http\",\"path\":\"/metrics\",\"interval\":\"30s\"}]}"
+  }
+  # Admission only sees what is created or changed: what was there before it stays.
+  svc_operators_leftovers() {
+    local services kinds
+    services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
+    kinds="$(for g in external-secrets.io generators.external-secrets.io monitoring.coreos.com; do kubectl api-resources --api-group="$g" --namespaced -o name || exit 1; done | paste -sd, -)" || return 1
+    [[ "$kinds" == *secretstores.external-secrets.io* ]] || return 1
+    kubectl get "$kinds" -A -o json | jq -e --argjson s "$services" '
+      [.items[] | select(.metadata.namespace as $n | $s | index($n)) | select(
+        if .kind == "ExternalSecret" then
+          (.spec.secretStoreRef | .kind == "ClusterSecretStore" and (.name | IN("service-secrets", "shared-secrets")))
+          and all((.spec.data // [])[], (.spec.dataFrom // [])[]; has("sourceRef") | not)
+        elif .kind == "ServiceMonitor" then
+          (.spec | keys) - ["selector", "endpoints"] == []
+          and all(.spec.endpoints[]; keys - ["port", "path", "interval", "scrapeTimeout", "scheme"] == [])
+        elif .kind == "PrometheusRule" then all((.spec.groups // [])[].rules[]?; has("record") | not)
+        else false end | not)] == []'
   }
   # What they refuse and admit, on server-side dry runs in a namespace planted for it.
   # externalIPs is not here: GKE refuses it before these policies run.
@@ -1400,6 +1430,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   check "no other network policy widens it" svc_only_policies
   check "admission rules for service namespaces bound and failing closed" svc_admission_bound
   check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
+  check "no service namespace has an object those rules refuse, from before them" svc_operators_leftovers
   kubectl delete namespace "$ADM_NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   check "every service namespace has its own name as label and Pod Security restricted" svc_namespaces_closed
 fi

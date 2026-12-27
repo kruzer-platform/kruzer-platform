@@ -485,6 +485,17 @@ $keyed_agents")"; then
   fi
 fi
 
+# --- 9d. Prometheus and Grafana lend nothing to services (ADR 0029) ----------------------
+# That file is medium risk: without this, a pull request could undo it and merge by itself.
+[ "$(yq '.prometheus.prometheusSpec.arbitraryFSAccessThroughSMs.deny' platform/monitoring/values.yaml)" = true ] \
+  || fail "platform/monitoring/values.yaml: arbitraryFSAccessThroughSMs.deny must be true (ADR 0029)"
+[ "$(yq '.grafana.sidecar.dashboards.searchNamespace' platform/monitoring/values.yaml)" = monitoring,litellm ] \
+  || fail "platform/monitoring/values.yaml: Grafana's dashboards come only from monitoring,litellm (ADR 0029)"
+for f in clusters/*/overrides/monitoring.yaml; do
+  [ "$(yq '[.prometheus.prometheusSpec.arbitraryFSAccessThroughSMs, .grafana.sidecar.dashboards.searchNamespace] | map(select(. != null)) | length' "$f")" = 0 ] \
+    || fail "$f: overrides a setting that keeps services away from Prometheus and Grafana (ADR 0029)"
+done
+
 # --- 10. Risk tiers (ADR 0017): fixed cases keep their tier, no tracked file unlisted --
 if [ -f .github/risk-tiers ]; then
   rt_ok=1
