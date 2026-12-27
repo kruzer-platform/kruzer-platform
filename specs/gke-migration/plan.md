@@ -828,4 +828,5 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The public entrypoint is asked through a tunnel to Traefik**, because the load balancer drops everyone but GitHub. The control is the same host answering on `websecure`.
 - **`make down`** deletes the LoadBalancer Services and the volumes first (T4's pending line, lesson 0047).
 - **Seen failing**: each new check with one planted fault, on copies of the scripts and without touching `staging`; the release on kind without its cordon.
+- **`make verify ENV=staging`** from the branch, before the review fixes: 80 ✔; the only failures are `verify-isolation`'s, whose secret `make up ENV=staging` creates (Juank's permission pending). The checks the reviews changed were run again on their own.
 - **Not tried**: `make down` itself against `staging` (the rebuild of T7's sixth PR), and `verify-e2e.sh` (fifth PR).

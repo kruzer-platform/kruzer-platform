@@ -115,7 +115,7 @@ fi
 # a load balancer that no Service of type LoadBalancer shows (plan §6).
 public_ip="$(cluster_cfg '.publicIP')"
 if ! rules="$(gcloud compute forwarding-rules list --project "$PROJECT" --format=json \
-    | jq -r '.[] | select(.loadBalancingScheme | startswith("EXTERNAL")) | "\(.IPAddress):\(.portRange // (.ports // [] | join(",")))"')"; then
+    | jq -r '.[] | select(.loadBalancingScheme | startswith("EXTERNAL")) | "\(.IPAddress):\(.portRange // (.ports // [] | map("\(.)-\(.)") | join(",")))"')"; then
   fail "could not list the project's forwarding rules"
 elif [ "$rules" = "$public_ip:443-443" ]; then
   pass "the project's only public forwarding rule is the reserved IP's, on port 443"

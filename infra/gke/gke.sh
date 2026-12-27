@@ -92,7 +92,7 @@ release_until() {
   local left end=$((SECONDS + $2))
   while :; do
     if left="$("$3")" && [ -z "$left" ]; then return 0; fi
-    [ "$SECONDS" -lt "$end" ] || die "still there after $2 s, $1: ${left:-(could not read them)}. Terraform destroyed nothing, but the release is partly done: run make down again, or go back with: kubectl uncordon -l kubernetes.io/os=linux, then FORCE=1 make up ENV=$ENV (deleted volumes stay deleted)"
+    [ "$SECONDS" -lt "$end" ] || die "still there after $2 s, $1: ${left:-(could not read them)}. Terraform destroyed nothing, but the release is partly done: run make down ENV=$ENV again, or go back with: kubectl --kubeconfig $KUBECONFIG_FILE uncordon -l kubernetes.io/os=linux, then FORCE=1 make up ENV=$ENV (deleted volumes stay deleted)"
     sleep 5
   done
 }
@@ -107,10 +107,10 @@ release_cloud_resources() {
   local list ns name
   # Asleep, Tailscale's operator cannot run to release its Service: stop before touching anything.
   list="$(k get nodes -o name)"
-  [ -n "$list" ] || die "$CLUSTER has no nodes (asleep?): run make wake ENV=$ENV first. Nothing was touched"
+  [ -n "$list" ] || die "$CLUSTER has no nodes (asleep?): run make wake ENV=$ENV first. This run touched nothing"
   list="$(k get services -A -o json | jq -r '.items[] | select(.spec.loadBalancerClass == "tailscale") | .metadata.name')"
   [ -z "$list" ] || k -n tailscale rollout status deploy/operator --timeout=180s >/dev/null \
-    || die "Tailscale's operator is not running: it has to release its Service. Nothing was touched"
+    || die "Tailscale's operator is not running: it has to release its Service. This run touched nothing. If an earlier make down left the nodes cordoned: kubectl --kubeconfig $KUBECONFIG_FILE uncordon -l kubernetes.io/os=linux"
   list="$(k get pv -o json | jq -r '.items[] | select(.spec.persistentVolumeReclaimPolicy != "Delete") | .metadata.name')"
   [ -z "$list" ] || warn "these volumes keep their disk (reclaim policy), delete it by hand: $(tr '\n' ' ' <<<"$list")"
 

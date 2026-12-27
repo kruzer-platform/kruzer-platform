@@ -29,6 +29,7 @@ INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
 # HTTPS where the contract says the platform serves it (gke).
 SCHEME="$(platform_scheme)" || exit 1
 PORT=80; [ "$SCHEME" = http ] || PORT=443
+[ "$PROVIDER" != gke ] || [ "$SCHEME" = https ] || die "the contract of a gke environment must have tls: true (make infra-up ENV=$ENV)"
 REPO_SLUG="$(platform_repo_slug)"
 REVISION="$(values_cfg '.repo.revision')"
 
@@ -177,9 +178,6 @@ check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6
 # Only where the platform serves TLS and has a public entrypoint. The hosts are the ones the
 # cluster's Ingresses really have; hooks.<domain> is the only one meant to be public.
 # "<host> <path>" per line: a service has nothing on /, so it is asked for its /healthz.
-if [ "$PROVIDER" = gke ] && [ "$SCHEME" != https ]; then
-  fail "the contract of a gke environment must have tls: true (make infra-up ENV=$ENV)"
-fi
 if [ "$SCHEME" = https ]; then
   exp_hosts="$({ kubectl get namespaces -l kruzer.io/service -o json; kubectl get ingress -A -o json; } | jq -rs --arg d ".$DOMAIN" '
     [.[0].items[].metadata.name] as $svc
@@ -202,13 +200,12 @@ if [ "$SCHEME" = https ]; then
   # websecure, so a 404 is about the entrypoint.
   exp_code() { curl -sk -o /dev/null --max-time 10 -w '%{http_code}' --resolve "$1:$3:127.0.0.1" "https://$1:$3$2"; }
   exp_public_404_of() { [ "$(exp_code "$1" "$2" "$exp_pub")" = 404 ] && [[ "$(exp_code "$1" "$2" "$exp_ui")" =~ ^(2|3|401) ]]; }
-  exp_public_404() (   # a subshell: its trap closes the tunnel, also on Ctrl-C
+  exp_public_404() (   # a subshell: its EXIT trap closes the tunnel, also on Ctrl-C
     rc=1 pid=""
     ports="$(kubectl -n traefik get deploy traefik -o json | jq -r '[.spec.template.spec.containers[0].ports[] | {(.name): .containerPort}] | add | "\(.webhooks) \(.websecure)"')"
     [[ "$ports" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
     log="$(mktemp "${TMPDIR:-/tmp}/kruzer-forward.XXXXXX")" || return 1
     trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null; rm -f "$log"' EXIT
-    trap 'exit 130' INT TERM
     kubectl -n traefik port-forward deploy/traefik ":${ports% *}" ":${ports#* }" >"$log" 2>&1 &
     pid=$!
     for _ in $(seq 20); do [ "$(grep -c '^Forwarding from 127' "$log")" = 2 ] && break; sleep 0.5; done
