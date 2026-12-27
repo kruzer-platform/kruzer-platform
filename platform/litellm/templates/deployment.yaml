@@ -28,6 +28,9 @@ spec:
           ports:
             - { name: http, containerPort: 4000 }
           env:
+            # The prices that budgets count with come from the image, pinned like it, not from
+            # GitHub on every start (its network has no way there).
+            - { name: LITELLM_LOCAL_MODEL_COST_MAP, value: "True" }
             - name: ANTHROPIC_API_KEY
               valueFrom: { secretKeyRef: { name: litellm-secrets, key: ANTHROPIC_API_KEY } }
             - name: LITELLM_MASTER_KEY

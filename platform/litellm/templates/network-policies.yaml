@@ -1,0 +1,85 @@
+{{- /*
+The network of litellm (GKE plan, T5h): closed in both directions for every pod, then one rule
+per known caller and destination, taken from the real traffic (Hubble). It holds the Anthropic
+key: the only outside host is Anthropic's API. The kubelet's probes come from the node, which
+Cilium always allows.
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector: {}
+  enableDefaultDeny: { egress: true, ingress: true }
+  egress:
+    # The DNS rule is required by toFQDNs: without it every FQDN rule denies silently.
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules: { dns: [{ matchPattern: "*" }] }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: litellm }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: agent-runs }
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kruzer-agent-runtime, k8s:app.kubernetes.io/name: kruzer-agent-runtime }
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: monitoring, k8s:app.kubernetes.io/name: prometheus }
+        - matchLabels: { batch.kubernetes.io/job-name: litellm-key-sync }
+        # The API server's service proxy (make verify): on GKE it comes through these pods.
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: konnectivity-agent }
+      toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
+  egress:
+    - toEndpoints:
+        - matchLabels: { cnpg.io/cluster: litellm-db }
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
+    - toFQDNs:
+        {{- range .Values.egressFQDNs }}
+        - matchName: {{ . }}
+        {{- end }}
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm-key-sync
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels: { batch.kubernetes.io/job-name: litellm-key-sync }
+  egress:
+    - toEndpoints:
+        - matchLabels: { app.kubernetes.io/name: litellm }
+      toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
+---
+# The database, its initdb Job included. Its instances report to the API server; the operator
+# asks them on 8000. T9's backups will need the bucket's hosts here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  endpointSelector:
+    matchLabels: { cnpg.io/cluster: litellm-db }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { app.kubernetes.io/name: litellm }
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: cnpg-system, k8s:app.kubernetes.io/name: cloudnative-pg }
+      toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]
+  egress:
+    - toEntities: [kube-apiserver]

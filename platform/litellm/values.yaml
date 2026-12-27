@@ -52,3 +52,8 @@ postgres:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
+
+# The only outside hosts LiteLLM reaches (templates/network-policies.yaml). A new provider in
+# `models` needs its API's host here.
+egressFQDNs:
+  - api.anthropic.com

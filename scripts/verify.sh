@@ -997,6 +997,69 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
   check "the \"Kruzer agents\" dashboard is in Grafana" ll_dashboard 12
 fi
 
+# --- The network of LiteLLM and the portal (GKE T5h) -------------------------------------
+# By trying, not by reading the policies: a closed port times out (exit 124), while a refused
+# connection or a name that does not resolve is another failure, and proves nothing.
+if [ "$(values_cfg '.components.litellm.enabled' 2>/dev/null)" = true ] && [ "$(values_cfg '.components.backstage.enabled' 2>/dev/null)" = true ]; then
+  PN_NS=kruzer-verify-network
+  PN_IMAGE="$(values_cfg '.components.backstage.postgresImage')"   # already on the nodes; has bash
+  # A pod of a namespace that is not one of the known callers.
+  pn_setup() {
+    kubectl create namespace "$PN_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+    jq -n --arg image "$PN_IMAGE" '{apiVersion: "v1", kind: "Pod", metadata: {name: "probe"}, spec: {
+        restartPolicy: "Never", terminationGracePeriodSeconds: 1, automountServiceAccountToken: false,
+        securityContext: {runAsNonRoot: true, runAsUser: 26, seccompProfile: {type: "RuntimeDefault"}},
+        containers: [{name: "probe", image: $image, command: ["sleep", "600"],
+          resources: {requests: {cpu: "10m", memory: "16Mi"}, limits: {memory: "64Mi"}},
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}}]}}' \
+      | kubectl -n "$PN_NS" apply -f - >/dev/null || return 1
+    kubectl -n "$PN_NS" wait --for=condition=Ready pod/probe --timeout=90s
+  }
+  # pn_try <host> <port>: prints open, closed (no answer in 4 s) or error.
+  # shellcheck disable=SC2016  # $1 and $2 are expanded in the pod
+  pn_try() {
+    kubectl -n "$PN_NS" exec probe -- bash -c 'getent hosts "$1" >/dev/null || { echo error; exit; }
+      timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; case $? in 0) echo open ;; 124) echo closed ;; *) echo error ;; esac' _ "$1" "$2"
+  }
+  pn_control() { [ "$(pn_try argocd-server.argocd.svc 80)" = open ]; }
+  pn_callers() {
+    local t
+    for t in "litellm.litellm.svc 4000" "litellm-db-rw.litellm.svc 5432" "backstage.backstage.svc 7007" "portal-db-rw.backstage.svc 5432"; do
+      [ "$(pn_try "${t% *}" "${t#* }")" = closed ] || return 1
+    done
+  }
+  # From inside the two apps: their own outside host answers, any other host and the metadata
+  # server time out. An address, not only a name: the policy must close both.
+  pn_litellm_out() {
+    kubectl -n litellm exec deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
+import socket, sys
+def t(h, p):
+    try: socket.create_connection((h, p), 4).close(); return "open"
+    except TimeoutError: return "closed"
+    except OSError: return "error"
+got = [t("api.anthropic.com", 443), t("example.com", 443), t("1.1.1.1", 443), t("169.254.169.254", 80)]
+sys.exit(0 if got == ["open", "closed", "closed", "closed"] else 1)'
+  }
+  pn_portal_out() {
+    kubectl -n backstage exec deploy/backstage -- node -e '
+const net = require("net");
+const t = (h, p) => new Promise(r => { const s = net.connect({host: h, port: p, family: 4});
+  const e = v => { s.destroy(); r(v); }; s.on("connect", () => e("open")); s.on("error", () => e("error")); setTimeout(() => e("closed"), 4000); });
+Promise.all([t("api.github.com", 443), t("example.com", 443), t("1.1.1.1", 443), t("169.254.169.254", 80)])
+  .then(g => process.exit(g.join() === "open,closed,closed,closed" ? 0 : 1));'
+  }
+  echo "Network of LiteLLM and the portal"
+  if pn_setup >/dev/null 2>&1; then
+    check "a pod of another namespace reaches Argo CD (the probe works)" pn_control 3
+    check "it does not reach LiteLLM, the portal or their databases" pn_callers 2
+  else
+    fail "the network probe's pod did not start in $PN_NS"
+  fi
+  check "LiteLLM reaches Anthropic's API, and no other host nor the metadata server" pn_litellm_out 2
+  check "the portal reaches GitHub, and no other host nor the metadata server" pn_portal_out 2
+  kubectl delete namespace "$PN_NS" --wait=false >/dev/null 2>&1 || true
+fi
+
 # --- Admission policies: helpers for the services' (GKE T5e) and the agents' (T5c) ----------
 # Each policy fails closed, compiles, covers what it must with the expressions written here
 # (not read from the chart), and is bound with Deny to the namespaces it is for: all, the
