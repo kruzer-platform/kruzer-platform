@@ -908,8 +908,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     local out
     out="$(kubectl -n monitoring exec prometheus-monitoring-kube-prometheus-prometheus-0 -c prometheus -- promtool check healthy --url="$1" 2>&1)" || true
     case "$out" in
-      *"is Healthy"* | *status=*) echo open ;;
-      *"context deadline exceeded"* | *"i/o timeout"*) echo closed ;;
+      *SUCCESS* | *status=*) echo open ;;
+      *"Get \"$1/"*"context deadline exceeded"* | *"Get \"$1/"*"i/o timeout"*) echo closed ;;   # promtool's error, not kubectl's
       *) echo error ;;
     esac
   }

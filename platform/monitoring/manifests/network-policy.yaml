@@ -1,7 +1,7 @@
 # Where Prometheus may connect (GKE plan T5j, ADR 0029): only to what it scrapes, by namespace,
 # pod label and port. It follows redirects, so a service's /metrics could send it anywhere else:
 # Argo CD, the portal, a database, the metadata server or the internet. Not closed by this: a
-# redirect to another allowed destination (another service's pod, LiteLLM's port).
+# redirect to any destination below, for example another service's pod.
 # No DNS on purpose: every target, and Alertmanager, is found by address.
 # Its ingress is not touched. A new ServiceMonitor of the platform needs its line here:
 # make verify fails until its targets are up.
@@ -22,6 +22,7 @@ spec:
         - matchExpressions:
             - { key: "k8s:io.cilium.k8s.namespace.labels.kruzer.io/service", operator: Exists }
             - { key: "k8s:io.kubernetes.pod.namespace", operator: NotIn, values: [agent-runs] }
+      toPorts: [{ ports: [{ port: "1", endPort: 65535, protocol: TCP }] }]
     # Itself, Grafana, kube-state-metrics, the operator, and Alertmanager, where alerts go too.
     - toEndpoints:
         - matchLabels: { app.kubernetes.io/name: prometheus }
