@@ -90,3 +90,4 @@ PRs, plan sections, docs.
 | [0045](0045-dry-run-drops-gated-fields.md) | A server-side dry run silently drops a field behind a disabled feature gate | scripts | 2026-12-25 |
 | [0046](0046-traefik-annotation-names-any-case.md) | Traefik reads its annotations' names in any case | gitops | 2026-12-25 |
 | [0047](0047-deleted-claim-comes-back.md) | A StatefulSet recreates the claim you just deleted, with a new cloud disk | infra | 2026-12-26 |
+| [0048](0048-argocd-leaves-token-secrets.md) | Argo CD leaves a ServiceAccount token Secret in the cluster when it leaves Git | gitops | 2026-12-27 |

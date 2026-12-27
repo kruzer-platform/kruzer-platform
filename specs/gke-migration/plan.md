@@ -546,7 +546,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - The last CNPG backup is less than 26 h old.
 - *(Amended 2026-12-22: no `secrets-resync` CronJob.)* Every `ExternalSecret` is `Ready`, and a service namespace gets a permission error for a `platform_*` key and for another service's key (criterion 6).
 
-- The sandbox FQDN policy, at runtime: from a pod in `agent-runs`, an allowed host answers, and `example.com` and `api.anthropic.com` fail (criterion 4 on the real cluster, not only on T1's).
+- The sandbox FQDN policy, at runtime: from a pod in `agent-runs`, an allowed host answers, and `example.com` and `api.anthropic.com` fail (criterion 4 on the real cluster, not only on T1's). *(Amended 2026-12-27: by hand, since `make verify` starts no pod in `agent-runs`; it compares the policy's whole list of hosts instead.)*
 
 `make verify-e2e` must pass on `staging` once PR 4 is merged.
 
@@ -865,7 +865,10 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The gate passed: a sandbox does not reach the metadata server.** A Job with phase 2 D9's spec got no answer from `169.254.169.254` (80 and 988), `169.254.169.252` (988) or `metadata.google.internal`, nor from the token endpoint. The same pod reached the hosts it may, so the probe works.
 - **Network** (criterion 4 on the real cluster): the five hosts of `baseEgressFQDNs` answer (443), and so do LiteLLM (4000) and the portal's MCP (7007), which T5h's rules had only by design. `example.com`, `api.anthropic.com`, `1.1.1.1`, the API server, Argo CD and LiteLLM's database do not.
 - **T5c and T5g**: each refusal of their Verify lines names its policy and its rule; a Job as `default` creates no pod (`FailedCreate`); a Job like the runtime's, created as the runtime's ServiceAccount, completes. The real runtime is phase 2's T10.
-- **Seen failing**, one at a time through Git: the bindings at `[Warn]`; a token Secret made meanwhile; a RoleBinding that patches `pods/ephemeralcontainers`; `automountServiceAccountToken: true` on the account (the injected volume is refused by the volume rule); `example.com` on the allowed list (it answers: the probe is by hand, `make verify` starts no pod in `agent-runs`).
-- **Argo CD does not remove a token Secret that leaves Git**: the planted one, with Argo CD's tracking annotation, stayed after it was removed from the chart, and Argo CD did not list it among the app's resources. The likely reason, not confirmed, is that it counts such a Secret as a child of its ServiceAccount. It had to be deleted by hand; `make verify` keeps failing until then.
+- **Seen failing**, one at a time through Git: the bindings at `[Warn]`; a token Secret made meanwhile; a RoleBinding that patches `pods/ephemeralcontainers`; `automountServiceAccountToken: true` on the account (the injected volume is refused by the sources rule); `example.com` on the allowed list (it answers from a sandbox).
+- **`make verify` now compares the sandboxes' whole list of hosts** with a literal (found in review: it only refused `api.anthropic.com`, so `example.com` would have passed). A new host, or a policy for one agent, fails until the script knows it.
+- **Argo CD does not remove a token Secret that leaves Git** (lesson 0048): the planted one was deleted by hand.
+- **Afterwards** `staging` went back to `main`, and what the test left (`agent-runs` and the cluster-wide objects of the `agents` app) was deleted by hand, so the merge installs it from nothing.
+- **Raised for phase 2's T10** (security review), before the first real sandbox: the sandboxes' DNS rule allows every name, and their MCP token can call `create_service`.
 - `make verify ENV=staging`: 138 ✔ and 1 ✘, "CI green", which never passes on a test branch.
-- **Not tested**: `podCertificate` and `clusterTrustBundle` (gates off on GKE, lesson 0045); the path between a sandbox and the runtime, which is not deployed yet; two sandboxes at once (sizing, sixth PR).
+- **Not tested**: `podCertificate` and `clusterTrustBundle` (gates off on GKE, lesson 0045); the path between a sandbox and the runtime, and the runtime's to the API server (T5e's lines, with the services, fifth PR); two sandboxes at once (sizing, sixth PR).
