@@ -12,7 +12,7 @@ brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck age
 gh auth login
 ```
 
-For `staging` on GKE (`ENV=staging`), also `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin` and `brew install hashicorp/tap/terraform` (the version in `infra/gke/*/versions.tf`). `make check-tools ENV=<env>` lists what an environment needs (`infra/<provider>/tools`).
+For `staging` on GKE (`ENV=staging`), also `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin` (if `make` says it is missing, its folder is not in your `PATH`: add `export PATH="$(gcloud info --format='value(installation.sdk_root)')/bin:$PATH"` to `~/.zshrc`) and `brew install hashicorp/tap/terraform` (the version in `infra/gke/*/versions.tf`). `make check-tools ENV=<env>` lists what an environment needs (`infra/<provider>/tools`).
 
 Details in [Getting started](docs/getting-started.md).
 

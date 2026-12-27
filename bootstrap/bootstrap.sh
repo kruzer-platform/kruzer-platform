@@ -130,7 +130,7 @@ step_root_app() {
 step_oauth_callback() {
   [ -n "$(values_cfg '.github.oauthClientId // ""')" ] || return 0
   local callback last="$ENV_HOME/oauth-callback"
-  callback="http://portal.$DOMAIN/api/auth/github/handler/frame"
+  callback="$(platform_scheme)://portal.$DOMAIN/api/auth/github/handler/frame"
   [ -f "$last" ] && [ "$(cat "$last")" = "$callback" ] && return 0
   warn "GitHub sign-in: the domain changed. Set the OAuth App's 'Authorization callback URL' to:"
   warn "  $callback"

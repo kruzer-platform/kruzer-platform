@@ -816,3 +816,15 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Not checked on `staging` before the merge**: the `spec.tls` rule, added from the review after that run (seen on kind only). `make verify ENV=staging` from `main` checks it before the next PR.
 - **Taking an app out of Git leaves its resources**: the platform's Applications have no finalizer, so going back to `main` removed `services` and orphaned its policies, the planted one included. They were deleted by hand, by their tracking annotation. The agents' test (T7's fourth PR) has to do the same.
 - **The runtime's webhook** (phase 2, T14) needs an exact exception to the entrypoint and host rules; it is in that task.
+
+**T7, second PR — The checks and scripts on GKE** (2026-12-26, `infra/gke-verify-checks`). It turns nothing on.
+
+- **First, `make verify ENV=staging` from `main`** with the first PR merged: 72 ✔ and the two OpenBao-only ✘. The `spec.tls` rule was seen refusing on `staging`, by hand.
+- **The scheme comes from the contract's `tls`** (`platform_scheme` in `scripts/lib.sh`) in `verify.sh`, `verify-e2e.sh`, `make urls`, `make mcp-setup` and the sign-in callback `make up` prints.
+- **A service's own key on Secret Manager**: `make verify` writes a throwaway value on OpenBao. On Secret Manager a new secret's IAM binding can take minutes to work, so the key is in the catalog (`verify-isolation`, not sensitive, `staging` only) and Terraform binds it to `kruzer-verify-isolation/default` like any service's.
+- **`service-secrets is scoped`** on Secret Manager checks that the store authenticates as the requesting namespace's own account; `infra/gke/verify.sh` checks the bindings, the real boundary. The copies of the agents' keys are compared by hash there too (seen running only when LiteLLM is on, third PR).
+- **New checks** (§14): valid certificate, redirect to HTTPS and 404 on the public entrypoint for every UI host; one public load balancer; its source ranges against GitHub's API; the project's only cluster; the budget with its alerts (the billing ID goes through stdin and is never printed).
+- **The public entrypoint is asked through a tunnel to Traefik**, because the load balancer drops everyone but GitHub. The control is the same host answering on `websecure`.
+- **`make down`** deletes the LoadBalancer Services and the volumes first (T4's pending line, lesson 0047).
+- **Seen failing**: each new check with one planted fault, on copies of the scripts and without touching `staging`; the release on kind without its cordon.
+- **Not tried**: `make down` itself against `staging` (the rebuild of T7's sixth PR), and `verify-e2e.sh` (fifth PR).

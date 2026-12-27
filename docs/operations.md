@@ -5,7 +5,7 @@
 | Command | What it does |
 |---|---|
 | `make up` | Creates or starts everything: `infra-up` + `platform-up`. Idempotent. From scratch it takes ~10 min: run it as `caffeinate -i make up` so the Mac does not sleep (lesson [0033](lessons/0033-mac-sleep-during-bootstrap.md)) |
-| `make down` | Destroys the environment |
+| `make down` | Destroys the environment. On GKE it first deletes the load balancers and the volumes, **with their data**, which Terraform does not know; if one is left it stops before destroying anything. `SKIP_RELEASE=1` skips that step when the cluster's API no longer answers: then look for leftover disks and forwarding rules in the project |
 | `make verify` | Acceptance checks against the running environment |
 | `make verify-e2e [WITH_MCP=false] [KEEP=1]` | End to end (~10 min plus your approval): creates a service through the platform MCP, checks its merge rule (ADR 0018: the agents' App can neither push to `main` nor merge with its own approval), **prints the CI's bump PR and waits for you to approve it**, follows it to production, then undeploys and **archives** it (ADR 0016; an admin deletes archived `e2e-*` repos and images by hand) |
 | `make infra-up` / `make infra-down` | Only the infra layer (VM + cluster) |
