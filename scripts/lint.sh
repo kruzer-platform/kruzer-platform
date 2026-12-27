@@ -511,6 +511,9 @@ high scripts/render.sh
 high scripts/verify.sh
 high platform/backstage/resources/templates/rbac.yaml
 high platform/service-project/templates/project.yaml
+high platform/litellm/templates/network-policies.yaml
+high platform/cloudnative-pg/resources/templates/network-policy.yaml
+high platform/agents/templates/runtime-network-policy.yaml
 high apps/templates/services.yaml
 high apps/templates/_helpers.tpl
 high .github/risk-tiers

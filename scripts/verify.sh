@@ -1067,8 +1067,10 @@ Promise.all([t("api.github.com", 443), t("example.com", 443), t("1.1.1.1", 443),
     for a in $agents; do
       all="$all$(kubectl -n kube-system exec "$a" -c cilium-agent -- cilium-dbg endpoint list -o json)" || return 1
     done
-    jq -es '[.[][] | select(any(.status.identity.labels[]?; IN("k8s:io.kubernetes.pod.namespace=litellm", "k8s:io.kubernetes.pod.namespace=backstage", "k8s:io.kubernetes.pod.namespace=cnpg-system")))]
-      | length >= 3 and all(.[]; .status.policy.realized["policy-enabled"] == "both")' <<<"$all"
+    for a in cnpg-system $(! pn_on litellm || echo litellm) $(! pn_on backstage || echo backstage); do
+      jq -es --arg l "k8s:io.kubernetes.pod.namespace=$a" '[.[][] | select(any(.status.identity.labels[]?; . == $l))]
+        | length > 0 and all(.[]; .status.policy.realized["policy-enabled"] == "both")' <<<"$all" || return 1
+    done
   }
 
   echo "Network of LiteLLM, the portal and their databases"

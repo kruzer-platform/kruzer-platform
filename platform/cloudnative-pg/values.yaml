@@ -15,6 +15,7 @@ resources:
 
 # Off for now: the PodMonitor CRD comes with kube-prometheus-stack (wave 1), after this
 # app (wave -1), so the first sync of a fresh cluster would fail. Turned on together
-# with a Postgres dashboard when the operator moves after monitoring or the CRDs exist.
+# with a Postgres dashboard when the operator moves after monitoring or the CRDs exist. Prometheus then needs an ingress
+# rule in resources/templates/network-policy.yaml.
 monitoring:
   podMonitorEnabled: false
