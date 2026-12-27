@@ -292,7 +292,7 @@ Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on 
 
 Between T7's fourth and fifth PRs (Juank, 2026-12-27): before any service is deployed from `main`.
 
-- [ ] **T5i — A service gets nothing from an operator's own identity** (ADR 0029; found in the security review of T7's fifth PR)
+- [x] **T5i — A service gets nothing from an operator's own identity** (ADR 0029; found in the security review of T7's fifth PR)
   - `platform_*` secrets are bound to `external-secrets/platform-secrets-reader`, no longer to ESO's own account (`infra/gke/cluster`, `platform/secret-stores`).
   - In service namespaces and in their AppProjects: of `external-secrets.io`, only `ExternalSecret`s through `service-secrets` or `shared-secrets`; of `monitoring.coreos.com`, only `PrometheusRule`s and `ServiceMonitor`s with an allowlist of fields. A `PrometheusRule` only has alerts. The AppProjects also refuse `Endpoints` and `EndpointSlice`.
   - Prometheus refuses a monitor that names a file, and Grafana loads dashboards only from the platform's namespaces.
@@ -302,6 +302,19 @@ Between T7's fourth and fifth PRs (Juank, 2026-12-27): before any service is dep
     - Terraform changes the `platform_*` bindings and nothing else, and a second run changes nothing.
     - Every `ExternalSecret` of the platform is `Ready` after a forced refresh, and every platform target of Prometheus is still up. Grafana still lists the platform's dashboards ("Kruzer agents" and "Kruzer capacity").
     - Each new `make verify` check is seen failing once, and `make verify ENV=staging` passes from `main` after the merge.
+
+## PR 3l — `kruzer-platform` · `infra/prometheus-egress`
+
+Between T7's fourth and fifth PRs (Juank, 2026-12-27): decided before any service is deployed.
+
+- [ ] **T5j — Where Prometheus may connect** (ADR 0029; what T5i left open)
+  - Prometheus follows redirects, so a service's `/metrics` can send it to any address. An egress policy lets it reach only what it scrapes, by namespace, pod label and port, with no DNS.
+  - Not closed: a redirect to another destination it scrapes.
+  - Verify (on `staging`):
+    - Before the policy, a planted service whose `/metrics` redirects makes Prometheus call a pod outside the allowed list; after it, that pod gets nothing, and a plain target of the same namespace is still up.
+    - Every target of the platform is up, and Prometheus still reaches Alertmanager.
+    - From Prometheus' pod, Argo CD, the metadata server and the internet do not answer.
+    - The new checks of `make verify` are seen failing once, and it passes from `main` after the merge.
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
