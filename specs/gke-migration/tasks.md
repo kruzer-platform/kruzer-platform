@@ -198,7 +198,7 @@ After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `ag
 
 After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it.
 
-- [ ] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
+- [x] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
   - `platform/services`: the `CiliumClusterwideNetworkPolicy` (without `agent-runs`); `NetworkPolicy` and `cilium.io/*` in both AppProjects' `namespaceResourceBlacklist`; the admission policies for Namespaces, Services, Ingresses and the tracking annotation (a service's repo only touches its own namespace); the Pod Security label in `managedNamespaceMetadata`. `platform/agents`: the runtime's exception, cluster-wide too.
   - `make verify`:
     - The policy has its selector (`agent-runs` excluded), its default deny and its excluded ranges. The cluster's `CiliumClusterwideNetworkPolicies` are exactly the expected set, and no service namespace has a `NetworkPolicy` or `CiliumNetworkPolicy` (`agent-runs` keeps its own).
@@ -222,7 +222,7 @@ After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR
 
 After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it. Added on 2026-12-24 (Juank's decision, from the security review of T5e).
 
-- [ ] **T5f — One AppProject per service** (ADR 0028)
+- [x] **T5f — One AppProject per service** (ADR 0028)
   - Why: every service shares the AppProject `services`, whose destinations are all the namespaces that are not reserved. A hook, or `Force=true,Replace=true`, on an object named like one in another service's namespace makes Argo CD delete that object first; only then do T5e's admission rules refuse the new one. Admission cannot tell which application asks, but a project can.
   - Goal: each service's Application runs in its own AppProject, whose only destination is the namespace with the service's name and whose only source is the service's repo. It keeps everything `services` refuses today. `platform-components` stays as it is while it has one component; a second one needs the same treatment.
   - **The mechanism is in plan §10 (D21)**; no code before Juank merges that amendment. An ApplicationSet only creates Applications, so something else has to create the projects, with no PR here per service (ADR 0012). It is a second ApplicationSet over the same repos, whose Applications (project `platform`) render one AppProject each from this repo. What it has to hold:
