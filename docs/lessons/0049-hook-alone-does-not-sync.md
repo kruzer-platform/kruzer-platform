@@ -21,6 +21,8 @@ Merge a real change too. The next bump started the sync, and Argo CD refused it:
 
 ## Prevention
 
+No automatic check yet: a hook is legitimate in a service's repo, and nothing in the cluster tells a pending one from a finished one. What to do by hand:
+
 - When a test plants a hook, compare the revision of the last operation (`.status.operationState.syncResult.revision`) with the commit. `Synced` only says there is no difference.
 - In a review, a hook that "did nothing" after its merge is still waiting for the next deploy.
 - A failed sync retries its own commit and holds back the next one. `argocd app terminate-op <app>` ends it (GKE plan §17, T5f).

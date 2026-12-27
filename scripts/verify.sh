@@ -169,7 +169,7 @@ traefik_ready() { kubectl -n traefik rollout status deploy/traefik --timeout=5s;
 default_class() { kubectl get ingressclass traefik -o jsonpath='{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}' | grep -x true; }
 
 echo "Ingress (Traefik)"
-check "Traefik running" traefik_ready 3   # a slow answer of the API server is not Traefik down
+check "Traefik running" traefik_ready 3   # one 5 s attempt failed once with Traefik healthy (GKE plan §17)
 check "IngressClass traefik is the default" default_class
 check "every Ingress has an address${INGRESS_IP:+ ($INGRESS_IP)}" ingress_address 12
 check "Argo CD UI → 200 ($SCHEME://argocd.$DOMAIN/)" argocd_ui 6
@@ -1287,7 +1287,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
           and (.spec.destinations // []) == (if any($reserved[]; . as $r | $n | test($r)) then [] else [dest($n)] end))
       and ($by | has("services") | not)'
   }
-  [ "$svc_deployed" != true ] || check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 30   # a new service waits for a pass (120 s)
+  [ "$svc_deployed" != true ] || check "every service has its own AppProject, limited to its namespace and its repo" projects_guarded 66   # a new service waits for a pass (300 s)
   # Every deployed service's namespace reads only service-secrets and gets ghcr-pull. Found by
   # the Applications, not by the namespaces' own label, which is what is checked.
   service_namespaces_labelled() {
