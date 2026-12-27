@@ -1,6 +1,6 @@
 {{- /*
 The network of backstage (GKE plan, T5h), like litellm's: closed in both directions, then the
-known callers and destinations (Hubble). The portal holds the GitHub App's key: the only
+known callers and destinations (Hubble; the agents' come from the design). The portal holds the GitHub App's key: the only
 outside hosts are GitHub's.
 */}}
 apiVersion: cilium.io/v2
@@ -13,12 +13,20 @@ spec:
   endpointSelector: {}
   enableDefaultDeny: { egress: true, ingress: true }
   egress:
-    # The DNS rule is required by toFQDNs: without it every FQDN rule denies silently.
+    # toFQDNs needs a DNS rule, or it denies silently. Only the cluster's names (**.internal:
+    # GKE's search domains) and the hosts allowed below: a query for any other name could carry
+    # a key out.
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
       toPorts:
         - ports: [{ port: "53", protocol: ANY }]
-          rules: { dns: [{ matchPattern: "*" }] }
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
+              - matchPattern: "**.internal"
+              {{- range .Values.egressFQDNs }}
+              - matchName: {{ . }}
+              {{- end }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -43,7 +51,9 @@ spec:
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: argocd, k8s:app.kubernetes.io/name: argocd-server }
       toPorts: [{ ports: [{ port: "8080", protocol: TCP }] }]
-    - toEntities: [kube-apiserver]   # the Kubernetes plugin, read-only (rbac.yaml)
+    # The Kubernetes plugin, read-only (rbac.yaml).
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
     - toFQDNs:
         {{- range .Values.egressFQDNs }}
         - matchName: {{ . }}
@@ -64,9 +74,14 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels: { app.kubernetes.io/component: backstage }
+        - matchLabels: { cnpg.io/cluster: portal-db }   # replicas, where there is more than one instance
       toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: cnpg-system, k8s:app.kubernetes.io/name: cloudnative-pg }
       toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]
   egress:
     - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { cnpg.io/cluster: portal-db }
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]

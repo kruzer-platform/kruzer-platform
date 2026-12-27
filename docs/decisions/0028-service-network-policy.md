@@ -33,7 +33,7 @@ The third option. Juank decided on 2026-12-24 that the platform owns the policy 
 
 - A service's repo could still make Argo CD delete an object in another service's namespace: a hook or a forced replace with its name deletes first, and only then is the new one refused by admission. Closed the same day (GKE plan T5f, D21): each service has its own AppProject, limited to its namespace, and Argo CD refuses the sync before touching anything.
 - Existing repos are covered with no change, and the template gains nothing to maintain.
-- A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. The same for an external API on a port other than 443.
+- A service cannot call another service or a platform component (LiteLLM, the platform MCP, a database) without an exception here, reviewed by Juank. LiteLLM and the portal also need the caller in their own policy, in their chart (GKE plan T5h). The same for an external API on a port other than 443.
 - Outbound 443 to any public host stays open: it does not stop a compromised service from sending its own data out. Limiting hosts per service (`toFQDNs`, as the sandboxes have) is possible later.
 - The cluster's DNS-based endpoint on GKE is a public Google address on 443, which an address rule cannot tell apart. IAM protects it, not this policy: it answers 401 to a valid Kubernetes ServiceAccount token.
 - It depends on Cilium, already the CNI of every environment ([ADR 0003](0003-cilium-cni.md)).

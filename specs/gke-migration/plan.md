@@ -846,10 +846,12 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 **T5h — The network policy of LiteLLM and the portal** (2026-12-27, PR 3j `infra/platform-network`).
 
 - **Before the policy** (seen on `staging`): a pod of any other namespace connected to LiteLLM, the portal and both databases.
-- **The callers come from Hubble.** One was not expected: on GKE the API server's proxy reaches a pod through `kube-system`'s `konnectivity-agent` pods, so they are allowed to LiteLLM (`make verify` asks it that way). Whoever may use `services/proxy` there passes too; LiteLLM still asks for a key.
+- **The callers come from Hubble**, but for the agents' (`agent-runs` and the runtime, to LiteLLM and to the portal's MCP): they do not run on `staging` yet, so those rules come from the design. T7's fourth PR checks them. The portal's agent callers are an addition to T5h's text, which only named Traefik.
+- One caller was not expected: on GKE the API server reaches a pod (a webhook, or `services/proxy`) through `kube-system`'s `konnectivity-agent` pods, so they are allowed to LiteLLM (`make verify` asks it that way) and to the operator's webhook. Whoever may use `services/proxy` passes too; LiteLLM still asks for a key.
+- **The runtime cannot reach LiteLLM or the portal yet**: its own egress rule (`platform/agents`) only opens the API server, and `service-default` leaves the private ranges out. Phase 2's T10 opens it, with `make verify`'s copy of that policy.
+- **DNS is limited to the cluster's names and each app's hosts** (security review): with every name allowed, a key could leave inside a query. The sandboxes' policy still allows every name; proposed for phase 2, not changed here.
 - **LiteLLM's prices come from its image** (`LITELLM_LOCAL_MODEL_COST_MAP`): by default it can read them from GitHub on start. For the two models in use both lists had the same prices. A new model, or a price change, needs an image that knows it.
 - **The portal reaches four hosts of GitHub**, which are also the way to any repository its App can write: the policy does not limit that.
-- **`cnpg-system` has no policy** (decided here): it serves only its webhook and metrics, and holds no provider key. Its operator can still reach every database's status port, not Postgres'.
-- **On `staging`**, following a test branch: nothing legitimate was dropped after LiteLLM restarted and the key sync ran; the four checks passed. They failed before the policy, and the two on outside hosts failed again with a second allowed host in place of the forbidden one.
+- **`cnpg-system` has one too** (security review): its operator reads the Secrets of every namespace and had an open way out. It keeps the API server and the databases' status port.
 - **The check was wrong first**: Python also tried IPv6, which the cluster does not have, and that error hid the timeout. Both apps are asked over IPv4.
-- **Not seen on `local`** (stopped, ADR 0026): the policies only render there.
+- **Not seen**: a first install under the policies (the initdb Jobs, LiteLLM's first migrations), which T7's sixth PR does; more than one Postgres instance; and `local` (stopped, ADR 0026), where they only render.

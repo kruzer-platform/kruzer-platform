@@ -279,7 +279,7 @@ Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on 
   - `litellm` holds the Anthropic key and `backstage` the GitHub App's, and any pod of a platform namespace reaches their ports. A default-deny policy per namespace (ingress and egress), in each component's chart, for every environment.
   - Ingress, only the known callers: Traefik to the portal; the sandboxes, the runtime and Prometheus to LiteLLM; each app and the CloudNativePG operator to its database; the API server's proxy, which `make verify` uses for LiteLLM.
   - Egress: DNS, each app's own database, the API server where it is used, and the outside hosts each one needs, by name (Anthropic; GitHub). The list comes from what they really call, seen in Hubble, not from memory. The metadata server is not reachable.
-  - `cnpg-system` is decided in the task: its operator is called by the API server (webhooks) and calls every database.
+  - `cnpg-system` too (decided in the task: its operator reads every namespace's Secrets): the API server calls its webhooks, and it calls every database.
   - Verify:
     - From a throwaway pod in another platform namespace, LiteLLM, both databases and the portal do not answer; the same probe answers before the policy (the control).
     - From a pod in each of the two namespaces, `example.com` and the metadata server do not answer.

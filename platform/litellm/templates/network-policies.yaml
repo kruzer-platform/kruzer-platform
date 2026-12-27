@@ -1,6 +1,7 @@
 {{- /*
 The network of litellm (GKE plan, T5h): closed in both directions for every pod, then one rule
-per known caller and destination, taken from the real traffic (Hubble). It holds the Anthropic
+per known caller and destination, taken from the real traffic (Hubble), but for the agents'
+(agent-runs, the runtime), which come from the design until they run. It holds the Anthropic
 key: the only outside host is Anthropic's API. The kubelet's probes come from the node, which
 Cilium always allows.
 */}}
@@ -14,12 +15,20 @@ spec:
   endpointSelector: {}
   enableDefaultDeny: { egress: true, ingress: true }
   egress:
-    # The DNS rule is required by toFQDNs: without it every FQDN rule denies silently.
+    # toFQDNs needs a DNS rule, or it denies silently. Only the cluster's names (**.internal:
+    # GKE's search domains) and the hosts allowed below: a query for any other name could carry
+    # a key out.
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
       toPorts:
         - ports: [{ port: "53", protocol: ANY }]
-          rules: { dns: [{ matchPattern: "*" }] }
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
+              - matchPattern: "**.internal"
+              {{- range .Values.egressFQDNs }}
+              - matchName: {{ . }}
+              {{- end }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -77,9 +86,14 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels: { app.kubernetes.io/name: litellm }
+        - matchLabels: { cnpg.io/cluster: litellm-db }   # replicas, where there is more than one instance
       toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: cnpg-system, k8s:app.kubernetes.io/name: cloudnative-pg }
       toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]
   egress:
     - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { cnpg.io/cluster: litellm-db }
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
