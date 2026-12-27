@@ -4,6 +4,8 @@
 - **Date**: 2026-12-24
 - **Current state**: [architecture](../architecture.md), "Network of the services"; `platform/services` (`network-policy.yaml`, `admission.yaml`, `project.yaml`) and `platform/agents` (the runtime's exception). Checked on `staging` with planted namespaces (GKE plan §17); T7 applies them there before any service runs.
 
+**Extended by [0029](0029-operators-identities.md)** (2026-12-27): two more admission rules, for what External Secrets and Prometheus would do with their own identity.
+
 ## Context
 
 Services created from the template, and `kruzer-agent-runtime`, have no network policy. Any of their pods can reach every other namespace, the nodes and, on GKE, the metadata server. Any pod of the cluster can reach them. Found in the security review of T8, before the first service runs on `staging`. Only `agent-runs` is locked down today.

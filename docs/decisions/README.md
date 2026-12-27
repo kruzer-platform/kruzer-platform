@@ -63,3 +63,4 @@ What becomes easier or harder; what it commits us to.
 | [0026](0026-local-frozen-staging-first.md) | `local` frozen during the GKE migration: staging-first | Accepted | 2026-12-23 |
 | [0027](0027-shared-secrets-store.md) | A separate store for shared secrets, read by a dedicated identity | Accepted | 2026-12-23 |
 | [0028](0028-service-network-policy.md) | Service namespaces get their network policy from the platform | Accepted | 2026-12-24 |
+| [0029](0029-operators-identities.md) | A service gets nothing from an operator's own identity | Accepted | 2026-12-27 |

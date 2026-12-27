@@ -4,8 +4,8 @@
 
 installCRDs: true
 
-# Fixed name: the OpenBao role (and, on EKS, the Pod Identity association) is
-# bound to the service account external-secrets/external-secrets.
+# Fixed name: local's OpenBao role is bound to it. On staging it is bound to nothing, on
+# purpose: a SecretStore without credentials reads as this account (ADR 0029).
 serviceAccount:
   create: true
   name: external-secrets

@@ -38,6 +38,7 @@ PRs (few and large; risk tier in brackets):
 | 3h | kruzer-platform | `infra/service-projects` | T5f one AppProject per service (added 2026-12-24), after 3g and before 3f; checked on `staging` in T7 | high (`platform/services/`, `scripts/verify.sh`) |
 | 3i | kruzer-platform | `infra/sandbox-volumes` | T5g the volumes a pod in `agent-runs` may use (added 2026-12-25), after 3h and before 3f; checked on `staging` in T7 | high (`scripts/verify.sh`) |
 | 3j | kruzer-platform | `infra/platform-network` | T5h the network policy of LiteLLM and the portal (added 2026-12-26), between 3f's third and fourth PRs | high (`platform/`, `scripts/verify.sh`) |
+| 3k | kruzer-platform | `infra/services-own-stores` | T5i a service gets nothing from an operator's own identity (added 2026-12-27), between 3f's fourth and fifth PRs | high (`infra/`, `platform/`, `scripts/verify.sh`) |
 | 3f | kruzer-platform | `infra/gke-verify-*` | T7 `make up`/`verify` green on GKE, after 3e, 3g, 3h and 3i; six PRs (2026-12-25, tasks.md) | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |

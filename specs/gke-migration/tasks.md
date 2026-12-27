@@ -107,6 +107,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 - T5c's admission policy, with T5g's rules, reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there. Its check of who may add ephemeral containers may name RKE2's `kube-system/helm-*` accounts, which its helm-controller binds to `cluster-admin`: allowing them is Juank's decision.
 
 - `shared-secrets` on `local` reuses `service-secrets`' OpenBao role. A dedicated role and policy for the reader (T5d, D18) are missing, and T5d's change was never run on `local` (`make verify ENV=local` when it is woken). Through that role, a namespace naming `shared-secrets` can also read its own `services_<ns>_*` keys; only lint stops it. That reads nothing it could not read already.
+- `platform-secrets` on `local` still reads as ESO's own account (T5i, ADR 0029): there, only the rules of admission and of the AppProjects keep a service's own `SecretStore` away. They reach it through Git, unchecked. A dedicated reader and its OpenBao role are missing.
 - T5e (added 2026-12-24): the network policy and the admission rules of the service namespaces reach `local` through Git, unchecked. When it comes back: its existing service namespaces need the Pod Security label, and `make verify ENV=local` runs T5e's checks.
 - **T5f has to be merged before `local` is woken**: `services` is on there, and a repo named like a platform Application can take it over (plan §10). Its existing service Applications are invalid until each one's project exists (one or two passes of the ApplicationSets). T5f's projects (one per service) reach `local` through Git, unchecked there: its `make verify` checks and `make verify-e2e` have to pass.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. T5d replaced the KNOWN GAP warning with `infra/gke/verify.sh`.
@@ -286,6 +287,21 @@ Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on 
     - `make verify ENV=staging` passes, portal and LiteLLM checks included, and Juank signs in to the portal 👤.
     - The new checks of `make verify` are seen failing once.
     - Lint renders the policies on both environments. `local` is stopped (ADR 0026): `make verify ENV=local` only if the VM is up.
+
+## PR 3k — `kruzer-platform` · `infra/services-own-stores`
+
+Between T7's fourth and fifth PRs (Juank, 2026-12-27): before any service is deployed from `main`.
+
+- [ ] **T5i — A service gets nothing from an operator's own identity** (ADR 0029; found in the security review of T7's fifth PR)
+  - `platform_*` secrets are bound to `external-secrets/platform-secrets-reader`, no longer to ESO's own account (`infra/gke/cluster`, `platform/secret-stores`).
+  - In service namespaces and in their AppProjects: of `external-secrets.io`, only `ExternalSecret`s through `service-secrets` or `shared-secrets`; of `monitoring.coreos.com`, only `PrometheusRule`s and `ServiceMonitor`s with an allowlist of fields.
+  - Prometheus refuses a monitor that names a file.
+  - Verify (on `staging`):
+    - Before the change, a `SecretStore` without credentials in a service namespace reads `platform_demo_example`, and a `ServiceMonitor` with `bearerTokenFile` gets Prometheus' token (seen on 2026-12-27; no value printed).
+    - After it, both are refused in a service namespace, with a message naming the rule. In a namespace without the label, the store gets `PermissionDenied` and the monitor is never scraped, while a plain monitor is.
+    - Terraform changes the `platform_*` bindings and nothing else, and a second run changes nothing.
+    - Every `ExternalSecret` of the platform is `Ready` after a forced refresh, and every platform target of Prometheus is still up.
+    - Each new `make verify` check is seen failing once, and `make verify ENV=staging` passes from `main` after the merge.
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 

@@ -5,6 +5,8 @@
 - **Amends**: [0024](0024-secrets-source-on-the-mac-backend-per-environment.md) (D17: `services_shared_*` readable by every ServiceAccount of the cluster); closes [0025](0025-sandbox-service-account.md)'s open point on `staging`.
 - **Current state**: [`docs/secrets.md`](../secrets.md); built in GKE task T5d (2026-12-24, [plan](../../specs/gke-migration/plan.md) §7 D18 and §17)
 
+**Amended by [0029](0029-operators-identities.md)** (2026-12-27): `platform_*` has a dedicated reader too, and ESO's own account is bound to nothing.
+
 ## Context
 
 On `staging`, D17 binds each `services_shared_*` secret (today only the GHCR pull token) to the cluster's `principalSet`. Every ServiceAccount of the cluster can read it through the metadata server, the sandboxes' `agent-sandbox` included. Only the egress policy and the metadata-server block (GKE T7) stand in the way.

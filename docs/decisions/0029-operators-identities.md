@@ -1,0 +1,39 @@
+# 0029. A service gets nothing from an operator's own identity
+
+- **Status**: Accepted
+- **Date**: 2026-12-27
+- **Amends**: [0027](0027-shared-secrets-store.md) (`platform_*` also gets a dedicated reader) and [0028](0028-service-network-policy.md) (two more admission rules for service namespaces)
+- **Current state**: [architecture](../architecture.md), "Three secret stores on the same backend" and "Network of the services"; [`docs/secrets.md`](../secrets.md)
+
+## Context
+
+An operator acts on objects from any namespace with its own identity, so what a service cannot do itself it can ask an operator to do. Both cases were seen on `staging` on 2026-12-27, from a planted service namespace, before any service was deployed from `main`:
+
+- **External Secrets.** The conditions of the `ClusterSecretStore`s keep services away from `platform-secrets`, but a namespace may have its own `SecretStore`. Without credentials in it, ESO read as its own ServiceAccount, which was bound to every `platform_*` secret: the demo secret reached the service's namespace.
+- **Prometheus.** A `ServiceMonitor` with `bearerTokenFile` made Prometheus send its own ServiceAccount token to the service's pod. That token may use `nodes/proxy`. A monitor can also point Prometheus, which the services' network policy does not cover, at another namespace or address.
+
+The only thing in the way was the code owner's review of the service's PR.
+
+## Options considered
+
+- **Only refuse those objects.** Quick, but one missed kind, or one new field, opens it again.
+- **Only take the rights from ESO's account.** It closes the worst case, and leaves Prometheus and the generators.
+- **Both.**
+
+## Decision
+
+Both, approved by Juank on 2026-12-27.
+
+- **ESO's own account reads nothing.** On `staging`, `platform-secrets` reads as `external-secrets/platform-secrets-reader`, like `shared-secrets-reader`: no pod runs as it, its token is not mounted, and each `platform_*` secret is bound to it alone.
+- **A service brings only `ExternalSecret`s**, through `service-secrets` or `shared-secrets` in `spec.secretStoreRef`, with no `sourceRef`. No `SecretStore`, `PushSecret` or generator.
+- **A service brings only `ServiceMonitor`s and `PrometheusRule`s**, and a `ServiceMonitor` only has the fields the template uses and a few harmless ones: an allowlist, so a new field is refused until it is added.
+- The AppProjects refuse the kinds, and admission refuses them again and reads the content.
+- **Prometheus refuses any monitor that names a file** (`arbitraryFSAccessThroughSMs.deny`), the platform's included: they take their token from a Secret.
+
+## Consequences
+
+- `make verify` tries it: a `SecretStore` without credentials must get `PermissionDenied`, and each rule is tried on a dry run.
+- Any operator added later that reads objects of service namespaces raises the same question: with whose identity does it act on them?
+- ESO can still request a token for any ServiceAccount: whoever runs code in ESO's pod reads everything. Not changed here.
+- CloudNativePG's `PodMonitor`s are refused in service namespaces: a database there (phase 2's `runtime-db`) needs a rule for them if it wants metrics.
+- On `local` (frozen, [ADR 0026](0026-local-frozen-staging-first.md)), `platform-secrets` still logs in as ESO's account. The rules reach it through Git; the reader is on the "Local debt" list.
