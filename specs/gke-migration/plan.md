@@ -841,3 +841,15 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Before the merge**, the portal's Argo CD token must be in Secret Manager (`ENV=staging scripts/argocd-backstage-token.sh`, the step `make up` runs): done on 2026-12-26, it lists applications and a sync answers 403. Without it `backstage-secrets` is `Degraded` and the sync fails; Argo CD stops retrying after about 20 min and `make up` does not sync the app again (found in review, from Argo CD's documented behaviour, not seen). If it happens: load the token, then sync `backstage` by hand. T7's sixth PR rebuilds from an empty cluster, where `make up` issues the token right after the root app: it shows whether that is soon enough.
 - **Raised for Juank (security review)**: `litellm`, `backstage` and `cnpg-system` have no network policy, so any platform pod reaches LiteLLM, the databases and the portal, all but `/metrics` behind a credential. Services are kept out by `service-default`, and the agents are off. **Approved by Juank on 2026-12-26 as T5h**, its own PR before the agents'.
 - **CPU requests before this PR**: 2.15 of 5.85; it adds about 0.31 (portal 0.1, LiteLLM 0.1, two databases 0.1, operator 0.01).
+- **After the merge** (2026-12-26): every app healthy in about 4 min, `make verify ENV=staging` 120 ✔, and Juank signed in to the portal. CPU requests: 2.46 of 5.85 (42%).
+
+**T5h — The network policy of LiteLLM and the portal** (2026-12-27, PR 3j `infra/platform-network`).
+
+- **Before the policy** (seen on `staging`): a pod of any other namespace connected to LiteLLM, the portal and both databases.
+- **The callers come from Hubble.** One was not expected: on GKE the API server's proxy reaches a pod through `kube-system`'s `konnectivity-agent` pods, so they are allowed to LiteLLM (`make verify` asks it that way). Whoever may use `services/proxy` there passes too; LiteLLM still asks for a key.
+- **LiteLLM's prices come from its image** (`LITELLM_LOCAL_MODEL_COST_MAP`): by default it can read them from GitHub on start. For the two models in use both lists had the same prices. A new model, or a price change, needs an image that knows it.
+- **The portal reaches four hosts of GitHub**, which are also the way to any repository its App can write: the policy does not limit that.
+- **`cnpg-system` has no policy** (decided here): it serves only its webhook and metrics, and holds no provider key. Its operator can still reach every database's status port, not Postgres'.
+- **On `staging`**, following a test branch: nothing legitimate was dropped after LiteLLM restarted and the key sync ran; the four checks passed. They failed before the policy, and the two on outside hosts failed again with a second allowed host in place of the forbidden one.
+- **The check was wrong first**: Python also tried IPv6, which the cluster does not have, and that error hid the timeout. Both apps are asked over IPv4.
+- **Not seen on `local`** (stopped, ADR 0026): the policies only render there.

@@ -346,7 +346,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
 ## PR 5 — `kruzer-platform` · `infra/gke-data`
 
 - [ ] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
-  - The backup mechanism chosen in T1 (f), with the `ObjectStore` in `clusters/staging/` (generic CRD, provider-specific destination), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention.
+  - The backup mechanism chosen in T1 (f), with the `ObjectStore` in `clusters/staging/` (generic CRD, provider-specific destination), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention. The databases' network policies (T5h) only let them reach the API server: the backup needs the bucket's hosts and the metadata server (Workload Identity) opened there, for the database pods alone.
   - A documented restore procedure.
   - A `make verify` check: the last backup of each cluster is less than 26 h old.
   - Verify:

@@ -1034,7 +1034,8 @@ if [ "$(values_cfg '.components.litellm.enabled' 2>/dev/null)" = true ] && [ "$(
     kubectl -n litellm exec deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
 import socket, sys
 def t(h, p):
-    try: socket.create_connection((h, p), 4).close(); return "open"
+    # IPv4 only: the cluster has no IPv6, and that error would hide the timeout.
+    try: socket.create_connection(socket.getaddrinfo(h, p, socket.AF_INET, socket.SOCK_STREAM)[0][4], 4).close(); return "open"
     except TimeoutError: return "closed"
     except OSError: return "error"
 got = [t("api.anthropic.com", 443), t("example.com", 443), t("1.1.1.1", 443), t("169.254.169.254", 80)]
