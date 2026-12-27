@@ -887,10 +887,15 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The order matters**: Terraform and Git change apart, so `main`'s stores cannot refresh between one and the other. The Secrets already in the cluster stay.
 - `make verify ENV=staging`: on the test branch, 142 ✔ and 1 ✘ before the reviews, 144 ✔ and 1 ✘ after most of their fixes. The ✘ is "CI green", which never passes on a test branch. The check of Grafana's namespaces came later and was run alone, with its section. `render.sh` now refuses the fields of an Application it does not render: `helm.parameters` would have undone a setting that lint saw as right.
 
-**T5i, after the merge** (2026-12-27, #82): Terraform ran from `main` (20 bindings). In between, `secrets-demo` was `Degraded` for a few minutes, as expected, and recovered with a refresh. `make verify ENV=staging` from `main`: @@M@@
+**T5i, after the merge** (2026-12-27, #82): Terraform ran from `main` (20 bindings). In between, `secrets-demo` was `Degraded` for a few minutes, as expected, and recovered with a refresh. `make verify ENV=staging` from `main`: 146 ✔, 0 ✘.
 
 **T5j — Where Prometheus may connect** (2026-12-27, `infra/prometheus-egress`, ADR 0029). Juank's decision on what T5i left open, before any service is deployed.
 
 - Before it, Prometheus' pod reached Argo CD, the metadata server and the internet.
 - The list comes from its live targets and from Hubble. It has no DNS: targets and Alertmanager are found by address.
-@@T@@
+- **The redirect was real**: a planted service's `/metrics` answered 302 to a pod of another namespace, and Prometheus called it on every scrape. With the policy it gets nothing, while the same service's plain endpoint stays up.
+- **Nothing else changed**: the 19 targets of the platform stayed up, also after Prometheus started again under the policy, and it still sends to Alertmanager. Hubble's only drops were the probes' and the redirect's.
+- **Seen failing**: the check of where it connects, without the policy; the check of the targets, with LiteLLM's rule removed.
+- **Found in review**: the first version of that check failed for the wrong reason (its control did not know Alertmanager's answer), so its first ✘ proved nothing. It was run again, printing what each address answers.
+- **Not closed**: a redirect to another destination Prometheus scrapes (ADR 0029). `followRedirects: false` in the template and in the existing repos would close it.
+- `make verify ENV=staging`, on the test branch: @@V@@
