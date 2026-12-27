@@ -3,6 +3,7 @@ postgresImage: ""
 
 postgres:
   instances: 1          # one is enough locally; more replicas per environment later
+  enablePDB: true       # per environment: components.cloudnativePg.enablePDB
   storage: 1Gi
   resources:
     requests: { cpu: 50m, memory: 256Mi }

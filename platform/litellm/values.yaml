@@ -47,6 +47,7 @@ resources:   # measured: ~1.1 GiB steady with one worker (phase 2 plan §12)
 
 postgres:
   instances: 1
+  enablePDB: true   # per environment: components.cloudnativePg.enablePDB
   storage: 2Gi
   resources:
     requests: { cpu: 50m, memory: 128Mi }

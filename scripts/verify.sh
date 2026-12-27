@@ -333,11 +333,19 @@ if [ "$(values_cfg '.components.cloudnativePg.enabled')" = true ]; then
   cnpg_webhook() { kubectl get mutatingwebhookconfiguration cnpg-mutating-webhook-configuration -o json | jq -e '[.webhooks[].clientConfig.caBundle // empty] | length > 0'; }
   cnpg_app_ok() { [ "$(app_status cloudnative-pg)" = Synced/Healthy ]; }
 
+  # Where the environment turns the budgets off (GKE plan §9): with one, make sleep's drain of a
+  # single-instance database waits for up to an hour.
+  cnpg_no_pdb() {
+    kubectl get clusters.postgresql.cnpg.io -A -o json | jq -e '(.items | length > 0) and all(.items[]; .spec.enablePDB == false)' >/dev/null || return 1
+    kubectl get poddisruptionbudgets -A -o json | jq -e '[.items[] | select(.metadata.ownerReferences[]? | .kind == "Cluster" and (.apiVersion | startswith("postgresql.cnpg.io/")))] == []'
+  }
+
   echo "CloudNativePG operator"
   check "CRDs installed (Cluster, Pooler, Backup, ScheduledBackup)" cnpg_crds
   check "operator ready" cnpg_ready 12
   check "webhook CA injected by the operator" cnpg_webhook 6
   check "app Synced and Healthy (CA injection is not drift)" cnpg_app_ok 12
+  [ "$(values_cfg '.components.cloudnativePg.enablePDB' 2>/dev/null)" != false ] || check "no database has a PodDisruptionBudget (make sleep can drain the nodes)" cnpg_no_pdb 12
 fi
 
 # --- ClusterSecretStore (T13) -----------------------------------------------------
@@ -484,6 +492,7 @@ EOF
       /^ServiceAccount:argocd\/argocd-(application-controller|server)$/ { next }
       /^ServiceAccount:cert-manager\/cert-manager$/ { next }
       /^ServiceAccount:monitoring\/monitoring-kube-prometheus-operator$/ { next }
+      /^ServiceAccount:cnpg-system\/cnpg-cloudnative-pg$/ { next }
       { printf " %s", $0 }' <<<"$subjects"
   }
 
@@ -766,7 +775,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   fi
   check "MCP create_service refuses the template's hidden parameters (org, approver) and line breaks" mcp_hidden_refused 6
   check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
-  check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
+  [ "$(values_cfg '.components.agents.enabled // false')" != true ] || check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
   check "sign-in redirects to GitHub with the OAuth App and this portal's callback (criterion 2)" bs_signin 12
   check "catalog has kruzer-platform and kruzer-portal (GitHub discovery; criterion 3)" bs_components 60
   check "catalog has the user devjuank (catalog/org.yaml)" bs_user 12

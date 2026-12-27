@@ -22,6 +22,12 @@ spec:
           image:
             tag: {{ required "components.litellm.image.tag is required" .image.tag | quote }}
           postgresImage: {{ required "components.backstage.postgresImage is required" $.Values.components.backstage.postgresImage }}
+          {{- with $.Values.components.cloudnativePg }}
+          {{- if hasKey . "enablePDB" }}
+          postgres:
+            enablePDB: {{ .enablePDB }}
+          {{- end }}
+          {{- end }}
   {{- include "apps.common" (dict "namespace" "litellm") | nindent 2 }}
 {{- end }}
 {{- end }}

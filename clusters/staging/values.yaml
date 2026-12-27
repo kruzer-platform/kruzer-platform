@@ -5,7 +5,8 @@
 #
 # Growing towards local's component list (plan §5): Argo CD, ESO, the secret stores on
 # GCP Secret Manager and the demo secret (T5), the GHCR pull secret (T5d); Traefik, cert-manager, external-dns and
-# Tailscale (T4); monitoring (T6). Storage is GKE's default standard-rwo StorageClass (no local-path).
+# Tailscale (T4); monitoring (T6); CloudNativePG, the GitHub App's credentials for Argo CD,
+# LiteLLM and the portal (T7). Storage is GKE's default standard-rwo StorageClass (no local-path).
 env: staging
 
 # Identity of this cluster: the `cluster` label on every metric.
@@ -16,6 +17,19 @@ cluster:
 # environment: repo URLs and image names are derived from it (lint enforces it).
 github:
   owner: kruzer-platform
+  # Identifiers only: not secret. The Apps are the same as local's; their private keys and
+  # the OAuth client secret are in Secret Manager (`make secret-load ENV=staging`).
+  app:                 # GitHub App: catalog, scaffolder, Argo CD
+    name: kruzer-platform-app
+    id: 6016921
+    installationId: 188055280
+    clientId: Iv23li5y3YTRpcA5bkWm   # gitleaks:allow
+  agentsApp:           # GitHub App "kruzer-agents", the agents' identity (ADR 0019); make verify-e2e reads it
+    id: 6141292
+    installationId: 191044699
+  # OAuth App "Kruzer Portal (staging)", portal sign-in: its own, because an OAuth App has one
+  # callback. A client ID is public (it is in the sign-in URL).
+  oauthClientId: Ov23liQdjE9L7Rwwu7hB   # gitleaks:allow
 
 # Container registry host. Images are <registry>/<github.owner>/<name>.
 registry: ghcr.io
@@ -64,6 +78,14 @@ components:
     repo: https://charts.external-secrets.io
     chart: external-secrets
     version: 2.15.0
+  cloudnativePg:
+    enabled: true
+    repo: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    version: 0.29.2    # operator 1.30.2
+    # One instance per database: a PodDisruptionBudget would block the drain of make sleep and
+    # of node upgrades (GKE plan §9). The database is down while its node goes.
+    enablePDB: false
   secretStores:
     enabled: true
     backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)
@@ -76,6 +98,23 @@ components:
     version: 94.3.0
   secretsDemo:
     enabled: true
+  argocdGithub:        # Argo CD reads the service repos with the GitHub App
+    enabled: true
+  litellm:             # the only gateway to models (phase 2, ADR 0015)
+    enabled: true
+    image:
+      tag: v1.112.3
+  backstage:
+    enabled: true
+    repo: https://backstage.github.io/charts
+    chart: backstage
+    version: 2.12.0
+    # The portal image, built by kruzer-portal's CI. Bump it with make portal-bump ENV=staging.
+    image:
+      repository: kruzer-portal
+      tag: ba7fb77d87327cba7d7c58a8362e8aa786e34993
+    # Postgres of the portal and LiteLLM, managed by CloudNativePG (dated tag: immutable).
+    postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie
   services:
     enabled: true
     # Only the admission rules and the network policy, which must be on and checked before any

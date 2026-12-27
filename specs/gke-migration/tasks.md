@@ -271,9 +271,25 @@ After PR 3h (both change `scripts/verify.sh`), before PR 3f, so T7 checks the fi
   - Result (2026-12-25): built, and every line above checked on a throwaway kind cluster (Kubernetes 1.36.4) with Argo CD applying the chart (plan §17). `podCertificate` and `clusterTrustBundle` were tested with their feature gates turned on; on `staging` the gates are off, so `make verify` only tests an empty source there. The box is ticked in T7, with the line below.
   - Verify, in T7: `make verify ENV=staging` passes with these rules, and a Job like the runtime's is admitted (amended on 2026-12-25: T7's text says why). The box is ticked there.
 
+## PR 3j — `kruzer-platform` · `infra/platform-network`
+
+Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on `staging`.
+
+- [ ] **T5h — The network policy of LiteLLM and the portal** (found in the security review of T7's third PR)
+  - `litellm` holds the Anthropic key and `backstage` the GitHub App's, and any pod of a platform namespace reaches their ports. A default-deny policy per namespace (ingress and egress), in each component's chart, for every environment.
+  - Ingress, only the known callers: Traefik to the portal; the sandboxes, the runtime and Prometheus to LiteLLM; each app and the CloudNativePG operator to its database; the API server's proxy, which `make verify` uses for LiteLLM.
+  - Egress: DNS, each app's own database, the API server where it is used, and the outside hosts each one needs, by name (Anthropic; GitHub). The list comes from what they really call, seen in Hubble, not from memory. The metadata server is not reachable.
+  - `cnpg-system` is decided in the task: its operator is called by the API server (webhooks) and calls every database.
+  - Verify:
+    - From a throwaway pod in another platform namespace, LiteLLM, both databases and the portal do not answer; the same probe answers before the policy (the control).
+    - From a pod in each of the two namespaces, `example.com` and the metadata server do not answer.
+    - `make verify ENV=staging` passes, portal and LiteLLM checks included, and Juank signs in to the portal 👤.
+    - The new checks of `make verify` are seen failing once.
+    - Lint renders the policies on both environments. `local` is stopped (ADR 0026): `make verify ENV=local` only if the VM is up.
+
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`
 
-After PR 3e, PR 3g, PR 3h and PR 3i.
+After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs.
 
 - [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
   - **Split into six PRs** (Juank, 2026-12-25): (1) the public services' rule, applied without services; (2) the scripts and the GKE-only checks, and `make down`, which must delete the load balancers and the volumes first (§17, not done in T4); (3) CloudNativePG, `argocd-github`, LiteLLM and the portal; (4) the agents; (5) the services; (6) sizing, sleep and wake, one rebuild from an empty cluster (before T11, while no data matters), `qa` and the records.
