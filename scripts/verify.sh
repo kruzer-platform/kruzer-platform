@@ -1021,7 +1021,7 @@ if pn_on litellm || pn_on backstage; then
   # pn_try <namespace> <pod> <host> <port>: prints open, closed (no answer in 4 s) or error.
   # shellcheck disable=SC2016  # $1 and $2 are expanded in the pod
   pn_try() {
-    kubectl -n "$1" exec "$2" -- bash -c 'getent hosts "$1" >/dev/null || { echo error; exit; }
+    kubectl -n "$1" exec "$2" -- bash -c 'getent ahostsv4 "$1" >/dev/null || { echo error; exit; }   # not "hosts": that looks an address up in DNS
       timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; case $? in 0) echo open ;; 124) echo closed ;; *) echo error ;; esac' _ "$3" "$4"
   }
   pn_control()     { [ "$(pn_try "$PN_NS" probe argocd-server.argocd.svc 80)" = open ]; }

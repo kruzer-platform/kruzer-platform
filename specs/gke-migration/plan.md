@@ -853,5 +853,8 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **LiteLLM's prices come from its image** (`LITELLM_LOCAL_MODEL_COST_MAP`): by default it can read them from GitHub on start. For the two models in use both lists had the same prices. A new model, or a price change, needs an image that knows it.
 - **The portal reaches four hosts of GitHub**, which are also the way to any repository its App can write: the policy does not limit that.
 - **`cnpg-system` has one too** (security review): its operator reads the Secrets of every namespace and had an open way out. It keeps the API server and the databases' status port.
-- **The check was wrong first**: Python also tried IPv6, which the cluster does not have, and that error hid the timeout. Both apps are asked over IPv4.
+- **On `staging`**, following a test branch: LiteLLM, the portal and the operator were started again under the policies, the key sync ran, and the operator's webhook refused a bad `Cluster`. Hubble showed no drop but the checks' own probes.
+- **The checks of `make verify`** try the connections. Before the policies the ones on callers and on outside hosts failed; with them all pass, and each was seen failing with a planted target (an open port, an allowed host, a namespace without a policy).
+- **Two mistakes in the checks, found by running them**: Python also tried IPv6, which the cluster does not have, and that error hid the timeout; and `getent hosts` looks an address up in DNS, which the DNS rule now refuses.
+- A name the DNS rule refuses answers "temporary failure in name resolution", not "no such host": read it as the policy when a new host fails.
 - **Not seen**: a first install under the policies (the initdb Jobs, LiteLLM's first migrations), which T7's sixth PR does; more than one Postgres instance; and `local` (stopped, ADR 0026), where they only render.
