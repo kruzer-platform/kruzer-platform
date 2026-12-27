@@ -997,6 +997,97 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
   check "the \"Kruzer agents\" dashboard is in Grafana" ll_dashboard 12
 fi
 
+# --- The network of LiteLLM, the portal and their databases (GKE T5h) ----------------------
+# By trying, not by reading the policies: a closed port times out, while a refused connection
+# is another failure and proves nothing. A name outside the allowed ones does not resolve.
+pn_on() { [ "$(values_cfg ".components.$1.enabled" 2>/dev/null)" = true ]; }
+if pn_on litellm || pn_on backstage; then
+  PN_NS=kruzer-verify-network
+  PN_IMAGE="$(values_cfg '.components.backstage.postgresImage')"   # already on the nodes; has bash
+  # A pod of a namespace that is not one of the known callers, with the label of one: a pod can
+  # copy a label, not a namespace.
+  pn_setup() {
+    kubectl create namespace "$PN_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || return 1
+    kubectl -n "$PN_NS" delete pod probe --ignore-not-found >/dev/null || return 1
+    jq -n --arg image "$PN_IMAGE" '{apiVersion: "v1", kind: "Pod", metadata: {name: "probe", labels: {"app.kubernetes.io/name": "prometheus"}}, spec: {
+        restartPolicy: "Never", terminationGracePeriodSeconds: 1, automountServiceAccountToken: false,
+        securityContext: {runAsNonRoot: true, runAsUser: 26, seccompProfile: {type: "RuntimeDefault"}},
+        containers: [{name: "probe", image: $image, command: ["sleep", "600"],
+          resources: {requests: {cpu: "10m", memory: "16Mi"}, limits: {memory: "64Mi"}},
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}}]}}' \
+      | kubectl -n "$PN_NS" apply -f - >/dev/null || return 1
+    kubectl -n "$PN_NS" wait --for=condition=Ready pod/probe --timeout=90s
+  }
+  # pn_try <namespace> <pod> <host> <port>: prints open, closed (no answer in 4 s) or error.
+  # shellcheck disable=SC2016  # $1 and $2 are expanded in the pod
+  pn_try() {
+    kubectl -n "$1" exec "$2" -- bash -c 'getent ahostsv4 "$1" >/dev/null || { echo error; exit; }   # not "hosts": that looks an address up in DNS
+      timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; case $? in 0) echo open ;; 124) echo closed ;; *) echo error ;; esac' _ "$3" "$4"
+  }
+  pn_control()     { [ "$(pn_try "$PN_NS" probe argocd-server.argocd.svc 80)" = open ]; }
+  pn_closed()      { [ "$(pn_try "$PN_NS" probe "$1" "$2")" = closed ]; }
+  pn_litellm_in()  { pn_closed litellm.litellm.svc 4000 && pn_closed litellm-db-rw.litellm.svc 5432; }
+  pn_portal_in()   { pn_closed backstage.backstage.svc 7007 && pn_closed portal-db-rw.backstage.svc 5432; }
+  pn_operator_in() { pn_closed cnpg-webhook-service.cnpg-system.svc 443; }
+  # A database pod: the API server answers, the internet and the metadata server do not.
+  pn_db_out() {
+    [ "$(pn_try "$1" "$2" kubernetes.default.svc 443)" = open ] &&
+      [ "$(pn_try "$1" "$2" 1.1.1.1 443)" = closed ] && [ "$(pn_try "$1" "$2" 169.254.169.254 80)" = closed ]
+  }
+  # From inside the two apps: their own outside host answers; another name does not resolve,
+  # and an address or the metadata server times out (local may have no metadata server: there
+  # the address proves the rule). IPv4 only: the cluster has no IPv6, and that error would hide
+  # the timeout.
+  pn_litellm_out() {
+    kubectl -n litellm exec deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
+import socket, sys
+def t(h, p):
+    try: a = socket.getaddrinfo(h, p, socket.AF_INET, socket.SOCK_STREAM)[0][4]
+    except OSError: return "noname"
+    try: socket.create_connection(a, 4).close(); return "open"
+    except TimeoutError: return "closed"
+    except OSError: return "error"
+got = [t("api.anthropic.com", 443), t("example.com", 443), t("1.1.1.1", 443), t("169.254.169.254", 80)]
+sys.exit(0 if got == ["open", "noname", "closed", "closed"] else 1)' && pn_db_out litellm litellm-db-1
+  }
+  pn_portal_out() {
+    kubectl -n backstage exec deploy/backstage -- node -e '
+const net = require("net"), dns = require("dns").promises;
+const t = async (h, p) => { let a; try { a = (await dns.lookup(h, 4)).address; } catch { return "noname"; }
+  return new Promise(r => { const s = net.connect({host: a, port: p}); const e = v => { s.destroy(); r(v); };
+    s.on("connect", () => e("open")); s.on("error", () => e("error")); setTimeout(() => e("closed"), 4000); }); };
+Promise.all([t("api.github.com", 443), t("example.com", 443), t("1.1.1.1", 443), t("169.254.169.254", 80)])
+  .then(g => process.exit(g.join() === "open,noname,closed,closed" ? 0 : 1));' && pn_db_out backstage portal-db-1
+  }
+  # The operator's image has no shell to try from: Cilium says whether it enforces a policy in
+  # both directions on every pod of the three namespaces.
+  pn_enforced() {
+    local agents a all=""
+    agents="$(kubectl -n kube-system get pods -l k8s-app=cilium -o name)" && [ -n "$agents" ] || return 1
+    for a in $agents; do
+      all="$all$(kubectl -n kube-system exec "$a" -c cilium-agent -- cilium-dbg endpoint list -o json)" || return 1
+    done
+    for a in cnpg-system $(! pn_on litellm || echo litellm) $(! pn_on backstage || echo backstage); do
+      jq -es --arg l "k8s:io.kubernetes.pod.namespace=$a" '[.[][] | select(any(.status.identity.labels[]?; . == $l))]
+        | length > 0 and all(.[]; .status.policy.realized["policy-enabled"] == "both")' <<<"$all" || return 1
+    done
+  }
+
+  echo "Network of LiteLLM, the portal and their databases"
+  if pn_setup >/dev/null 2>&1; then
+    check "a pod of another namespace reaches Argo CD (the probe works)" pn_control 3
+    ! pn_on litellm   || check "it does not reach LiteLLM nor its database, with a caller's label" pn_litellm_in 2
+    ! pn_on backstage || check "it does not reach the portal nor its database" pn_portal_in 2
+    check "it does not reach the CloudNativePG operator" pn_operator_in 2
+  else
+    fail "the network probe's pod did not start in $PN_NS"
+  fi
+  ! pn_on litellm   || check "LiteLLM reaches only Anthropic's API, and its database nothing outside" pn_litellm_out 2
+  ! pn_on backstage || check "the portal reaches only GitHub, and its database nothing outside" pn_portal_out 2
+  check "every pod of litellm, backstage and cnpg-system has a policy in both directions" pn_enforced 2
+  kubectl delete namespace "$PN_NS" --wait=false >/dev/null 2>&1 || true
+fi
+
 # --- Admission policies: helpers for the services' (GKE T5e) and the agents' (T5c) ----------
 # Each policy fails closed, compiles, covers what it must with the expressions written here
 # (not read from the chart), and is bound with Deny to the namespaces it is for: all, the

@@ -8,3 +8,11 @@ postgres:
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 512Mi }
+
+# The only outside hosts the portal reaches (templates/network-policies.yaml): the catalog,
+# TechDocs, sign-in and the scaffolder, all GitHub.
+egressFQDNs:
+  - github.com
+  - api.github.com
+  - raw.githubusercontent.com
+  - codeload.github.com

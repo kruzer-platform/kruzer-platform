@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cloudnative-pg-resources
+description: The operator's own resources next to the CloudNativePG chart (its network policy)
+type: application
+version: 0.1.0

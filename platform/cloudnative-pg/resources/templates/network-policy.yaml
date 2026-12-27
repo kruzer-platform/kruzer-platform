@@ -1,0 +1,32 @@
+{{- /*
+The network of the CloudNativePG operator (GKE plan, T5h). Its ServiceAccount reads the Secrets
+of every namespace, so it gets no way out: only the API server and the databases' status port.
+In: the API server, for the webhooks (on GKE through konnectivity-agent; on RKE2 it is the
+node, which Cilium always allows).
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector: {}
+  enableDefaultDeny: { egress: true, ingress: true }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: konnectivity-agent }
+      toPorts: [{ ports: [{ port: "9443", protocol: TCP }] }]
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules: { dns: [{ matchPattern: "**.cluster.local" }, { matchPattern: "**.internal" }] }
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
+    - toEndpoints:
+        - matchExpressions:
+            - { key: "k8s:io.kubernetes.pod.namespace", operator: Exists }
+            - { key: "k8s:cnpg.io/cluster", operator: Exists }
+      toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]

@@ -279,7 +279,7 @@ Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on 
   - `litellm` holds the Anthropic key and `backstage` the GitHub App's, and any pod of a platform namespace reaches their ports. A default-deny policy per namespace (ingress and egress), in each component's chart, for every environment.
   - Ingress, only the known callers: Traefik to the portal; the sandboxes, the runtime and Prometheus to LiteLLM; each app and the CloudNativePG operator to its database; the API server's proxy, which `make verify` uses for LiteLLM.
   - Egress: DNS, each app's own database, the API server where it is used, and the outside hosts each one needs, by name (Anthropic; GitHub). The list comes from what they really call, seen in Hubble, not from memory. The metadata server is not reachable.
-  - `cnpg-system` is decided in the task: its operator is called by the API server (webhooks) and calls every database.
+  - `cnpg-system` too (decided in the task: its operator reads every namespace's Secrets): the API server calls its webhooks, and it calls every database.
   - Verify:
     - From a throwaway pod in another platform namespace, LiteLLM, both databases and the portal do not answer; the same probe answers before the policy (the control).
     - From a pod in each of the two namespaces, `example.com` and the metadata server do not answer.
@@ -316,6 +316,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
     - **The runtime's pods** (amended on 2026-12-25, Juank): the runtime launches no Job until phase 2's T10. T7 creates a Job with phase 2 D9's spec as the runtime's ServiceAccount, and it completes; the real one is a Verify line of phase 2's T10.
     - T5g's rules: `make verify ENV=staging` passes with them and a Job like the runtime's is admitted (above). T5g's box is ticked here.
     - The sandbox FQDN check passes on `staging`: an allowed host answers, and `example.com` and `api.anthropic.com` fail from a pod in `agent-runs` (criterion 4 on the real cluster).
+    - From a pod in `agent-runs` run as a sandbox, LiteLLM (4000) and the portal's MCP (7007) answer: T5h's rules for them come from the design, not from traffic seen.
     - Sizing (plan §3): with the platform running and two sandboxes started by hand, the sum of CPU requests is ≤ 85% of the allocatable and memory requests ≤ 80%, and no pod is `Pending`; the numbers go in §17. If memory is over, the `small` pool becomes an `e2-highmem-2`; if CPU is over, an `e2-standard-4` (D2); then this check is run again.
     - `make sleep ENV=staging` with the platform running reaches 0 nodes in under 10 min (no drain blocked by a PDB), and `make wake` then `make verify` pass.
     - Each GKE-only check fails once on its own planted fault (lesson 0017):
@@ -346,7 +347,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
 ## PR 5 — `kruzer-platform` · `infra/gke-data`
 
 - [ ] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
-  - The backup mechanism chosen in T1 (f), with the `ObjectStore` in `clusters/staging/` (generic CRD, provider-specific destination), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention.
+  - The backup mechanism chosen in T1 (f), with the `ObjectStore` in `clusters/staging/` (generic CRD, provider-specific destination), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention. The databases' network policies (T5h) only let them reach the API server: the backup needs the bucket's hosts and the metadata server (Workload Identity) opened there, for the database pods alone.
   - A documented restore procedure.
   - A `make verify` check: the last backup of each cluster is less than 26 h old.
   - Verify:

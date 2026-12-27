@@ -344,7 +344,7 @@ Underlying rule: zero static credentials, everything with short-lived credential
   - Local (RKE2): **OpenBao trusts the service account** (Kubernetes auth) and hands it only that service's secrets.
   - AWS (EKS): **EKS Pod Identity**, one IAM role per service with least privilege and automatic temporary credentials. IRSA is the previous alternative.
 - **Whom can I call?**: **Keycloak tokens between services** (client credentials). Each service requests a token with its permissions and the receiver validates it.
-- **Network**: **network policies that block everything by default**; only what is needed is opened.
+- **Network**: **network policies that block everything by default**; only what is needed is opened. Applied to the sandboxes, to every service namespace ([ADR 0028](decisions/0028-service-network-policy.md)), and to LiteLLM and the portal with their databases, which hold the platform's most valuable keys: LiteLLM reaches only its provider's API, the portal only GitHub. CloudNativePG's operator, which can read every Secret, reaches only the API server and the databases' status port.
 - **Service mesh: planned, not now.** At first there will be about 3–5 productive services plus the platform ones. It is added (Linkerd, simpler, or Istio, more complete) when any of these signals shows up:
   - more than 15–20 services calling each other;
   - a requirement to encrypt all internal traffic (audit or compliance);
