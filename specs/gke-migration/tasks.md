@@ -176,7 +176,7 @@ After T4, before T7 (ADR 0026: checked on `staging`).
 After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `agent-runs` exists there.
 
 
-- [ ] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
+- [x] **T5c — An admission policy: every pod in `agent-runs` runs as `agent-sandbox`** (Juank's request of 2026-12-23; ADR 0025)
   - `ValidatingAdmissionPolicies` and their bindings, in `platform/agents`. Backend-neutral, so they reach `local` at no cost.
     - **Pods** (CREATE and UPDATE) in `agent-runs` are rejected unless `serviceAccountName` is `agent-sandbox`, `automountServiceAccountToken` is not `true`, and they have no projected `serviceAccountToken` volume. (The ServiceAccount already disables the token, and ServiceAccount admission runs first, so an injected token volume would be visible to the policy.)
     - **Secrets** (CREATE and UPDATE) of type `kubernetes.io/service-account-token` are rejected in `agent-runs`. Otherwise the runtime's Role, which may create Secrets there, could create a token Secret for `default`, and a pod could mount it as a plain `secret` volume and pass every pod rule.
@@ -198,7 +198,7 @@ After PR 3e, before PR 3f: built before T7, checked on `staging` in T7, when `ag
 
 After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it.
 
-- [ ] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
+- [x] **T5e — The network policy of the service namespaces** (plan §10, D20, ADR 0028)
   - `platform/services`: the `CiliumClusterwideNetworkPolicy` (without `agent-runs`); `NetworkPolicy` and `cilium.io/*` in both AppProjects' `namespaceResourceBlacklist`; the admission policies for Namespaces, Services, Ingresses and the tracking annotation (a service's repo only touches its own namespace); the Pod Security label in `managedNamespaceMetadata`. `platform/agents`: the runtime's exception, cluster-wide too.
   - `make verify`:
     - The policy has its selector (`agent-runs` excluded), its default deny and its excluded ranges. The cluster's `CiliumClusterwideNetworkPolicies` are exactly the expected set, and no service namespace has a `NetworkPolicy` or `CiliumNetworkPolicy` (`agent-runs` keeps its own).
@@ -222,7 +222,7 @@ After PR 3e (both change `platform/services` and `scripts/verify.sh`), before PR
 
 After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR 3f: `services` is not enabled on `staging` without it. Added on 2026-12-24 (Juank's decision, from the security review of T5e).
 
-- [ ] **T5f — One AppProject per service** (ADR 0028)
+- [x] **T5f — One AppProject per service** (ADR 0028)
   - Why: every service shares the AppProject `services`, whose destinations are all the namespaces that are not reserved. A hook, or `Force=true,Replace=true`, on an object named like one in another service's namespace makes Argo CD delete that object first; only then do T5e's admission rules refuse the new one. Admission cannot tell which application asks, but a project can.
   - Goal: each service's Application runs in its own AppProject, whose only destination is the namespace with the service's name and whose only source is the service's repo. It keeps everything `services` refuses today. `platform-components` stays as it is while it has one component; a second one needs the same treatment.
   - **The mechanism is in plan §10 (D21)**; no code before Juank merges that amendment. An ApplicationSet only creates Applications, so something else has to create the projects, with no PR here per service (ADR 0012). It is a second ApplicationSet over the same repos, whose Applications (project `platform`) render one AppProject each from this repo. What it has to hold:
@@ -254,7 +254,7 @@ After PR 3g (both change `platform/services` and `scripts/verify.sh`), before PR
 
 After PR 3h (both change `scripts/verify.sh`), before PR 3f, so T7 checks the final rules on `staging`. Added on 2026-12-25 (Juank's decision, from the security review of T5c).
 
-- [ ] **T5g — The volumes a pod in `agent-runs` may use** (ADR 0025)
+- [x] **T5g — The volumes a pod in `agent-runs` may use** (ADR 0025)
   - Why: T5c's volume rule names only projected `serviceAccountToken` sources. Other volumes can also carry a credential of the pod: a projected `podCertificate` source, or a CSI driver that asks for the pod's token (`tokenRequests`), inline or through a `persistentVolumeClaim` or `ephemeral` volume. It would be `agent-sandbox`'s, which has nothing bound to it, so it gives no access today. This closes it before anything is bound to that account.
   - `agent-runs-pods` (`platform/agents/templates/admission.yaml`): T5c's volume rule becomes two allowlists, each with its own message. What a later Kubernetes adds is refused by default.
     - A volume is `emptyDir`, `secret`, `configMap`, `downwardAPI` or `projected`. Juank approved refusing inline `csi` on 2026-12-25; the allowlist, which also refuses `persistentVolumeClaim` and `ephemeral`, comes from the security review of this amendment and is approved by its merge. The sandboxes need only `emptyDir` and Secrets (phase 2 plan D3, D9).
@@ -276,7 +276,7 @@ After PR 3h (both change `scripts/verify.sh`), before PR 3f, so T7 checks the fi
 
 Between T7's third and fourth PRs (Juank, 2026-12-26): before the agents run on `staging`.
 
-- [ ] **T5h — The network policy of LiteLLM and the portal** (found in the security review of T7's third PR)
+- [x] **T5h — The network policy of LiteLLM and the portal** (found in the security review of T7's third PR)
   - `litellm` holds the Anthropic key and `backstage` the GitHub App's, and any pod of a platform namespace reaches their ports. A default-deny policy per namespace (ingress and egress), in each component's chart, for every environment.
   - Ingress, only the known callers: Traefik to the portal; the sandboxes, the runtime and Prometheus to LiteLLM; each app and the CloudNativePG operator to its database; the API server's proxy, which `make verify` uses for LiteLLM.
   - Egress: DNS, each app's own database, the API server where it is used, and the outside hosts each one needs, by name (Anthropic; GitHub). The list comes from what they really call, seen in Hubble, not from memory. The metadata server is not reachable.
@@ -307,7 +307,7 @@ Between T7's fourth and fifth PRs (Juank, 2026-12-27): before any service is dep
 
 Between T7's fourth and fifth PRs (Juank, 2026-12-27): decided before any service is deployed.
 
-- [ ] **T5j — Where Prometheus may connect** (ADR 0029; what T5i left open)
+- [x] **T5j — Where Prometheus may connect** (ADR 0029; what T5i left open)
   - Prometheus follows redirects, so a service's `/metrics` can send it to any address. An egress policy lets it reach only what it scrapes, by namespace, pod label and port, with no DNS.
   - Not closed: a redirect to another destination it scrapes.
   - Verify (on `staging`):

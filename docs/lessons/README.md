@@ -91,4 +91,5 @@ PRs, plan sections, docs.
 | [0046](0046-traefik-annotation-names-any-case.md) | Traefik reads its annotations' names in any case | gitops | 2026-12-25 |
 | [0047](0047-deleted-claim-comes-back.md) | A StatefulSet recreates the claim you just deleted, with a new cloud disk | infra | 2026-12-26 |
 | [0048](0048-argocd-leaves-token-secrets.md) | Argo CD leaves a ServiceAccount token Secret in the cluster when it leaves Git | gitops | 2026-12-27 |
+| [0049](0049-hook-alone-does-not-sync.md) | A commit that only adds an Argo CD hook does not sync until the next real change | gitops | 2026-12-27 |
 | [0050](0050-operators-lend-their-identity.md) | An operator lends its own identity to whoever can create its objects | secrets | 2026-12-27 |

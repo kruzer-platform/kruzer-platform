@@ -2,7 +2,9 @@
 owner: ""     # github.owner
 env: ""       # env: each cluster deploys deploy/overlays/<env> (D12)
 domain: ""    # cluster.domain: Ingress host <repo>.<domain>
-applicationSets: true   # false: only the rules and the network policy, no service is deployed
+# false: only the rules and the network policy, no service is deployed. Never set it to false
+# with services running: Argo CD would delete them.
+applicationSets: true
 platformRepo:   # this repo, where service-projects reads platform/service-project
   url: ""
   revision: ""
@@ -11,8 +13,9 @@ platformRepo:   # this repo, where service-projects reads platform/service-proje
 topic: kruzer-service
 # repo-creds secret of the GitHub App (platform/argocd-github).
 appSecretName: github-app-repo-creds
-# How often the generator lists the organization's repos.
-requeueAfterSeconds: 120
+# How often each generator lists the organization's repos. A new service waits up to two passes;
+# a pass costs GitHub API calls for every repo and service (GKE plan §10).
+requeueAfterSeconds: 300
 
 # Labels of every service namespace: service-secrets and shared-secrets (D7, ADR 0027) and ghcr-pull (D6).
 serviceLabel: kruzer.io/service
