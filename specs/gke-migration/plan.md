@@ -898,4 +898,4 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Seen failing**: the check of where it connects, without the policy; the check of the targets, with LiteLLM's rule removed.
 - **Found in review**: the first version of that check failed for the wrong reason (its control did not know Alertmanager's answer), so its first ✘ proved nothing. It was run again, printing what each address answers.
 - **Not closed**: a redirect to another destination Prometheus scrapes (ADR 0029). `followRedirects: false` in the template and in the existing repos would close it.
-- `make verify ENV=staging`, on the test branch: @@V@@
+- `make verify ENV=staging`, on the test branch: 147 ✔ and 1 ✘, "CI green", which never passes there.
