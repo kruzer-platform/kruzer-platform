@@ -23,13 +23,14 @@ locals {
   wi_principal = "principal://iam.googleapis.com/projects/${local.foundation.project_number}/locations/global/workloadIdentityPools/${local.wi_pool}/subject"
 
   # One secretAccessor binding per secret, never project-wide (D17):
-  #   platform_*          → ESO's own ServiceAccount (store platform-secrets)
+  #   platform_*          → the reader of the store platform-secrets, which no pod runs as. Never
+  #                         ESO's own account: a store without credentials reads as it (ADR 0029).
   #   services_shared_*   → the reader of the store shared-secrets, which no pod runs as (ADR
   #                         0027); platform/secret-stores creates it. Never a principalSet.
   #   services_<ns>_*     → that namespace's default ServiceAccount (store service-secrets)
   secret_members = {
     for k in local.foundation.secret_keys : k => (
-      startswith(k, "platform_") ? "${local.wi_principal}/ns/external-secrets/sa/external-secrets" :
+      startswith(k, "platform_") ? "${local.wi_principal}/ns/external-secrets/sa/platform-secrets-reader" :
       startswith(k, "services_shared_") ? "${local.wi_principal}/ns/external-secrets/sa/shared-secrets-reader" :
       "${local.wi_principal}/ns/${split("_", k)[1]}/sa/default"
     )

@@ -1,0 +1,17 @@
+{{- if eq .Values.backend "gcpsm" }}
+{{- /*
+The identities that read platform_* and services_shared_* (ADR 0027, 0029). No pod runs as them
+and their tokens are not mounted: ESO requests short-lived ones through each store's
+serviceAccountRef. On openbao the stores read as other accounts (clusters/local/overrides).
+*/}}
+{{- range $store := list "platform-secrets" "shared-secrets" }}
+{{- $sa := index $.Values.serviceAccounts $store }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa.name }}
+  namespace: {{ required (printf "serviceAccounts.%s.namespace is required on gcpsm" $store) $sa.namespace }}
+automountServiceAccountToken: false
+{{- end }}
+{{- end }}

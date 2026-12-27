@@ -25,6 +25,9 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
+    # No monitor may send a file of Prometheus' pod, its own token first, to a target (ADR 0029).
+    arbitraryFSAccessThroughSMs:
+      deny: true
     resources:
       requests: { cpu: 100m, memory: 400Mi }
       limits: { memory: 1536Mi }

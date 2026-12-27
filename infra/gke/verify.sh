@@ -17,8 +17,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/kruzer-iam.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 WI_POOL="$PROJECT.svc.id.goog"
-# The reader's name lives in platform/secret-stores/values.yaml; Terraform's binding must match.
+# The readers' names live in platform/secret-stores/values.yaml; Terraform's bindings must match.
 READER="$(yq -r '.serviceAccounts."shared-secrets" | .namespace + "/" + .name' "$REPO_ROOT/platform/secret-stores/values.yaml")"
+PLATFORM_READER="$(yq -r '.serviceAccounts."platform-secrets" | .namespace + "/" + .name' "$REPO_ROOT/platform/secret-stores/values.yaml")"
 
 # Writes $work/<secret>.json, the IAM policy of every secret of the project (not only the
 # catalog's), in one parallel curl. The token goes through stdin, never on a command line.
@@ -58,7 +59,7 @@ else
     total=$((total + 1))
     case "$key" in
       services_shared_*) shared=$((shared + 1)); secret_policy_ok "$key" "$READER" || bad_shared="$bad_shared $key" ;;
-      platform_*)        secret_policy_ok "$key" external-secrets/external-secrets || bad="$bad $key" ;;
+      platform_*)        secret_policy_ok "$key" "$PLATFORM_READER" || bad="$bad $key" ;;
       services_*_*)      ns="${key#services_}"; secret_policy_ok "$key" "${ns%%_*}/default" || bad="$bad $key" ;;
       # Not one of ours: nobody may be bound to it.
       *) jq -e '(.bindings // []) == []' "$work/$key.json" >/dev/null 2>&1 || bad="$bad $key" ;;

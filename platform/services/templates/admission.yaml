@@ -17,6 +17,13 @@ A service is reached only on the tailnet and only at <its name>.<domain> (GKE T7
   matchers: recheck it when Traefik is upgraded (GKE plan §17, T7).
 - A ClusterIP Service with tailscale.com/expose would get its own tailnet address.
 The runtime's public webhook (phase 2, T14) needs an exception here.
+
+Operators act on a service's objects with their own identity (ADR 0029):
+- ESO reads as itself for a SecretStore or a generator without credentials, so a service only
+  has ExternalSecrets, and only through the two stores made for services.
+- Prometheus, outside service-default, calls whatever a monitor says: a file of its own as the
+  token, another namespace's pods, or any address through relabelings. So a ServiceMonitor only
+  has the fields listed here; a new one is added on purpose.
 */}}
 {{- $label := .Values.serviceLabel }}
 {{- $tracking := "argocd.argoproj.io/tracking-id" }}
@@ -61,6 +68,20 @@ The runtime's public webhook (phase 2, T14) needs an exception here.
       "expression" (printf "object.spec.?rules.orValue([]).size() > 0 && object.spec.rules.all(r, r.?host.orValue('') == namespaceObject.metadata.name + '.%s')" $domain))
     (dict "message" "a service's Ingress has no tls section: the platform's certificate covers every host"
       "expression" "object.spec.?tls.orValue([]).size() == 0")))
+  (dict "name" "service-external-secrets" "groups" (list "external-secrets.io" "generators.external-secrets.io") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
+    (dict "message" "a service brings no SecretStore, PushSecret or generator, only ExternalSecrets"
+      "expression" "request.resource.group == 'external-secrets.io' && request.resource.resource == 'externalsecrets'")
+    (dict "message" "a service's ExternalSecret reads through the ClusterSecretStore service-secrets or shared-secrets, in spec.secretStoreRef"
+      "expression" "request.resource.resource != 'externalsecrets' || (object.spec.?secretStoreRef.?kind.orValue('') == 'ClusterSecretStore' && object.spec.?secretStoreRef.?name.orValue('') in ['service-secrets', 'shared-secrets'])")
+    (dict "message" "a service's ExternalSecret has no sourceRef: no other store and no generator"
+      "expression" "request.resource.resource != 'externalsecrets' || (object.spec.?data.orValue([]).all(d, !has(d.sourceRef)) && object.spec.?dataFrom.orValue([]).all(d, !has(d.sourceRef)))")))
+  (dict "name" "service-monitoring" "groups" (list "monitoring.coreos.com") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
+    (dict "message" "a service brings only ServiceMonitors and PrometheusRules"
+      "expression" "request.resource.resource in ['servicemonitors', 'prometheusrules']")
+    (dict "message" "a service's ServiceMonitor only has selector and endpoints"
+      "expression" "request.resource.resource != 'servicemonitors' || object.spec.all(k, k in ['selector', 'endpoints'])")
+    (dict "message" "an endpoint of a service's ServiceMonitor only has port, path, interval, scrapeTimeout and scheme"
+      "expression" "request.resource.resource != 'servicemonitors' || object.spec.endpoints.all(e, e.all(k, k in ['port', 'path', 'interval', 'scrapeTimeout', 'scheme']))")))
 }}
 {{- range $policies }}
 ---
