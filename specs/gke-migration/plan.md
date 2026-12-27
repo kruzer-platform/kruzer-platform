@@ -931,3 +931,17 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **`qa`**: T5e 11 ✅ and 2 for Juank; T5f 4 ✅ and 3 for Juank; 0 ❌. This second `verify-e2e` and the measured API calls close three of the five. For the other two Juank accepted this record: the traffic with and without the policy (T5e), and the attacks on a project done on kind before the merge (T5f; `Force=true,Replace=true` was never tried on `staging`).
 - **Not tested**: the runtime launching its own Jobs (phase 2's T10); more than three services at once.
 - **After the test** `staging` went back to `main`, with the services off until the merge. The namespace `kruzer-agent-runtime` stays, and is used again when they are back.
+
+**T7, fifth PR, after the merge** (2026-12-27, #84): `make verify ENV=staging` from `main`, with the services on: 152 ✔, 0 ✘.
+
+**T7, sixth PR — Sizing, sleep and wake, the rebuild** (2026-12-27, `infra/gke-verify-close`).
+
+- **Sizing** (§3), with the whole platform and two sandboxes with phase 2 D9's spec, one on each node, nothing `Pending`:
+
+| Requests | Without sandboxes | With two | Limit |
+|---|---|---|---|
+| CPU, of 5.85 | 2.47 (42%) | 4.47 (76%) | 85% |
+| Memory, of 19.3 GiB | 5.9 GiB (31%) | 8.9 GiB (46%) | 80% |
+
+- **The pools stay as they are** (D2). The `small` node is at 92% of its CPU with a sandbox on it, so a third one does not fit. The two sandboxes only slept: memory in use under real load was not measured (8.9 GiB of 19.3 in use with them idle).
+- **`make sleep`**: 0 nodes in 6 min 50 s, with the platform running. **`make wake`**: 2 nodes ready in 3 min 44 s, and every app healthy 5 min 43 s after it started, on the same volumes. `make verify` afterwards: 152 ✔, 0 ✘.
