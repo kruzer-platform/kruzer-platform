@@ -1,9 +1,9 @@
 {{- /*
 The network of litellm (GKE plan, T5h): closed in both directions for every pod, then one rule
-per known caller and destination, taken from the real traffic (Hubble), but for the agents'
-(agent-runs, the runtime), which come from the design until they run. It holds the Anthropic
-key: the only outside host is Anthropic's API. The kubelet's probes come from the node, which
-Cilium always allows.
+per known caller and destination, taken from the real traffic (Hubble). agent-runs' was tried
+from a sandbox on staging (T7); the runtime's comes from the design until it runs. It holds the
+Anthropic key: the only outside host is Anthropic's API. The kubelet's probes come from the
+node, which Cilium always allows.
 */}}
 {{- /* The only outside hosts LiteLLM reaches. Here and not in values.yaml, which can be merged
 without Juank's review (.github/risk-tiers): a host here is a way out for the key. */}}

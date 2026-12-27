@@ -126,7 +126,7 @@ Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/READM
 - Still out of scope: TLS, metrics persistence and backups.
 
 ## Environments
-Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)), changed on 2026-12-15 by [ADR 0022](decisions/0022-environments-local-staging-prod.md): `staging` on GKE, planned in [`specs/gke-migration/`](../specs/gke-migration/plan.md) and not created yet. **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
+Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)), changed on 2026-12-15 by [ADR 0022](decisions/0022-environments-local-staging-prod.md): `staging` on GKE, being built in [`specs/gke-migration/`](../specs/gke-migration/plan.md). **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
 
 ### Platform environments
 Each environment is its own cluster with its own Argo CD.

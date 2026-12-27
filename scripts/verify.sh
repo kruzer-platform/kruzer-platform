@@ -1346,13 +1346,26 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     kubectl -n agent-runs get externalsecret litellm-keys -o json | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"' &&
       [ "$(kubectl -n agent-runs get secret litellm-keys -o json | jq '.data | length')" = "$(yq '.agents | length' "$AG_VALUES")" ]
   }
-  # The policy's shape: it covers every pod of the namespace, both directions closed by
-  # default, no provider host. Real traffic (an allowed and a denied host from a sandbox)
-  # was checked by hand when phase 2's T7 closed: make verify starts no pod in agent-runs
-  # (ag_sandbox_pods checks the ones that run there).
+  # The namespace's only network policy, compared whole with this literal (not read from the
+  # chart), like the services': a rule with only ports, or an empty selector, opens everything
+  # and looks harmless. A new host, or a policy for one agent, fails until added here, on
+  # purpose. Real traffic (an allowed and a denied host from a sandbox) was checked by hand
+  # when phase 2's T7 closed, and on staging in GKE's T7: make verify starts no pod in
+  # agent-runs (ag_sandbox_pods checks the ones there).
   ag_policy() {
-    kubectl -n agent-runs get ciliumnetworkpolicy agent-run-base -o json \
-      | jq -e '.spec.endpointSelector == {} and .spec.enableDefaultDeny == {"egress": true, "ingress": true} and ([.spec.egress[].toFQDNs[]?.matchName] | index("api.anthropic.com") | not)'
+    local others
+    others="$(kubectl -n agent-runs get networkpolicies.networking.k8s.io -o name)" || return 1
+    [ -z "$others" ] || return 1
+    kubectl -n agent-runs get ciliumnetworkpolicies -o json | jq -e '
+      def pods($ns; $labels): [{matchLabels: ({"k8s:io.kubernetes.pod.namespace": $ns} + $labels)}];
+      def tcp($port): [{ports: [{port: $port, protocol: "TCP"}]}];
+      [.items[] | {name: .metadata.name, spec, specs}] == [{name: "agent-run-base", specs: null, spec: {
+        endpointSelector: {}, enableDefaultDeny: {egress: true, ingress: true}, egress: [
+          {toEndpoints: pods("kube-system"; {"k8s-app": "kube-dns"}), toPorts: [{ports: [{port: "53", protocol: "ANY"}], rules: {dns: [{matchPattern: "*"}]}}]},
+          {toEndpoints: pods("litellm"; {"app.kubernetes.io/name": "litellm"}), toPorts: tcp("4000")},
+          {toEndpoints: pods("backstage"; {"app.kubernetes.io/component": "backstage"}), toPorts: tcp("7007")},
+          {toEndpoints: pods("kruzer-agent-runtime"; {"app.kubernetes.io/name": "kruzer-agent-runtime"}), toPorts: tcp("8080")},
+          {toFQDNs: (["github.com", "api.github.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"] | map({matchName: .})), toPorts: tcp("443")}]}}]'
   }
   # Only the runtime's ServiceAccount launches Jobs, and only in agent-runs.
   ag_rbac() {
@@ -1511,7 +1524,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   }
   check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
   check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
-  check "every pod in agent-runs: egress and ingress closed by default, no provider host" ag_policy
+  check "every pod in agent-runs: egress and ingress closed by default, only the listed outside hosts" ag_policy
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
   check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
   check "every pod in agent-runs runs as the sandboxes' account, with no token and only the allowed volumes" ag_sandbox_pods

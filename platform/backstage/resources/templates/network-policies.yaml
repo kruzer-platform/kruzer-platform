@@ -1,7 +1,8 @@
 {{- /*
 The network of backstage (GKE plan, T5h), like litellm's: closed in both directions, then the
-known callers and destinations (Hubble; the agents' come from the design). The portal holds the GitHub App's key: the only
-outside hosts are GitHub's.
+known callers and destinations (Hubble; agent-runs' was tried from a sandbox, the runtime's
+comes from the design). The portal holds the GitHub App's key: the only outside hosts are
+GitHub's.
 */}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
