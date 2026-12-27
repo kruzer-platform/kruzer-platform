@@ -146,7 +146,7 @@ if [ -f scripts/render.sh ]; then
   # Prometheus and Grafana lend nothing to services (ADR 0029). Read from the rendered objects:
   # the values come from three places, and two are medium risk, so without this a pull request
   # could undo it and merge by itself.
-  lends="$(yq -o json -I0 'select(.kind == "Prometheus" or .kind == "PrometheusAgent" or (.kind == "Deployment" and .metadata.name == "monitoring-grafana"))' "$rendered" | jq -rs '
+  lends="$(yq -o json -I0 'select(.kind == "Prometheus" or .kind == "PrometheusAgent" or (.kind == "Deployment" and .spec.template.spec.containers[].name == "grafana-sc-dashboard"))' "$rendered" | jq -rs '
     (map(select(.kind != "Deployment"))) as $p | (map(select(.kind == "Deployment"))) as $g
     | (if ($p | length) > 0 and all($p[]; .spec.arbitraryFSAccessThroughSMs.deny == true) then empty else "arbitraryFSAccessThroughSMs.deny" end),
       (if ($g | length) > 0 and all($g[]; [.spec.template.spec.containers[] | select(.name == "grafana-sc-dashboard") | .env[] | select(.name == "NAMESPACE") | .value] == ["monitoring,litellm"]) then empty else "sidecar.dashboards.searchNamespace" end)')" || lends="could not read them"
