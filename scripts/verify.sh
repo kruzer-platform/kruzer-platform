@@ -885,6 +885,10 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
       | yq -e ".global.external_labels.env == \"$ENV_LABEL\" and .global.external_labels.cluster == \"$CLUSTER_LABEL\""
   }
   prom_no_files()  { kubectl -n monitoring get prometheuses -o json | jq -e '[.items[].spec.arbitraryFSAccessThroughSMs.deny] == [true]'; }
+  grafana_own_dashboards() {
+    kubectl -n monitoring get deploy monitoring-grafana -o json \
+      | jq -e '[.spec.template.spec.containers[] | select(.name == "grafana-sc-dashboard") | .env[] | select(.name == "NAMESPACE") | .value] == ["monitoring,litellm"]'
+  }
   prom_monitors() {
     local services monitors pools
     services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name]')" || return 1
@@ -950,7 +954,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   check "every scraped series carries env=$ENV_LABEL and cluster=$CLUSTER_LABEL" env_labels 24
   check "Prometheus external labels are env=$ENV_LABEL and cluster=$CLUSTER_LABEL" external_labels 12
   check "no monitor can send a file of Prometheus' pod, its token included, to a target" prom_no_files 6
-  check "every ServiceMonitor of the platform is scraped (the operator drops a refused one silently)" prom_monitors 12
+  check "Grafana loads dashboards from the platform's namespaces only" grafana_own_dashboards 6
+  check "every ServiceMonitor of the platform has targets (the operator drops a refused one silently)" prom_monitors 12
   check "Alertmanager ready ($SCHEME://alertmanager.$DOMAIN/)" am_ready 12
   check "Grafana lists the \"Kruzer capacity\" dashboard" capacity_dash 12
   if [ -n "$PROM_RETENTION" ]; then

@@ -294,13 +294,13 @@ Between T7's fourth and fifth PRs (Juank, 2026-12-27): before any service is dep
 
 - [ ] **T5i — A service gets nothing from an operator's own identity** (ADR 0029; found in the security review of T7's fifth PR)
   - `platform_*` secrets are bound to `external-secrets/platform-secrets-reader`, no longer to ESO's own account (`infra/gke/cluster`, `platform/secret-stores`).
-  - In service namespaces and in their AppProjects: of `external-secrets.io`, only `ExternalSecret`s through `service-secrets` or `shared-secrets`; of `monitoring.coreos.com`, only `PrometheusRule`s and `ServiceMonitor`s with an allowlist of fields.
-  - Prometheus refuses a monitor that names a file.
+  - In service namespaces and in their AppProjects: of `external-secrets.io`, only `ExternalSecret`s through `service-secrets` or `shared-secrets`; of `monitoring.coreos.com`, only `PrometheusRule`s and `ServiceMonitor`s with an allowlist of fields. A `PrometheusRule` only has alerts. The AppProjects also refuse `Endpoints` and `EndpointSlice`.
+  - Prometheus refuses a monitor that names a file, and Grafana loads dashboards only from the platform's namespaces.
   - Verify (on `staging`):
     - Before the change, a `SecretStore` without credentials in a service namespace reads `platform_demo_example`, and a `ServiceMonitor` with `bearerTokenFile` gets Prometheus' token (seen on 2026-12-27; no value printed).
     - After it, both are refused in a service namespace, with a message naming the rule. In a namespace without the label, the store gets `PermissionDenied` and the monitor is never scraped, while a plain monitor is.
     - Terraform changes the `platform_*` bindings and nothing else, and a second run changes nothing.
-    - Every `ExternalSecret` of the platform is `Ready` after a forced refresh, and every platform target of Prometheus is still up.
+    - Every `ExternalSecret` of the platform is `Ready` after a forced refresh, and every platform target of Prometheus is still up. Grafana still lists the platform's dashboards ("Kruzer agents" and "Kruzer capacity").
     - Each new `make verify` check is seen failing once, and `make verify ENV=staging` passes from `main` after the merge.
 
 ## PR 3f — `kruzer-platform` · `infra/gke-verify`

@@ -26,17 +26,22 @@ Both, approved by Juank on 2026-12-27.
 
 - **ESO's own account reads nothing.** On `staging`, `platform-secrets` reads as `external-secrets/platform-secrets-reader`, like `shared-secrets-reader`: no pod runs as it, its token is not mounted, and each `platform_*` secret is bound to it alone.
 - **A service brings only `ExternalSecret`s**, through `service-secrets` or `shared-secrets` in `spec.secretStoreRef`, with no `sourceRef`. No `SecretStore`, `PushSecret` or generator.
-- **A service brings only `ServiceMonitor`s and `PrometheusRule`s**, and a `ServiceMonitor` only has the fields the template uses and a few harmless ones: an allowlist, so a new field is refused until it is added. A `PrometheusRule` only has alerts: a recorded series could pass for another namespace's.
-- **Grafana loads dashboards only from `monitoring` and `litellm`**, not from every namespace: a service's could replace a platform one.
-- The AppProjects refuse the kinds (and `Endpoints` and `EndpointSlice`, which would point a plain monitor or an Ingress at any address), and admission refuses them again and reads the content.
+- **A service brings only `ServiceMonitor`s and `PrometheusRule`s**, and a `ServiceMonitor` only has the fields the template uses and a few harmless ones: an allowlist, so a new field is refused until it is added.
+- The AppProjects refuse the kinds (and `Endpoints` and `EndpointSlice`, which would point a plain monitor or an Ingress at any address), and admission refuses External Secrets' and Prometheus' again and reads the content.
 - **Prometheus refuses any monitor that names a file** (`arbitraryFSAccessThroughSMs.deny`), the platform's included: they take their token from a Secret.
+
+Added after the reviews, approved by Juank's merge of the PR:
+
+- **A service's `PrometheusRule` only has alerts**: a recorded series could pass for another namespace's.
+- **Grafana loads dashboards only from `monitoring` and `litellm`**, not from every namespace: a service's could replace a platform one.
 
 ## Consequences
 
 - **What stays open**: Prometheus follows redirects, so a service's `/metrics` can send it to an address it reaches. It is a GET without credentials, and the service does not see the answer. Closing it needs `followRedirects: false` in the template and in every existing repo, or an egress policy for Prometheus. A service's alerts also query every namespace's metrics.
-- `Endpoints`, `cert-manager.io` and `traefik.io` are refused to the services' repos, not by admission: only the platform writes in those namespaces by another way.
+- `Endpoints`, `EndpointSlice`, `cert-manager.io` and `traefik.io` are refused to the services' repos, not by admission: only the platform writes in those namespaces by another way.
 - `make verify` tries it: a `SecretStore` without credentials must get `PermissionDenied`, and each rule is tried on a dry run.
 - Any operator added later that reads objects of service namespaces raises the same question: with whose identity does it act on them?
 - ESO can still request a token for any ServiceAccount: whoever runs code in ESO's pod reads everything. Not changed here.
+- A service's own dashboard is ignored, with no error. The template's "base dashboards" ([architecture](../architecture.md)) will come from the platform, or need a folder that cannot replace the platform's.
 - CloudNativePG's `PodMonitor`s are refused in service namespaces: a database there (phase 2's `runtime-db`) needs a rule for them if it wants metrics.
 - On `local` (frozen, [ADR 0026](0026-local-frozen-staging-first.md)), `platform-secrets` still logs in as ESO's account. The rules reach it through Git; the reader is on the "Local debt" list.

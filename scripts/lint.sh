@@ -143,6 +143,19 @@ if [ -f scripts/render.sh ]; then
     pass "rendered images pinned ($(grep -c . <<<"$images") images)"
   fi
 
+  # Prometheus and Grafana lend nothing to services (ADR 0029). Read from the rendered objects:
+  # the values come from three places, and two are medium risk, so without this a pull request
+  # could undo it and merge by itself.
+  lends="$(yq -o json -I0 'select(.kind == "Prometheus" or .kind == "PrometheusAgent" or (.kind == "Deployment" and .metadata.name == "monitoring-grafana"))' "$rendered" | jq -rs '
+    (map(select(.kind != "Deployment"))) as $p | (map(select(.kind == "Deployment"))) as $g
+    | (if ($p | length) > 0 and all($p[]; .spec.arbitraryFSAccessThroughSMs.deny == true) then empty else "arbitraryFSAccessThroughSMs.deny" end),
+      (if ($g | length) > 0 and all($g[]; [.spec.template.spec.containers[] | select(.name == "grafana-sc-dashboard") | .env[] | select(.name == "NAMESPACE") | .value] == ["monitoring,litellm"]) then empty else "sidecar.dashboards.searchNamespace" end)')" || lends="could not read them"
+  if [ -n "$lends" ]; then
+    fail "Prometheus and Grafana as rendered lend their identity to services (ADR 0029): ${lends//$'\n'/ }"
+  else
+    pass "Prometheus reads no file for a monitor, and Grafana loads only the platform's dashboards"
+  fi
+
   # Helm turns large integers from values.yaml into floats: "6016921" renders as
   # "6.016921e+06" unless the template casts it (| int64). Go consumers reject it
   # (lesson 0031). Upstream charts are not ours to fix, so only our apps are checked.
@@ -484,17 +497,6 @@ $keyed_agents")"; then
     pass "every sandbox agent has a LiteLLM key; agent and sandbox account names are plain"
   fi
 fi
-
-# --- 9d. Prometheus and Grafana lend nothing to services (ADR 0029) ----------------------
-# That file is medium risk: without this, a pull request could undo it and merge by itself.
-[ "$(yq '.prometheus.prometheusSpec.arbitraryFSAccessThroughSMs.deny' platform/monitoring/values.yaml)" = true ] \
-  || fail "platform/monitoring/values.yaml: arbitraryFSAccessThroughSMs.deny must be true (ADR 0029)"
-[ "$(yq '.grafana.sidecar.dashboards.searchNamespace' platform/monitoring/values.yaml)" = monitoring,litellm ] \
-  || fail "platform/monitoring/values.yaml: Grafana's dashboards come only from monitoring,litellm (ADR 0029)"
-for f in clusters/*/overrides/monitoring.yaml; do
-  [ "$(yq '[.prometheus.prometheusSpec.arbitraryFSAccessThroughSMs, .grafana.sidecar.dashboards.searchNamespace] | map(select(. != null)) | length' "$f")" = 0 ] \
-    || fail "$f: overrides a setting that keeps services away from Prometheus and Grafana (ADR 0029)"
-done
 
 # --- 10. Risk tiers (ADR 0017): fixed cases keep their tier, no tracked file unlisted --
 if [ -f .github/risk-tiers ]; then
