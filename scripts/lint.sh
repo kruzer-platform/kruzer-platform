@@ -535,6 +535,9 @@ high platform/agents/templates/runtime-network-policy.yaml
 high platform/monitoring/manifests/network-policy.yaml
 high apps/templates/services.yaml
 high apps/templates/_helpers.tpl
+high apps/templates/litellm.yaml
+high apps/templates/backstage.yaml
+high apps/templates/cnpg-barman-plugin.yaml
 high .github/risk-tiers
 high CLAUDE.md
 high clusters/local/values.yaml
