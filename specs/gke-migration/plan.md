@@ -972,4 +972,4 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - Every fault was reverted: `staging` is back on `main`, the test branch is deleted, and the checks above pass.
 - **The retention check was blind** (lesson 0053): Prometheus already kept 10 days, and the check read the 7 it had started with. It reads the limits Prometheus applies now, and was seen failing on the same fault.
 - With stubs: Prometheus' volume `Pending` or missing, and a second cluster in the project. The capacity dashboard, the isolation on Secret Manager and the sandbox FQDN policy were seen failing on `staging` before (T5, T6 and the fourth PR).
-- `make verify` with the checks of this PR: @@V3@@
+- `make verify` with the checks of this PR: 152 ✔, 0 ✘. A run before it had 1 ✘, in Prometheus' connections: the Mac went to sleep during that check (its power log shows it), and nine tries by hand answered as expected.
