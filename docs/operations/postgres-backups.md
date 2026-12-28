@@ -146,7 +146,7 @@ make verify ENV=$ENV     # "only the databases may use the backup bucket" fails 
 
 ## Replace a database with its backup
 
-For a database that is lost or damaged, in its own namespace. No grant is needed: its ServiceAccount already reads every path under its prefix, those of earlier clusters too. **Not tried yet**: the test above proves the recovery, not these steps.
+For a database that is lost or damaged, in its own namespace. No grant is needed: its ServiceAccount already reads every path under its prefix, those of earlier clusters too. **Not tried yet**: the test above proves the recovery, not these steps. Steps 3 to 5 change the cluster outside Git: ask Juank before each use (the two exceptions above do not cover them).
 
 The order matters: the old database must be stopped before its path changes. Otherwise it writes into the new path, and the new database finds it in use (`Expected empty archive`).
 
@@ -155,7 +155,7 @@ The order matters: the old database must be stopped before its path changes. Oth
    - `backupGeneration` (2, then 3…) in `components.litellm` or `components.backstage` of `clusters/<env>/values.yaml`: the new database archives into a new path;
    - in the database's `postgres.yaml`, `bootstrap.recovery` and `externalClusters` as above instead of `bootstrap.initdb`, behind a value that only this environment sets (`local` uses the same chart). `barmanObjectName` is the database's own `ObjectStore`, and `serverName` the path to read. Keep `secret`, so the password stays the one in the secrets backend.
 3. Stop the old database, if it still runs: `kubectl -n <namespace> annotate cluster.postgresql.cnpg.io <database> cnpg.io/hibernation=on`. Wait until its pod is gone; its last WAL goes to the old path.
-4. Merge, wait until the `Cluster` shows the new `serverName`, and delete the `Cluster`. **Its volume goes with it.** Argo CD creates it again from the backup.
+4. Merge, wait until the `Cluster` shows the new `serverName`, and delete the `Cluster`. **Its volume goes with it.** Argo CD creates it again from the backup. If it does not, look for a sync still waiting for the stopped database, and terminate it.
 5. Take a backup by hand (above): the schedule already exists, so it does not take its first one again.
 6. Once it is `Ready`, a second PR takes the recovery out and leaves `backupGeneration`. `bootstrap` is only read when a database is created, and the next rebuild must not look for that old path.
 

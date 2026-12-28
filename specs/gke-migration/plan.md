@@ -1008,6 +1008,8 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 | Fault | Check that failed |
 |---|---|
 | A Role lets `litellm-db` read Secrets | neither the plugin nor a database reads other Secrets |
+| A Role lets the plugin's account read `backstage`'s Secrets | the same |
+| A third database archives, unknown to `make verify` | the databases with a backup are the ones checked here |
 | `litellm-db` cannot reach the bucket | its WAL; its network |
 | It archives to a path whose only backup is two days old | the last backup in the bucket |
 | `service-backups` removed | the admission rules, and what they refuse |
@@ -1015,5 +1017,6 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 
 - **The first WAL check was blind** to the second fault: it read Postgres' counters, and with no way out Barman hangs without counting a failure. It now closes a segment and waits for it to be archived.
 - **Two runs of the faults did not count and were repeated**: one ran a section of `make verify` without a helper from another section, and one read the bucket before Argo CD had changed the path. During the second, the 06:00 backup of `litellm-db` was split between two paths and cannot be restored; a new one was taken after it.
+- **From the reviews**: `platform/litellm` is high risk now, because a change of `destinationPath` there could send the data to another bucket; and the procedure to replace a database in place stops the old one before its path changes, or the new one would find its path in use.
 - **What `make verify` does not see**: that a backup can be restored. It reads its age and that it finished. Only a restore proves it.
 - **Not seen**: replacing a database in place with its backup, a second cluster, the 7-day retention deleting anything, and the operator catching up after `make sleep` (read in its code).
