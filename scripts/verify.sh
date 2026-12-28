@@ -356,6 +356,11 @@ fi
 if backups_on; then
   BK_DBS="litellm/litellm-db/litellm-secrets backstage/portal-db/backstage-secrets"   # <namespace>/<database>/<a Secret it must not read>
   bk_can() { kubectl auth can-i "$@" 2>/dev/null; }   # prints yes or no; no also exits 1
+  # A database that archives and is not in BK_DBS would go unchecked.
+  bk_all() {
+    [ "$(kubectl get clusters.postgresql.cnpg.io -A -o json | jq -r '.items[] | select(any(.spec.plugins[]?; .name == "barman-cloud.cloudnative-pg.io")) | "\(.metadata.namespace)/\(.metadata.name)"' | sort)" = \
+      "$(tr ' ' '\n' <<<"$BK_DBS" | cut -d/ -f1,2 | sort)" ]
+  }
   bk_plugin() { kubectl -n cnpg-system rollout status deploy/barman-cloud --timeout=5s && [ "$(app_status cnpg-barman-plugin)" = Synced/Healthy ]; }
   # Asked to the API server, not read from the Roles. The yes of the first line is the control:
   # a database reads the Secret of its own password.
@@ -369,10 +374,12 @@ if backups_on; then
       [ "$(bk_can get "secret/$db-credentials" -n "$ns" --as="$as")" = yes ] || return 1
       [ "$(bk_can get "objectstores.barmancloud.cnpg.io/$db" -n "$ns" --as="$as")" = yes ] || return 1
       [ "$(bk_can get "secret/$other" -n "$ns" --as="$as")" = no ] || return 1
-      for v in get list watch; do [ "$(bk_can "$v" secrets -n "$ns" --as="$as")" = no ] || return 1; done
+      for v in get list watch; do
+        [ "$(bk_can "$v" secrets -n "$ns" --as="$as")" = no ] && [ "$(bk_can "$v" secrets -n "$ns" --as="$sa")" = no ] || return 1
+      done
     done
     [ "$(bk_can list objectstores.barmancloud.cnpg.io -A --as="$sa")" = yes ] || return 1
-    for v in get list watch create delete; do [ "$(bk_can "$v" secrets -n litellm --as="$sa")" = no ] || return 1; done
+    for v in get list watch create delete; do [ "$(bk_can "$v" secrets -A --as="$sa")" = no ] || return 1; done
   }
   # By trying: closes the current WAL segment, with an empty record in it, and waits up to 60 s for
   # Postgres to count it as archived. Its counters alone are not enough: without a way to the
@@ -392,6 +399,7 @@ if backups_on; then
   }
   echo "Backups of the databases"
   check "the Barman Cloud plugin is ready" bk_plugin 12
+  check "the databases with a backup are the ones checked here" bk_all
   check "neither the plugin nor a database reads other Secrets" bk_secrets 2
   for bk_db in $BK_DBS; do
     IFS=/ read -r bk_ns bk_name _ <<<"$bk_db"
@@ -1454,8 +1462,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     done
     adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with .)" || return 1
     adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with '.secretStoreRef.name = "shared-secrets"')" || return 1
-    [ "$(values_cfg '.components.monitoring.enabled')" = true ] || return 0
     ! backups_on || adm_probe service-backups ObjectStore barmancloud.cnpg.io/v1 x '{}' '{"configuration":{"destinationPath":"gs://x/","googleCredentials":{"gkeEnvironment":true}}}' | grep -F 'brings no ObjectStore' || return 1
+    [ "$(values_cfg '.components.monitoring.enabled')" = true ] || return 0
     adm_probe "$m" PodMonitor "$mon" x '{}' "{$sel,\"podMetricsEndpoints\":[{\"port\":\"http\"}]}" | grep -F 'only ServiceMonitors and PrometheusRules' || return 1
     adm_probe "$m" ServiceMonitor "$mon" x '{}' "{$sel,\"namespaceSelector\":{\"any\":true},\"endpoints\":[{\"port\":\"http\"}]}" | grep -F 'only has selector and endpoints' || return 1
     for v in '"bearerTokenFile":"/x"' '"tlsConfig":{"caFile":"/x"}' '"relabelings":[{"targetLabel":"__address__","replacement":"x:80"}]'; do

@@ -50,7 +50,7 @@ To compare afterwards, count in the source and then send its last WAL to the buc
 PROJECT="$(yq '.gcp.project' clusters/$ENV/infra.yaml)"
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 MEMBER="principal://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/$PROJECT.svc.id.goog/subject/ns/$NS/sa/$DB"
-UNTIL="request.time < timestamp('$(date -u -v+2H +%Y-%m-%dT%H:%M:%SZ)')"
+UNTIL="request.time < timestamp('$(jq -nr 'now + 7200 | floor | todate')')"
 OBJECTS="resource.name.startsWith('projects/_/buckets/$BUCKET/objects/$SRC_NS/')"
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="$MEMBER" --role=roles/storage.bucketViewer \
   --condition="title=restore-test-bucket,expression=$UNTIL" --format=none
@@ -148,9 +148,15 @@ make verify ENV=$ENV     # "only the databases may use the backup bucket" fails 
 
 For a database that is lost or damaged, in its own namespace. No grant is needed: its ServiceAccount already reads every path under its prefix, those of earlier clusters too. **Not tried yet**: the test above proves the recovery, not these steps.
 
-1. Do the scratch restore first: it says whether the backup is good.
-2. A PR that changes, in the database's `postgres.yaml`, `bootstrap.initdb` for `bootstrap.recovery` and `externalClusters` as above (`barmanObjectName` is the database's own `ObjectStore`, `serverName` the path to read; keep `secret`, so the password stays the one in the secrets backend), and sets `backupGeneration` (2, then 3…) in `components.litellm` or `components.backstage` of `clusters/<env>/values.yaml`. The new database archives into a new path.
-3. After the merge, delete the `Cluster`: Argo CD creates it again from the backup.
-4. Take a backup by hand (above): the schedule already exists, so it does not take its first one again.
+The order matters: the old database must be stopped before its path changes. Otherwise it writes into the new path, and the new database finds it in use (`Expected empty archive`).
 
-A database created again **empty** in the same cluster also needs the new `backupGeneration` and the backup by hand. A new cluster (`make down`, `make up`) needs nothing.
+1. Do the scratch restore first: it says whether the backup is good.
+2. Prepare a PR, without merging it:
+   - `backupGeneration` (2, then 3…) in `components.litellm` or `components.backstage` of `clusters/<env>/values.yaml`: the new database archives into a new path;
+   - in the database's `postgres.yaml`, `bootstrap.recovery` and `externalClusters` as above instead of `bootstrap.initdb`, behind a value that only this environment sets (`local` uses the same chart). `barmanObjectName` is the database's own `ObjectStore`, and `serverName` the path to read. Keep `secret`, so the password stays the one in the secrets backend.
+3. Stop the old database, if it still runs: `kubectl -n <namespace> annotate cluster.postgresql.cnpg.io <database> cnpg.io/hibernation=on`. Wait until its pod is gone; its last WAL goes to the old path.
+4. Merge, wait until the `Cluster` shows the new `serverName`, and delete the `Cluster`. **Its volume goes with it.** Argo CD creates it again from the backup.
+5. Take a backup by hand (above): the schedule already exists, so it does not take its first one again.
+6. Once it is `Ready`, a second PR takes the recovery out and leaves `backupGeneration`. `bootstrap` is only read when a database is created, and the next rebuild must not look for that old path.
+
+A database created again **empty** in the same cluster follows steps 2 (only `backupGeneration`), 3, 4 and 5. A new cluster (`make down`, `make up`) needs nothing.

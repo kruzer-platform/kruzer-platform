@@ -22,6 +22,7 @@ high platform/backstage/resources/*
 # Who may reach the pods that hold those credentials (GKE T5h).
 high platform/*network-polic*
 high platform/cnpg-barman-plugin/*
+high platform/litellm/*
 # Argo CD itself and who may deploy what; clusters/ holds repo.revision (the branch Argo CD
 # follows) and every chart's repo and version (Juank's decision, 2026-12-09).
 high platform/argocd/*

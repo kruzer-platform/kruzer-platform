@@ -1,6 +1,6 @@
 {{- with .Values.components.argocdGithub }}
 {{- if .enabled }}
-# Reads platform-secrets (wave 0), and the services ApplicationSet (wave 3) uses it.
+# Reads platform-secrets (wave 0), and the services ApplicationSet (wave 4) uses it.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

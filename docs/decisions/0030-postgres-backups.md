@@ -32,7 +32,7 @@ For the plugin's rights:
 
 Approved by Juank on 2026-12-28.
 
-- **The plugin** (`platform/cnpg-barman-plugin`, on where there is object storage: `staging`) is upstream's manifest, kept here to cut its rights: none on Secrets, and it only reads `ObjectStore`s. A `MutatingAdmissionPolicy` takes the rule on unnamed Secrets out of the Roles it writes. If the policy is missing, Kubernetes refuses the Role, because nobody grants what they do not hold.
+- **The plugin** (`platform/cnpg-barman-plugin`, on where there is object storage: `staging`) is upstream's manifest, kept here to cut its rights: none on Secrets, and of an `ObjectStore` it changes only the status and the finalizers. A `MutatingAdmissionPolicy` takes the rule on unnamed Secrets out of the Roles it writes. If the policy is missing, Kubernetes refuses the Role, because nobody grants what they do not hold.
 - **Each cluster archives under its own ID**: `<destination>/<namespace>/<database>-<cluster ID>`. The infra layer writes the bucket and the ID in the contract (`backup.destination`, `backup.clusterId`). A database created again in the same cluster gets a `backupGeneration` in `clusters/<env>/values.yaml`.
 - **Daily base backup and continuous WAL, kept 7 days.** The path of a cluster that is gone is cleaned by the bucket's own rule, at 30 days.
 - **Only the databases' pods** reach the bucket's host and the metadata server.
@@ -44,7 +44,7 @@ Approved by Juank on 2026-12-28.
 
 - A rebuild needs no manual step for backups. The new cluster starts empty: restoring is a decision, with its own procedure.
 - **What stays open**: the plugin changes the databases' pods (it adds its container), so it is trusted as much as the CloudNativePG operator. It has no way out of the cluster but the API server.
-- The bucket's host serves every bucket of Google: a compromised database could send its data to another one, with credentials brought from outside. The network policy cannot tell them apart.
+- The bucket's host serves every bucket of Google: a compromised database, or a changed `destinationPath`, could send the data to any bucket that accepts its identity. The network policy cannot tell them apart, so all of `platform/litellm` is high risk now, as the portal's resources already were: a change there waits for Juank.
 - An environment asleep for more than 30 days loses its backups by the bucket's rule; its volumes stay.
 - Another provider changes `credentials` and `egress` in `clusters/<env>/values.yaml`, and its infra layer writes `backup` in the contract. With static keys the Secret is named in the Role, and the plugin needs a right to read it.
 - Upgrading the plugin means comparing upstream's new manifest with the templates.

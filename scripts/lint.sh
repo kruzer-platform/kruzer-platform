@@ -527,6 +527,8 @@ high scripts/verify.sh
 high platform/backstage/resources/templates/rbac.yaml
 high platform/service-project/templates/project.yaml
 high platform/litellm/templates/network-policies.yaml
+high platform/litellm/templates/postgres.yaml
+high platform/litellm/values.yaml
 high platform/cloudnative-pg/resources/templates/network-policy.yaml
 high platform/cnpg-barman-plugin/templates/admission.yaml
 high platform/agents/templates/runtime-network-policy.yaml
