@@ -955,6 +955,20 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The second rebuild** (Juank's decision, to see the fix on an empty cluster). `make down`: 16 min 51 s, nothing left. `make up` then stopped after 6 min, once Terraform had made the cluster: GKE still gave no node count, and the script read that as a sleeping cluster (lesson 0052).
   - Fix: `nodes_wanted` reads the size asked of each pool's instance group. Tried on `staging`, and with a stubbed `gcloud` for a sleeping cluster, a pool with two groups, no pools, a failed read and the empty answer.
   - `make up` again, on a cluster with nothing but its nodes: 11 min 40 s to every app healthy. The token script waited for the first certificate, the case that had failed.
-  - `make verify` afterwards: @@V2@@
+  - `make verify` afterwards: 152 ✔, 0 ✘. One more `make up`, with every fix of this PR: 4 min 18 s, nothing changed.
 - **Not seen: one single `make up` from nothing to the end.** The first rebuild needed a second run, and the second stopped after Terraform and was finished by another one. Each cause is fixed, and each fix was seen working on `staging`.
 - **From the reviews**: two other waits of `make up` took a failed read for "nothing pending" (`bootstrap.sh`, `wait-apps.sh`); fixed, and tried with stubs. Left as it is: `secrets-load.sh` writes a new version when it cannot read the last one, which is only one version too many. The "asleep" message was only seen with a stub: try `make infra-up` at the next `make sleep`.
+- **The planted faults, as the task lists them** (`qa` found that several had only been tried on copies of the scripts, and that the redirect's had failed for another reason: its test host did not resolve). Planted on `staging` through a test branch, one at a time; each made only its own checks fail:
+
+| Fault | Check that failed |
+|---|---|
+| `TLSStore` on a self-signed certificate | valid HTTPS certificate |
+| The redirect removed (`http://` answers 404) | `http://` redirects |
+| The portal also on `webhooks` | 404 on the public entrypoint; no route names it |
+| A second port on the public Service | the only public Service; the project's forwarding rule |
+| One of GitHub's ranges removed | the load balancer's source ranges, naming it |
+| The retention override removed | **none, at first**: see below |
+
+- **The retention check was blind** (lesson 0053): Prometheus already kept 10 days, and the check read the 7 it had started with. It reads the limits Prometheus applies now, and was seen failing on the same fault.
+- With stubs: Prometheus' volume `Pending` or missing, and a second cluster in the project. The capacity dashboard, the isolation on Secret Manager and the sandbox FQDN policy were seen failing on `staging` before (T5, T6 and the fourth PR).
+- `make verify` with the checks of this PR: @@V3@@

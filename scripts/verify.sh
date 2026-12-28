@@ -940,8 +940,7 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     phases="$(kubectl -n monitoring get pvc -l app.kubernetes.io/name=prometheus -o json | jq -r '.items[].status.phase')" || return 1
     [ -n "$phases" ] && ! grep -vx Bound <<<"$phases"
   }
-  # Prometheus shows its flags normalized (7d as 1w, 8GB as 8GiB: its size units are binary),
-  # so both sides are compared in seconds and bytes.
+  # Both sides are compared in seconds and bytes (Prometheus' size units are binary: 8GB is 8GiB).
   dur_seconds() {
     local rest=$1 total=0 n u
     [[ "$rest" =~ ^([0-9]+(y|w|d|h|m|s))+$ ]] || return 1
@@ -959,11 +958,16 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     case "$p" in K) n=$((n << 10)) ;; M) n=$((n << 20)) ;; G) n=$((n << 30)) ;; T) n=$((n << 40)) ;; P) n=$((n << 50)) ;; esac
     echo "$n"
   }
+  # The limits it applies now, from its own metrics. Not /api/v1/status/flags: that keeps the
+  # values of the start, and the operator changes them with a reload (lesson 0053).
+  prom_limit() {   # prom_limit <seconds|bytes>
+    prom_api "/api/v1/query?query=prometheus_tsdb_retention_limit_$1%7Bnamespace%3D%22monitoring%22%7D" \
+      | jq -er '.data.result | select(length == 1) | .[0].value[1]'
+  }
   prom_retention() {
-    local flags have_t have_s want_t want_s
-    flags="$(prom_api /api/v1/status/flags)" || return 1
-    have_t="$(dur_seconds "$(jq -r '.data["storage.tsdb.retention.time"]' <<<"$flags")")" || return 1
-    have_s="$(size_bytes "$(jq -r '.data["storage.tsdb.retention.size"]' <<<"$flags")")" || return 1
+    local have_t have_s want_t want_s
+    have_t="$(prom_limit seconds)" || return 1
+    have_s="$(prom_limit bytes)" || return 1
     want_t="$(dur_seconds "$PROM_RETENTION")" || return 1
     want_s="$(size_bytes "$PROM_RETENTION_SIZE")" || return 1
     [ "$have_t" = "$want_t" ] && [ "$have_s" = "$want_s" ]

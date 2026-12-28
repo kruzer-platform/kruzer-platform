@@ -95,3 +95,4 @@ PRs, plan sections, docs.
 | [0050](0050-operators-lend-their-identity.md) | An operator lends its own identity to whoever can create its objects | secrets | 2026-12-27 |
 | [0051](0051-first-certificate-after-bootstrap.md) | A bootstrap step that uses a platform URL fails on an empty cluster: the first certificate is not there yet | infra | 2026-12-27 |
 | [0052](0052-gke-node-count-lags.md) | GKE's currentNodeCount is empty right after the cluster is created | infra | 2026-12-27 |
+| [0053](0053-prometheus-flags-are-stale.md) | Prometheus' /status/flags keeps the retention it started with, not the one it applies | observability | 2026-12-27 |
