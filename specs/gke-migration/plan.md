@@ -43,7 +43,7 @@ PRs (few and large; risk tier in brackets):
 | 3f | kruzer-platform | `infra/gke-verify-*` | T7 `make up`/`verify` green on GKE, after 3e, 3g, 3h and 3i; six PRs (2026-12-25, tasks.md) | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
 | 5a | kruzer-platform | `infra/gke-backups` | T9 CNPG backups + restore (split from T10 on 2026-12-28, Juank) | high (`infra/`, `clusters/`, `scripts/verify.sh`, ADR) |
-| 5b | kruzer-platform | `infra/gke-data` | T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
+| 5b | kruzer-platform | `infra/gke-data-docs` | T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
 | 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
 
 **When**: the spec says "after phase 2's T8 and T9, before T10". T8's code is merged (#43), but its box in `specs/phase-2/tasks.md` is not ticked yet; T9 has not started. PR 1 (docs) does not depend on them. PRs 2–6 start once T8 and T9 are closed, unless Juank says otherwise.
@@ -1024,3 +1024,12 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - `make verify ENV=staging` on the test branch: 159 ✔ and 1 ✘, "CI green for the commit Argo CD runs": that branch has no CI.
 - **What `make verify` does not see**: that a backup can be restored. It reads its age and that it finished. Only a restore proves it.
 - **Not seen**: replacing a database in place with its backup, a second cluster, the 7-day retention deleting anything, and the operator catching up after `make sleep` (read in its code).
+
+**T10 — Data inventory, the runbook, the portability rules and the ADRs** (2026-12-28, `infra/gke-data-docs`). Documentation only: nothing was changed on `staging`.
+
+- **ADRs 0031 (GKE and Terraform), 0032 (exposure) and 0033 (TLS and DNS)**, and the updates of 0001, 0003 and 0006. They record what §4, §6 and §13 had decided and T2–T7 built.
+- **The runbook brings the new platform up before the freeze**, as T11 does, not after the final backup as spec §4 lists it: writes stop only during the copy. Each step says whether it was run.
+- **For T11, a full `pg_dump` does not give "the same totals per key"** (found reading the code, not tried): each environment has its own key values, LiteLLM identifies a key by its hash, and the key sync deletes a key with a known alias and another value. T11 decides which tables move, and compares by alias.
+- **For T11, waking `local`** to take the dump brings what its freeze left unchecked: the "Local debt" list, `make up ENV=local` and `make verify ENV=local` come first (ADR 0026).
+- **Not solved, for a later move**: two clusters under the same environment name collide in the contract's folder, in `clusters/<env>/`, in the DNS records and in the backup bucket's access. T11 does not meet it: it moves between two environments. It needs a decision before `staging` changes provider.
+- **`docs/operations.md` next to `docs/operations/`** works: mkdocs builds both, and the links between them resolve.

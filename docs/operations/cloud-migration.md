@@ -1,0 +1,137 @@
+# Cloud migration
+
+How to move an environment's platform and data to another cluster or provider. The design does not change: a new infra layer fulfils the contract ([ADR 0001](../decisions/0001-two-layers-with-a-contract.md)), Argo CD deploys the same Git, and only the state in the [data inventory](data-inventory.md) has to be carried.
+
+**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands. Until then each step says what is known:
+
+| Mark | Meaning |
+|---|---|
+| ✅ **run** | Run on `staging`; the result is in the [GKE plan](../../specs/gke-migration/plan.md) §17 |
+| ⬜ **not run** | A draft from the plan. **Do not copy it without checking it** |
+
+Names used below: `OLD` is the environment that is left and `NEW` the one that replaces it (T11: `OLD=local`, `NEW=staging`).
+
+## Before starting
+
+1. ⬜ Read the [data inventory](data-inventory.md): what moves, what is rebuilt, what starts empty.
+2. ⬜ Back up the Mac: `make home-backup FILE=<path>` and `make home-restore-test FILE=<path>` ([Operations](../operations.md#backup-of-kruzer)).
+3. ⬜ `make check-tools ENV=$NEW`, and the provider's login (GKE: `gcloud auth login` and `gcloud auth application-default login`).
+4. ⬜ `OLD` must be running and healthy. **`local` is stopped**: before waking it, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
+5. ⬜ Write down the totals to compare at the end (step 4).
+
+A new provider also needs its infra layer (`infra/<provider>/`) and its overlay (`clusters/<env>/`) merged first. That is its own project, with its own spec.
+
+## The sequence
+
+The new platform comes up **before** the freeze, so writes stop only while the data is copied.
+
+### 1. The new platform, empty
+
+✅ **run** on GKE, though never from nothing to the end in one run (see [Times](#times-measured-on-staging)); T11 checks that first.
+
+```sh
+caffeinate -i make up ENV=$NEW      # infra layer, bootstrap, secrets from the Mac, every app
+make verify ENV=$NEW
+```
+
+To start from an empty cluster when one already exists, use [Rebuild an environment](#rebuild-an-environment).
+
+### 2. Freeze the writes on the old one
+
+⬜ **not run.** Nothing may write to the data that moves: stop the agent runtime, if it runs there, and LiteLLM. Argo CD reverts a manual scale (`selfHeal`), so its Application is paused first.
+
+```sh
+export KUBECONFIG=~/.kruzer/$OLD/kubeconfig
+kubectl -n argocd annotate application litellm argocd.argoproj.io/skip-reconcile=true
+kubectl -n litellm scale deployment litellm --replicas=0
+```
+
+To go back: scale it to 1 and remove the annotation.
+
+### 3. Copy the data
+
+⬜ **not run.** There are two ways:
+
+- **A small database** (T11: LiteLLM's): `pg_dump` on `OLD`, restored on `NEW` with LiteLLM stopped there too. Sent from one cluster to the other through a pipe, no copy stays on the Mac.
+- **A large one, or an `OLD` that no longer answers**: from its last backup in the bucket ([Postgres backups](postgres-backups.md)). The restore into a scratch namespace is ✅ tested; replacing a database in place is ⬜.
+
+```sh
+# Draft: which tables, and how they meet the rows NEW already has, is decided in T11 (below).
+kubectl --kubeconfig ~/.kruzer/$OLD/kubeconfig -n litellm exec litellm-db-1 -c postgres -- pg_dump -Fc -d litellm <tables> \
+  | kubectl --kubeconfig ~/.kruzer/$NEW/kubeconfig -n litellm exec -i litellm-db-1 -c postgres -- pg_restore -d litellm <options>
+```
+
+**Open for T11: the keys are not the same.** Each environment has its own values for the agents' keys ([ADR 0024](../decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)), and LiteLLM identifies a key by the hash of its value. The key sync (`platform/litellm/files/key_sync.py`) deletes a key with a known alias and another value. So a full restore brings keys that the next sync removes, and "the same total per key" has to be compared by alias, not by hash.
+
+Object storage, when there is any (phase 3): copied bucket to bucket with `rclone`. ⬜
+
+### 4. Compare
+
+⬜ **not run.** The totals per key on `NEW` equal the ones of `OLD`. Then:
+
+```sh
+make verify ENV=$NEW
+make verify-e2e ENV=$NEW       # waits for Juank's approval of the bump PR
+```
+
+✅ Both have passed on `staging`, without migrated data.
+
+### 5. Switch
+
+⬜ **not run.** What points at the old environment:
+
+| What | How |
+|---|---|
+| DNS | external-dns publishes the records of `NEW` when its platform comes up. Nothing to do when the two environments have different domains |
+| GitHub sign-in | Each environment has its own OAuth App with its own callback. A new domain needs a new callback, by hand (GitHub has no API for it) |
+| Webhook of the `kruzer-agents` App | One URL per App, set by hand. In T11 it stays on smee until phase 2's T14 |
+| Claude Code | `make mcp-setup ENV=$NEW`, then a new session: `find_service` answers |
+
+### 6. Keep the old one stopped, then destroy it
+
+⬜ **not run.** Stopped, not deleted, for a week: it is the way back.
+
+```sh
+make sleep ENV=$OLD
+```
+
+- **Going back** within that week: `make wake ENV=$OLD`, undo step 2 and step 5. What was written on `NEW` meanwhile stays there.
+- **Destroying it** is Juank's step: `make down ENV=$OLD`. On a cloud provider `make infra-destroy ENV=$OLD CONFIRM=$OLD` also deletes the backups and the budget: only once the backups of `NEW` have been restored once.
+
+## Rebuild an environment
+
+✅ **run** twice on `staging` (GKE plan §17, T7). It deletes the cluster and **every volume with its data**, and creates it again under the same name.
+
+1. If the data matters, take a backup by hand ([Postgres backups](postgres-backups.md)) and wait until it is `completed`. The new cluster's databases start **empty**: bringing the data back is a decision, with its own steps.
+2. `make down ENV=staging`. A sleeping cluster needs `make wake ENV=staging` first.
+3. **By hand**: in Tailscale's admin console (Machines), remove the operator's device, `<cluster>-operator`. `make down` does not remove it.
+4. `caffeinate -i make up ENV=staging`. No secret is loaded by hand: Secret Manager and the Mac keep them.
+5. `make verify ENV=staging`.
+
+If `make up` stops, read the message and run it again: it is idempotent.
+
+### Times, measured on `staging`
+
+2026-12-27, two Spot nodes.
+
+| Step | Time | Notes |
+|---|---|---|
+| `make down` | 16 min 40 s; 16 min 51 s | Nothing of the cluster left in the project |
+| `make up`, first rebuild | 14 min 22 s, then 4 min 37 s | Failed at the portal's Argo CD token: the first certificate did not exist yet (lesson [0051](../lessons/0051-first-certificate-after-bootstrap.md), fixed) |
+| `make up`, second rebuild | 6 min, then 11 min 40 s | Stopped after Terraform: GKE gave no node count yet (lesson [0052](../lessons/0052-gke-node-count-lags.md), fixed) |
+| `make up` with nothing to change | 4 min 18 s | |
+| `make sleep` | 6 min 50 s | 0 nodes, the volumes stay |
+| `make wake` | 3 min 44 s to the nodes, 5 min 43 s to every app healthy | |
+
+So plan about 40 min for a rebuild. **One single `make up` from nothing to the end has not been seen yet.**
+
+## Not solved: two clusters with the same environment name
+
+T11 moves between two **different** environments. Moving `staging` from one provider to another under the same name ([ADR 0022](../decisions/0022-environments-local-staging-prod.md)) has both clusters alive for a while, and today they would collide:
+
+- `~/.kruzer/<env>/` holds one kubeconfig and one contract: the new cluster's would overwrite the old one's.
+- `clusters/<env>/infra.yaml` names one provider, and both Argo CDs would follow the same `clusters/<env>/values.yaml`.
+- Both external-dns would manage the same names. With the same owner ID (the cluster's name) each would undo the other's records; with another one, the new cluster cannot take them while the old one's exist.
+- The backups are in the old provider's bucket, which the new cluster's identity cannot read.
+
+It needs a decision, and an ADR, before the first move of that kind.

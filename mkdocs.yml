@@ -10,6 +10,8 @@ nav:
   - Getting started: getting-started.md
   - Operations: operations.md
   - Postgres backups: operations/postgres-backups.md
+  - Data inventory: operations/data-inventory.md
+  - Cloud migration: operations/cloud-migration.md
   - Configuration: configuration.md
   - Secrets: secrets.md
   - Troubleshooting: troubleshooting.md
