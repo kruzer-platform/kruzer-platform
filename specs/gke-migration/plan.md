@@ -1033,4 +1033,5 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **For T11, waking `local`** to take the dump brings what its freeze left unchecked: the "Local debt" list, `make up ENV=local` and `make verify ENV=local` come first (ADR 0026).
 - **Not solved, for a later move**: two clusters under the same environment name collide in the contract's folder, in `clusters/<env>/`, in the DNS records and in the backup bucket's access. T11 does not meet it: it moves between two environments. It needs a decision before `staging` changes provider.
 - **`qa`**: 16 ✅, 0 ❌.
+- **LiteLLM starts empty on `staging`** (Juank, 2026-12-28, after T10): the Mac's spend history is not migrated and spec criterion 9 is withdrawn. This closes the two points for T11 above: no tables to choose, and `local` is not woken. The history stays in the stopped VM until Juank deletes it, and is lost then. The runbook's freeze and copy steps stay untested.
 - **`docs/operations.md` next to `docs/operations/`** works: mkdocs builds both, and the links between them resolve.

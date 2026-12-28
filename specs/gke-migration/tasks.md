@@ -413,13 +413,13 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
 ## PR 6 — `kruzer-platform` · `infra/gke-cutover`
 
-- [ ] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 9, 11)
+- [ ] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 11; criterion 9 withdrawn on 2026-12-28)
   - **First, before any data matters** (left by T7, Juank, 2026-12-28): `make down ENV=staging`, remove the operator's device from the tailnet, and one `make up ENV=staging` that goes from nothing to every app healthy **in a single run**. If it stops, fix the cause and do it again.
-  - Follow `cloud-migration.md`:
-    - Freeze LiteLLM on the Mac (scale it to 0), then `pg_dump` of `litellm-db` → restore on `staging`.
+  - Follow `cloud-migration.md`, without its steps 2 and 3 (freeze and copy):
+    - No data moves: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so `local` is not woken.
     - Switch the portal (the staging OAuth App is already in use) and run `make mcp-setup ENV=staging`.
     - The `kruzer-agents` App's webhook URL stays on smee until phase 2's T14 (plan §6).
-    - Stop the Multipass VM: `multipass stop kruzer`, kept for one week, deleted by 👤 Juank afterwards.
+    - The Multipass VM is already stopped (2026-12-24) and stays so: kept for one week after the cutover, deleted by 👤 Juank afterwards.
   - Resilience:
     - Delete one node by hand (simulated Spot reclaim).
     - `make sleep` and `make wake`.
@@ -428,7 +428,6 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - Add the Mermaid diagram (plan §12) to `docs/architecture.md`, and update its "Environments", "Expected differences" and "Phase status" sections.
     - Update `docs/getting-started.md` (which environment to use, `ENV=staging`).
   - Verify:
-    - LiteLLM's total spend per key on `staging` equals the Mac's, from `/key/info` or a SQL sum before and after (criterion 9).
     - After the node deletion, `make verify ENV=staging` passes with no manual step, within 15 min, and a row written to Postgres before the deletion is still there (criterion 7).
     - After `make sleep` + `make wake`, `make verify` passes (criterion 11).
     - `multipass list` shows `kruzer` `Stopped`.
@@ -436,5 +435,5 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
 
 - [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
-  - `qa` produces the acceptance table for criteria 1–12 with evidence. Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
+  - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
   - Verify: the acceptance table has no ❌, and 👤 items are listed for Juank. Every lesson in §17 has a file or a reason. 👤 Juank checks the bill matches §3's estimate within 20% after the first full week.

@@ -2,7 +2,7 @@
 
 How to move an environment's platform and data to another cluster or provider. The design does not change: a new infra layer fulfils the contract ([ADR 0001](../decisions/0001-two-layers-with-a-contract.md)), Argo CD deploys the same Git, and only the state in the [data inventory](data-inventory.md) has to be carried.
 
-**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands. Until then each step says what is known:
+**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands it runs. **T11 moves no data**: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so steps 2 and 3 stay drafts for a later move. Until then each step says what is known:
 
 | Mark | Meaning |
 |---|---|
@@ -16,8 +16,8 @@ Names used below: `OLD` is the environment that is left and `NEW` the one that r
 1. Read the [data inventory](data-inventory.md): what moves, what is rebuilt, what starts empty.
 2. Back up the Mac: `make home-backup FILE=<path>` and `make home-restore-test FILE=<path>` ([Operations](../operations.md#backup-of-kruzer)).
 3. `make check-tools ENV=$NEW`, and the provider's login (GKE: `gcloud auth login` and `gcloud auth application-default login`).
-4. `OLD` must be running and healthy. **`local` is stopped**: before waking it, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
-5. Write down the totals to compare at the end (step 4).
+4. If data moves, `OLD` must be running and healthy. **`local` is stopped**, and T11 does not need it. Before waking it for anything else, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
+5. If data moves, write down the totals to compare at the end (step 4).
 
 A new provider also needs its infra layer (`infra/<provider>/`) and its overlay (`clusters/<env>/`) merged first. That is its own project, with its own spec.
 
@@ -52,22 +52,22 @@ To go back: scale it to 1 and remove the annotation.
 
 ⬜ **not run.** There are two ways:
 
-- **A small database** (T11: LiteLLM's): `pg_dump` on `OLD`, restored on `NEW` with LiteLLM stopped there too. Sent from one cluster to the other through a pipe, no copy stays on the Mac.
+- **A small database** (for example LiteLLM's): `pg_dump` on `OLD`, restored on `NEW` with LiteLLM stopped there too. Sent from one cluster to the other through a pipe, no copy stays on the Mac.
 - **A large one, or an `OLD` that no longer answers**: from its last backup in the bucket ([Postgres backups](postgres-backups.md)). The restore into a scratch namespace is ✅ tested; replacing a database in place is ⬜.
 
 ```sh
-# Draft: which tables, and how they meet the rows NEW already has, is decided in T11 (below).
+# Draft: which tables, and how they meet the rows NEW already has, is not decided (below).
 kubectl --kubeconfig ~/.kruzer/$OLD/kubeconfig -n litellm exec litellm-db-1 -c postgres -- pg_dump -Fc -d litellm <tables> \
   | kubectl --kubeconfig ~/.kruzer/$NEW/kubeconfig -n litellm exec -i litellm-db-1 -c postgres -- pg_restore -d litellm <options>
 ```
 
-**Open for T11: the keys are not the same.** Each environment has its own values for the agents' keys ([ADR 0024](../decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)), and LiteLLM identifies a key by the hash of its value. The key sync (`platform/litellm/files/key_sync.py`) deletes a key with a known alias and another value. So a full restore brings keys that the next sync removes, and "the same total per key" has to be compared by alias, not by hash.
+**Open, for the first move of LiteLLM's data: the keys are not the same.** Each environment has its own values for the agents' keys ([ADR 0024](../decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)), and LiteLLM identifies a key by the hash of its value. The key sync (`platform/litellm/files/key_sync.py`) deletes a key with a known alias and another value. So a full restore brings keys that the next sync removes, and "the same total per key" has to be compared by alias, not by hash.
 
 Object storage, when there is any (phase 3): copied bucket to bucket with `rclone`. ⬜
 
 ### 4. Compare
 
-⬜ **not run.** The totals per key on `NEW` equal the ones of `OLD`. Then:
+⬜ **not run.** If data moved, the totals per key on `NEW` equal the ones of `OLD`. Then:
 
 ```sh
 make verify ENV=$NEW
@@ -96,7 +96,7 @@ make sleep ENV=$OLD
 ```
 
 - **Going back** within that week: `make wake ENV=$OLD`, undo step 2 and step 5. What was written on `NEW` meanwhile stays there.
-- **Destroying it** is Juank's step, and there is no way back: `make down ENV=$OLD` deletes its volumes for good (on `local`, the whole VM, which has no backups). Only after the week, with the totals compared (step 4) and a backup of `NEW`, taken after the copy, restored once into a scratch namespace.
+- **Destroying it** is Juank's step, and there is no way back: `make down ENV=$OLD` deletes its volumes for good (on `local`, the whole VM, which has no backups). Only after the week and, if data moved, with the totals compared (step 4) and a backup of `NEW`, taken after the copy, restored once into a scratch namespace. In T11 no data moves: LiteLLM's old spend history is lost with the VM.
 - On a cloud provider, `make infra-destroy ENV=$OLD CONFIRM=$OLD` also deletes the backups and the budget, under the same conditions.
 
 ## Rebuild an environment
