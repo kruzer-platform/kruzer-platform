@@ -388,7 +388,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
 
 T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
-- [ ] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
+- [x] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
   - The backup mechanism chosen in T1 (f), with the `ObjectStore` next to each database (generic CRD; its provider-specific part in `clusters/staging/values.yaml`, amended 2026-12-28), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention. The databases' network policies (T5h) only let them reach the API server: the backup needs the bucket's hosts and the metadata server (Workload Identity) opened there, for the database pods alone.
   - A documented restore procedure.
   - A `make verify` check: the last backup of each cluster is less than 26 h old.
