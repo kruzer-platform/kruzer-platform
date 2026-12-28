@@ -16,8 +16,14 @@ apps_status() {
 # Argo CD polls Git every ~3 min: first wait until the root app has seen the
 # latest commit of the tracked branch, so we don't report success on an old state.
 revision="$(values_cfg '.repo.revision')"
-head="$(git -C "$REPO_ROOT" ls-remote origin "refs/heads/$revision" 2>/dev/null | cut -f1 || true)"
-root_at_head() { [ -z "$head" ] || [ "$(kubectl -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null)" = "$head" ]; }
+head=""
+for _ in 1 2 3; do
+  head="$(git -C "$REPO_ROOT" ls-remote origin "refs/heads/$revision" 2>/dev/null | cut -f1)" && [ -n "$head" ] && break
+  sleep 5
+done
+# Without it, an old state would pass for the current one (lesson 0052).
+[ -n "$head" ] || die "could not read the latest commit of $revision from GitHub: run this again"
+root_at_head() { [ "$(kubectl -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null)" = "$head" ]; }
 
 log "Waiting for every Application to be Synced and Healthy at ${head:0:7} (timeout ${timeout}s)"
 deadline=$((SECONDS + timeout))

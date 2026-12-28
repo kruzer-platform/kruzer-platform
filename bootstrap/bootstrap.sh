@@ -171,14 +171,20 @@ fi
 # --- 7. ExternalSecrets ready ------------------------------------------------------------
 # After a restart ESO may have failed while the backend was sealed and backs off before
 # retrying. The environment is only "up" once every ExternalSecret has synced again.
-if kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1; then
+es_crd="$(kubectl get crd externalsecrets.external-secrets.io --ignore-not-found -o name)" || die "could not ask the cluster for the ExternalSecrets: run make up ENV=$ENV again"
+if [ -n "$es_crd" ]; then
   log "Waiting for every ExternalSecret to be synced"
   es_pending() {
     kubectl get externalsecrets -A -o json | jq -r '.items[]
       | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
       | "\(.metadata.namespace)/\(.metadata.name)"'
   }
-  for _ in $(seq 60); do [ -z "$(es_pending)" ] && break; sleep 5; done
-  [ -z "$(es_pending)" ] || die "ExternalSecrets not synced after 5 min: $(es_pending | tr '\n' ' ')"
+  # A failed read is not "nothing pending" (lesson 0052).
+  left="(could not read them)"
+  for _ in $(seq 60); do
+    if left="$(es_pending)"; then [ -n "$left" ] || break; else left="(could not read them)"; fi
+    sleep 5
+  done
+  [ -z "$left" ] || die "ExternalSecrets not synced after 5 min: $(tr '\n' ' ' <<<"$left")"
   log "All ExternalSecrets synced"
 fi

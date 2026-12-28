@@ -19,6 +19,8 @@ tags: [gke, bootstrap, race, rebuild]
 
 `nodes_wanted` (`infra/gke/gke.sh`) adds the `targetSize` of the pools' instance groups: what `make sleep` changes, known as soon as a pool exists, and the same while a Spot node is being replaced. An empty or failed answer stops the script with its own message.
 
+The same mistake was in two waits of `make up`, found in review and fixed with it: a failed `kubectl` counted as "no ExternalSecret pending" (`bootstrap/bootstrap.sh`), and an unread commit as "the root app is up to date" (`scripts/wait-apps.sh`).
+
 ## Prevention
 
 - The check that the answer is a number, in `nodes_wanted`.
