@@ -4,7 +4,7 @@
 # cluster (VPC, zonal GKE, Spot node pools, static IP, Workload Identity grants). Then it
 # installs our own Cilium (plan §2), waits for the nodes, and writes the contract:
 #   ~/.kruzer/<env>/kubeconfig    DNS endpoint, exec plugin, no static credential (600)
-#   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, tls, publicIP)
+#   ~/.kruzer/<env>/cluster.yaml  non-sensitive cluster facts (domain, tls, publicIP, backup)
 # Idempotent: a second run reports "No changes" for both modules and leaves Cilium alone.
 # shellcheck source=infra/gke/terraform.sh
 source "$(dirname "$0")/terraform.sh"
@@ -48,9 +48,16 @@ k -n kube-system rollout status ds/cilium --timeout=600s >/dev/null
 
 wait_cluster_ready
 
+BACKUP_BUCKET="$(tf foundation output -raw backup_bucket)" || die "cannot read the backup_bucket output of the foundation module"
+[[ "$BACKUP_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || die "the foundation module's backup_bucket output is not a bucket name"
+CLUSTER_ID="$(gcloud container clusters describe "$CLUSTER" --zone "$ZONE" --project "$PROJECT" --format='value(id)')" || die "could not read the ID of $CLUSTER"
+[[ "$CLUSTER_ID" =~ ^[0-9a-f]{64}$ ]] || die "the ID of $CLUSTER is not what GKE gives (64 hex digits)"
+
 # Contract, part 2: non-sensitive cluster facts for the platform layer. tls: the platform
 # serves HTTPS with real certificates (plan §6); ingressIP is empty: no wildcard IP to name.
 # publicIP: the reserved static IP of the only public entrypoint (webhooks, plan §6).
+# backup: the bucket, and this cluster's own ID, new each time it is created: the databases
+# archive under it, so a new cluster never writes over an older one's backups (ADR 0030).
 # gcp: where the Secret Manager store authenticates (Workload Identity, plan §7), all from infra.yaml.
 contract="# Written by infra/gke/up.sh. Do not edit: it is regenerated on every run.
 provider: gke
@@ -62,7 +69,10 @@ tls: true
 gcp:
   project: $PROJECT
   location: $ZONE
-  cluster: $CLUSTER"
+  cluster: $CLUSTER
+backup:
+  destination: gs://$BACKUP_BUCKET
+  clusterId: \"${CLUSTER_ID:0:12}\""
 [ "$(cat "$CLUSTER_FILE" 2>/dev/null)" = "$contract" ] || printf '%s\n' "$contract" > "$CLUSTER_FILE"
 
 log "Cluster ready: $CLUSTER ($ZONE)"

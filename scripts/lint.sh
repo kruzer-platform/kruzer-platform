@@ -273,6 +273,8 @@ if [ -f scripts/render.sh ]; then
     more="$(helm template root "$charts/apps" -f "$all_on" --skip-schema-validation \
           --set cluster.domain=lint.invalid --set cluster.ingressIP=192.0.2.10 --set cluster.publicIP=192.0.2.20 --set cluster.tls=true \
           --set cluster.gcp.project=lint-project --set cluster.gcp.location=lint-location-a --set cluster.gcp.cluster=lint-cluster \
+          --set cluster.backup.destination=gs://lint --set-string cluster.backup.clusterId=0 \
+          --set components.cnpgBarmanPlugin.credentials.lint=true --set components.cnpgBarmanPlugin.egress.lint=true \
         | yq ea -r 'select(.kind == "Application") | .metadata.name' | grep -vx -- '---')" || { apps_ok=0; break; }
     app_names="$app_names"$'\n'"$more"
   done
@@ -526,6 +528,7 @@ high platform/backstage/resources/templates/rbac.yaml
 high platform/service-project/templates/project.yaml
 high platform/litellm/templates/network-policies.yaml
 high platform/cloudnative-pg/resources/templates/network-policy.yaml
+high platform/cnpg-barman-plugin/templates/admission.yaml
 high platform/agents/templates/runtime-network-policy.yaml
 high platform/monitoring/manifests/network-policy.yaml
 high apps/templates/services.yaml

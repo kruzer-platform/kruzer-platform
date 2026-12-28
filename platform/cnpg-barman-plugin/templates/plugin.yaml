@@ -1,0 +1,101 @@
+# Upstream's Deployment, Service and certificates. Changed: the sidecar's image is a plain
+# variable instead of a Secret, the log level, and the resources.
+apiVersion: v1
+kind: Service
+metadata:
+  name: barman-cloud
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: barman-cloud
+    cnpg.io/pluginName: barman-cloud.cloudnative-pg.io   # how the operator finds it
+  annotations:
+    cnpg.io/pluginClientSecret: barman-cloud-client-tls
+    cnpg.io/pluginServerSecret: barman-cloud-server-tls
+    cnpg.io/pluginPort: "9090"
+spec:
+  selector: { app: barman-cloud }
+  ports:
+    - { port: 9090, protocol: TCP, targetPort: 9090 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: barman-cloud
+  namespace: {{ .Release.Namespace }}
+  labels: { app: barman-cloud }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: barman-cloud }
+  template:
+    metadata:
+      labels: { app: barman-cloud }
+    spec:
+      serviceAccountName: plugin-barman-cloud
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: barman-cloud
+          image: {{ .Values.image }}
+          args:
+            - operator
+            - --server-cert=/server/tls.crt
+            - --server-key=/server/tls.key
+            - --client-cert=/client/tls.crt
+            - --server-address=:9090
+            - --leader-elect
+            - --log-level=info
+          env:
+            - { name: SIDECAR_IMAGE, value: {{ .Values.sidecarImage | quote }} }
+          ports:
+            - { containerPort: 9090, protocol: TCP }
+          readinessProbe:
+            tcpSocket: { port: 9090 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: server, mountPath: /server }
+            - { name: client, mountPath: /client }
+      volumes:
+        - { name: server, secret: { secretName: barman-cloud-server-tls } }
+        - { name: client, secret: { secretName: barman-cloud-client-tls } }
+---
+# mTLS between the operator and the plugin.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: selfsigned-issuer
+  namespace: {{ .Release.Namespace }}
+spec:
+  selfSigned: {}
+{{- range $name := list "client" "server" }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: barman-cloud-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  secretName: barman-cloud-{{ $name }}-tls
+  commonName: {{ eq $name "server" | ternary "barman-cloud" "barman-cloud-client" }}
+  {{- if eq $name "server" }}
+  dnsNames: [barman-cloud]
+  {{- end }}
+  duration: 2160h
+  renewBefore: 360h
+  isCA: false
+  usages: [{{ $name }} auth]
+  issuerRef: { group: cert-manager.io, kind: Issuer, name: selfsigned-issuer }
+{{- end }}

@@ -57,3 +57,27 @@ syncPolicy:
       factor: 2
       maxDuration: 3m
 {{- end -}}
+
+{{/*
+The backup of one database (ADR 0030): nothing where the plugin is off. Each cluster archives
+under its own ID, which the infra contract brings: a new cluster never finds another's WAL in
+its path, and the old backups stay for a restore. A database created again in the same cluster
+needs a new backupGeneration in clusters/<env>/values.yaml.
+Usage: include "apps.backup" (dict "root" $ "component" . "namespace" "litellm" "database" "litellm-db")
+*/}}
+{{- define "apps.backup" -}}
+{{- with .root.Values.components.cnpgBarmanPlugin }}
+{{- if .enabled }}
+{{- $contract := $.root.Values.cluster.backup | default dict }}
+{{- $id := required "cluster.backup.clusterId is required for backups (injected by bootstrap from the infra contract: run make up)" $contract.clusterId }}
+{{- $generation := $.component.backupGeneration }}
+backup:
+  destinationPath: {{ printf "%s/%s/" (required "cluster.backup.destination is required for backups" $contract.destination) $.namespace | quote }}
+  serverName: {{ printf "%s-%s%s" $.database $id (ternary (printf "-g%v" $generation) "" (not (empty $generation))) | quote }}
+  credentials:
+    {{- toYaml (required "components.cnpgBarmanPlugin.credentials is required" .credentials) | nindent 4 }}
+  egress:
+    {{- toYaml (required "components.cnpgBarmanPlugin.egress is required" .egress) | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end -}}

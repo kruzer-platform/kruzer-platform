@@ -101,7 +101,8 @@ for env_dir in clusters/*/; do
   helm template root apps -f "$values" --skip-schema-validation \
     --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" \
     --set "cluster.publicIP=$public_ip" --set "cluster.tls=$tls" \
-    --set "cluster.gcp.project=lint-project" --set "cluster.gcp.location=lint-location-a" --set "cluster.gcp.cluster=lint-cluster" > "$root"
+    --set "cluster.gcp.project=lint-project" --set "cluster.gcp.location=lint-location-a" --set "cluster.gcp.cluster=lint-cluster" \
+    --set "cluster.backup.destination=gs://lint-bucket" --set-string "cluster.backup.clusterId=0123456789ab" > "$root"
   cat "$root"; echo "---"
 
   # One line per Application: its name.

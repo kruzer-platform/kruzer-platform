@@ -1,0 +1,7 @@
+# The Barman Cloud plugin of CloudNativePG (GKE plan §11, ADR 0030). The templates are upstream's
+# manifest.yaml of this release, cut down: the diff to look at when it is upgraded is in
+# templates/plugin.yaml and templates/rbac.yaml; templates/crd.yaml is copied as it is.
+# https://github.com/cloudnative-pg/plugin-barman-cloud/releases/tag/v0.16.0
+image: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0
+# What it adds to every database pod with a backup.
+sidecarImage: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0

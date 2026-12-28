@@ -111,6 +111,7 @@ step_root_app() {
   log "Applying root app (env=$ENV, domain=$DOMAIN, revision=$REVISION)"
   REPO_URL="$REPO_URL" REVISION="$REVISION" VALUES_FILE="../clusters/$ENV/values.yaml" \
   DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" PUBLIC_IP="$PUBLIC_IP" TLS="$TLS" GCP="$(yq -o=json -I=0 '.gcp // {}' "$CLUSTER_FILE")" \
+  BACKUP="$(yq -o=json -I=0 '.backup // {}' "$CLUSTER_FILE")" \
     yq '.spec.source.repoURL = strenv(REPO_URL)
         | .spec.source.targetRevision = strenv(REVISION)
         | .spec.source.helm.valueFiles = [strenv(VALUES_FILE)]
@@ -118,7 +119,8 @@ step_root_app() {
         | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)
         | .spec.source.helm.valuesObject.cluster.publicIP = strenv(PUBLIC_IP)
         | .spec.source.helm.valuesObject.cluster.tls = (strenv(TLS) == "true")
-        | .spec.source.helm.valuesObject.cluster.gcp = (strenv(GCP) | from_json)' \
+        | .spec.source.helm.valuesObject.cluster.gcp = (strenv(GCP) | from_json)
+        | .spec.source.helm.valuesObject.cluster.backup = (strenv(BACKUP) | from_json)' \
       "$REPO_ROOT/bootstrap/root-app.yaml" \
     | kubectl apply --server-side --force-conflicts --field-manager=kruzer-bootstrap -f - >/dev/null
 }

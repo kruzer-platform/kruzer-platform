@@ -25,6 +25,8 @@ Operators act on a service's objects with their own identity (ADR 0029):
   token, another namespace's pods, or any address through relabelings. So a ServiceMonitor only
   has the fields listed here; a new one is added on purpose. Its answer can still redirect
   Prometheus (a GET without credentials, whose answer the service does not see): ADR 0029.
+- The backup plugin writes a Role for whoever has an ObjectStore, so a service has none until one
+  needs backups (ADR 0030).
 */}}
 {{- $label := .Values.serviceLabel }}
 {{- $tracking := "argocd.argoproj.io/tracking-id" }}
@@ -76,6 +78,9 @@ Operators act on a service's objects with their own identity (ADR 0029):
       "expression" "request.resource.resource != 'externalsecrets' || (object.spec.?secretStoreRef.?kind.orValue('') == 'ClusterSecretStore' && object.spec.?secretStoreRef.?name.orValue('') in ['service-secrets', 'shared-secrets'])")
     (dict "message" "a service's ExternalSecret has no sourceRef: no other store and no generator"
       "expression" "request.resource.resource != 'externalsecrets' || (object.spec.?data.orValue([]).all(d, !has(d.sourceRef)) && object.spec.?dataFrom.orValue([]).all(d, !has(d.sourceRef)))")))
+  (dict "name" "service-backups" "groups" (list "barmancloud.cnpg.io") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
+    (dict "message" "a service brings no ObjectStore: backups are the platform's"
+      "expression" "false")))
   (dict "name" "service-monitoring" "groups" (list "monitoring.coreos.com") "resources" (list "*") "scope" "Namespaced" "all" false "validations" (list
     (dict "message" "a service brings only ServiceMonitors and PrometheusRules"
       "expression" "request.resource.resource in ['servicemonitors', 'prometheusrules']")

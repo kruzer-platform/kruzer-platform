@@ -1,0 +1,64 @@
+# Upstream's rights without the ones it does not use (ADR 0030): it asked to read, create and
+# delete every Secret of the cluster, and to change any ObjectStore, which says where a database
+# is copied to. Kubernetes lets it grant only what it holds, so it cannot give a database
+# rights on Secrets either.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plugin-barman-cloud
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: barman-plugin-leader-election-role
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: barman-plugin-leader-election-rolebinding
+  namespace: {{ .Release.Namespace }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: barman-plugin-leader-election-role }
+subjects:
+  - { kind: ServiceAccount, name: plugin-barman-cloud, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: plugin-barman-cloud
+rules:
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores]
+    verbs: [get, list, watch]
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores/finalizers]
+    verbs: [update]
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores/status]
+    verbs: [get, patch, update]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [get, list, watch]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters/finalizers]
+    verbs: [update]
+  # One Role and RoleBinding per database, for its ObjectStore (templates/admission.yaml).
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings, roles]
+    verbs: [create, get, list, patch, update, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: plugin-barman-cloud-binding
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: plugin-barman-cloud }
+subjects:
+  - { kind: ServiceAccount, name: plugin-barman-cloud, namespace: {{ .Release.Namespace }} }

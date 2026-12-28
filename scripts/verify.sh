@@ -348,6 +348,49 @@ if [ "$(values_cfg '.components.cloudnativePg.enabled')" = true ]; then
   [ "$(values_cfg '.components.cloudnativePg.enablePDB' 2>/dev/null)" != false ] || check "no database has a PodDisruptionBudget (make sleep can drain the nodes)" cnpg_no_pdb 12
 fi
 
+# --- Backups of the databases (GKE T9, ADR 0030) -------------------------------------
+# What the cluster shows. The backups themselves are read from the bucket: infra/<provider>/verify.sh.
+backups_on() { [ "$(values_cfg '.components.cnpgBarmanPlugin.enabled' 2>/dev/null)" = true ]; }
+if backups_on; then
+  BK_DBS="litellm/litellm-db/litellm-secrets backstage/portal-db/backstage-secrets"   # <namespace>/<database>/<a Secret it must not read>
+  bk_can() { kubectl auth can-i "$@" 2>/dev/null; }   # prints yes or no; no also exits 1
+  bk_plugin() { kubectl -n cnpg-system rollout status deploy/barman-cloud --timeout=5s && [ "$(app_status cnpg-barman-plugin)" = Synced/Healthy ]; }
+  # Asked to the API server, not read from the Roles. The yes of the first line is the control:
+  # a database reads the Secret of its own password.
+  bk_secrets() {
+    local d ns db other as v sa=system:serviceaccount:cnpg-system:plugin-barman-cloud
+    for d in $BK_DBS; do
+      IFS=/ read -r ns db other <<<"$d"
+      as="system:serviceaccount:$ns:$db"
+      kubectl -n "$ns" get "secret/$other" -o name || return 1
+      kubectl -n "$ns" get role "$db-barman-cloud" -o name || return 1
+      [ "$(bk_can get "secret/$db-credentials" -n "$ns" --as="$as")" = yes ] || return 1
+      [ "$(bk_can get "objectstores.barmancloud.cnpg.io/$db" -n "$ns" --as="$as")" = yes ] || return 1
+      [ "$(bk_can get "secret/$other" -n "$ns" --as="$as")" = no ] || return 1
+      for v in get list watch; do [ "$(bk_can "$v" secrets -n "$ns" --as="$as")" = no ] || return 1; done
+    done
+    [ "$(bk_can list objectstores.barmancloud.cnpg.io -A --as="$sa")" = yes ] || return 1
+    for v in get list watch create delete; do [ "$(bk_can "$v" secrets -n litellm --as="$sa")" = no ] || return 1; done
+  }
+  # From Postgres itself: it has archived, its last try did not fail, and nothing has waited 15
+  # min (a hung archiver counts no failure). Unarchived WAL stays on the volume and fills it.
+  bk_archiving() {
+    local d ns db other out
+    for d in $BK_DBS; do
+      IFS=/ read -r ns db other <<<"$d"
+      out="$(kubectl -n "$ns" exec "$db-1" -c postgres -- psql -tAc "select archived_count > 0
+        and coalesce(last_failed_time < last_archived_time, true)
+        and not exists (select 1 from pg_ls_archive_statusdir() where name like '%.ready' and modification < now() - interval '15 min')
+        from pg_stat_archiver")" || return 1
+      [ "$out" = t ] || return 1
+    done
+  }
+  echo "Backups of the databases"
+  check "the Barman Cloud plugin is ready" bk_plugin 12
+  check "neither the plugin nor a database reads other Secrets" bk_secrets 2
+  check "both databases archive their WAL" bk_archiving 12
+fi
+
 # --- ClusterSecretStore (T13) -----------------------------------------------------
 if [ "$(values_cfg '.components.secretStores.enabled')" = true ]; then
   backend="$(values_cfg '.components.secretStores.backend')"
@@ -1108,10 +1151,18 @@ if pn_on litellm || pn_on backstage; then
   pn_litellm_in()  { pn_closed litellm.litellm.svc 4000 && pn_closed litellm-db-rw.litellm.svc 5432; }
   pn_portal_in()   { pn_closed backstage.backstage.svc 7007 && pn_closed portal-db-rw.backstage.svc 5432; }
   pn_operator_in() { pn_closed cnpg-webhook-service.cnpg-system.svc 443; }
-  # A database pod: the API server answers, the internet and the metadata server do not.
+  # A database pod: the API server answers and the internet does not. The bucket's host and the
+  # metadata server answer only where there are backups (ADR 0030).
   pn_db_out() {
+    local host want=closed
+    if backups_on; then
+      want=open
+      host="$(values_cfg '.components.cnpgBarmanPlugin.egress.hosts[0]')" || return 1
+      [ "$(pn_try "$1" "$2" "$host" 443)" = open ] || return 1
+      [ "$(pn_try "$1" "$2" example.com 443)" = error ] || return 1   # the name does not resolve
+    fi
     [ "$(pn_try "$1" "$2" kubernetes.default.svc 443)" = open ] &&
-      [ "$(pn_try "$1" "$2" 1.1.1.1 443)" = closed ] && [ "$(pn_try "$1" "$2" 169.254.169.254 80)" = closed ]
+      [ "$(pn_try "$1" "$2" 1.1.1.1 443)" = closed ] && [ "$(pn_try "$1" "$2" 169.254.169.254 80)" = "$want" ]
   }
   # From inside the two apps: their own outside host answers; another name does not resolve,
   # and an address or the metadata server times out (local may have no metadata server: there
@@ -1161,8 +1212,8 @@ Promise.all([t("api.github.com", 443), t("example.com", 443), t("1.1.1.1", 443),
   else
     fail "the network probe's pod did not start in $PN_NS"
   fi
-  ! pn_on litellm   || check "LiteLLM reaches only Anthropic's API, and its database nothing outside" pn_litellm_out 2
-  ! pn_on backstage || check "the portal reaches only GitHub, and its database nothing outside" pn_portal_out 2
+  ! pn_on litellm   || check "LiteLLM reaches only Anthropic's API, and its database nothing outside but its backups' host" pn_litellm_out 2
+  ! pn_on backstage || check "the portal reaches only GitHub, and its database nothing outside but its backups' host" pn_portal_out 2
   check "every pod of litellm, backstage and cnpg-system has a policy in both directions" pn_enforced 2
   kubectl delete namespace "$PN_NS" --wait=false >/dev/null 2>&1 || true
 fi
@@ -1272,6 +1323,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         {group: "traefik.io", kind: "*"}, {group: "traefik.containo.us", kind: "*"}, {group: "networking.k8s.io", kind: "NetworkPolicy"},
         {group: "cilium.io", kind: "*"}, {group: "gateway.networking.k8s.io", kind: "*"},
         {group: "external-secrets.io", kind: "SecretStore"}, {group: "external-secrets.io", kind: "PushSecret"}, {group: "generators.external-secrets.io", kind: "*"},
+        {group: "barmancloud.cnpg.io", kind: "*"},
         {group: "", kind: "Endpoints"}, {group: "discovery.k8s.io", kind: "EndpointSlice"}]
         + ("Alertmanager AlertmanagerConfig PodMonitor Probe Prometheus PrometheusAgent ScrapeConfig ThanosRuler" | split(" ") | map({group: "monitoring.coreos.com", kind: .}));
       def common: (refused - .spec.namespaceResourceBlacklist) == [] and .spec.clusterResourceWhitelist == [{group: "", kind: "Namespace"}];
@@ -1369,6 +1421,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         "request.resource.group == 'external-secrets.io' && request.resource.resource == 'externalsecrets'" \
         "request.resource.resource != 'externalsecrets' || (object.spec.?secretStoreRef.?kind.orValue('') == 'ClusterSecretStore' && object.spec.?secretStoreRef.?name.orValue('') in ['service-secrets', 'shared-secrets'])" \
         "request.resource.resource != 'externalsecrets' || (object.spec.?data.orValue([]).all(d, !has(d.sourceRef)) && object.spec.?dataFrom.orValue([]).all(d, !has(d.sourceRef)))" &&
+      adm_bound service-backups services "$(adm_rule barmancloud.cnpg.io '"CREATE","UPDATE"' '*' Namespaced)" "false" &&
       adm_bound service-monitoring services "$(adm_rule monitoring.coreos.com '"CREATE","UPDATE"' '*' Namespaced)" \
         "request.resource.resource in ['servicemonitors', 'prometheusrules']" \
         "request.resource.resource != 'servicemonitors' || object.spec.all(k, k in ['selector', 'endpoints'])" \
@@ -1393,6 +1446,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
     adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with .)" || return 1
     adm_probe admitted ExternalSecret "$es" x '{}' "$(es_with '.secretStoreRef.name = "shared-secrets"')" || return 1
     [ "$(values_cfg '.components.monitoring.enabled')" = true ] || return 0
+    ! backups_on || adm_probe service-backups ObjectStore barmancloud.cnpg.io/v1 x '{}' '{"configuration":{"destinationPath":"gs://x/","googleCredentials":{"gkeEnvironment":true}}}' | grep -F 'brings no ObjectStore' || return 1
     adm_probe "$m" PodMonitor "$mon" x '{}' "{$sel,\"podMetricsEndpoints\":[{\"port\":\"http\"}]}" | grep -F 'only ServiceMonitors and PrometheusRules' || return 1
     adm_probe "$m" ServiceMonitor "$mon" x '{}' "{$sel,\"namespaceSelector\":{\"any\":true},\"endpoints\":[{\"port\":\"http\"}]}" | grep -F 'only has selector and endpoints' || return 1
     for v in '"bearerTokenFile":"/x"' '"tlsConfig":{"caFile":"/x"}' '"relabelings":[{"targetLabel":"__address__","replacement":"x:80"}]'; do
@@ -1406,7 +1460,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   svc_operators_leftovers() {
     local services kinds
     services="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
-    kinds="$(for g in external-secrets.io generators.external-secrets.io monitoring.coreos.com; do kubectl api-resources --api-group="$g" --namespaced -o name || exit 1; done | paste -sd, -)" || return 1
+    kinds="$(for g in external-secrets.io generators.external-secrets.io monitoring.coreos.com $(! backups_on || echo barmancloud.cnpg.io); do kubectl api-resources --api-group="$g" --namespaced -o name || exit 1; done | paste -sd, -)" || return 1
     [[ "$kinds" == *secretstores.external-secrets.io* ]] || return 1
     kubectl get "$kinds" -A -o json | jq -e --argjson s "$services" '
       [.items[] | select(.metadata.namespace as $n | $s | index($n)) | select(

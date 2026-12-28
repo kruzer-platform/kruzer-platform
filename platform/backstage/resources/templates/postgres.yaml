@@ -22,3 +22,46 @@ spec:
         name: portal-db-credentials
       postInitSQL:
         - ALTER ROLE backstage CREATEDB
+{{- with .Values.backup }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      enabled: true
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: portal-db
+        serverName: {{ .serverName | quote }}
+---
+# Where its backups and WAL go (ADR 0030): this namespace's prefix of the bucket, the only one its
+# ServiceAccount may write. Restore: docs/operations/postgres-backups.md.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: portal-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  retentionPolicy: 7d
+  configuration:
+    destinationPath: {{ .destinationPath | quote }}
+    {{- toYaml .credentials | nindent 4 }}
+    wal: { compression: gzip }
+    data: { compression: gzip }
+  instanceSidecarConfiguration:
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 384Mi }
+---
+# Every day at 06:00 UTC, and once when it is created. After a make sleep, the operator runs the
+# one it missed.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: portal-db-daily
+spec:
+  schedule: "0 0 6 * * *"   # the first field is the seconds
+  immediate: true
+  backupOwnerReference: self
+  cluster: { name: portal-db }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
+{{- end }}

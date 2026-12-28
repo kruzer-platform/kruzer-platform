@@ -1,7 +1,7 @@
 {{- with .Values.components.cloudnativePg }}
 {{- if .enabled }}
 # CloudNativePG operator (plan §3, §11): manages the Postgres clusters of the platform
-# (Backstage's first, wave 2). The foundation of "Postgres as a platform service".
+# (Backstage's first, wave 3). The foundation of "Postgres as a platform service".
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

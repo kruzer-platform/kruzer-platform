@@ -76,7 +76,8 @@ spec:
       toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
 ---
 # The database, its initdb Job included. Its instances report to the API server; the operator
-# asks them on 8000. T9's backups will need the bucket's hosts here.
+# asks them on 8000. Where there are backups, it alone reaches the bucket's host and the metadata
+# server, which gives it its own token (ADR 0030). The host serves every bucket of the provider.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -100,3 +101,23 @@ spec:
     - toEndpoints:
         - matchLabels: { cnpg.io/cluster: litellm-db }
       toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
+    {{- with .Values.backup }}
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules:
+            dns:
+              {{- range .egress.hosts }}
+              - matchName: {{ . }}
+              {{- end }}
+    - toFQDNs:
+        {{- range .egress.hosts }}
+        - matchName: {{ . }}
+        {{- end }}
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
+    {{- with .egress.metadataServer }}
+    - toCIDR: [{{ . }}]
+      toPorts: [{ ports: [{ port: "80", protocol: TCP }] }]
+    {{- end }}
+    {{- end }}

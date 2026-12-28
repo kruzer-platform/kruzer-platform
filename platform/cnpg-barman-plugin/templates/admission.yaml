@@ -1,0 +1,38 @@
+# The Role the plugin makes for each database names the Secrets of its ObjectStore. With Workload
+# Identity there are none, and in RBAC an empty list of names means every Secret of the namespace
+# (lesson 0054): LiteLLM's database would read the Anthropic key. This takes that rule out. Without
+# it the plugin's Role is refused, because the plugin holds no right on Secrets (rbac.yaml).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: barman-plugin-roles
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"   # before the plugin writes its first Role
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [roles]
+        scope: Namespaced
+  matchConditions:
+    - name: written-by-the-plugin
+      expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:plugin-barman-cloud'"
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [JSONPatch{op: "add", path: "/rules", value: object.?rules.orValue([]).filter(r,
+          !("secrets" in r.?resources.orValue([]) && r.?resourceNames.orValue([]).size() == 0))}]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: barman-plugin-roles
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: barman-plugin-roles

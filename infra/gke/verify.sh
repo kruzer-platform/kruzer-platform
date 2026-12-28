@@ -99,6 +99,57 @@ else
   pass "no project-level role for any ServiceAccount of the cluster (nor the principalSet), and none that reads secrets for a service account"
 fi
 
+echo "  Postgres backups"
+# Read from the bucket, not from what the cluster says about them: a backup that is not there
+# cannot be restored. For each database of backupWriters, the newest finished backup under the
+# path its Cluster archives to now. Its age is the time it ended. After make wake the operator
+# runs the one it missed, so this waits up to 2 min for it.
+BACKUP_MAX_AGE_H=26
+BUCKET="$(cluster_cfg '.backup.destination')" || BUCKET=""
+backup_age() {   # backup_age <namespace> <database>: hours since its newest backup, or a reason
+  local server infos
+  server="$(k -n "$1" get clusters.postgresql.cnpg.io "$2" -o json | jq -er '.spec.plugins[]? | select(.name == "barman-cloud.cloudnative-pg.io" and .isWALArchiver) | .parameters.serverName')" \
+    || { echo "its Cluster does not archive through the plugin"; return 1; }
+  infos="$(gcloud storage cat "$BUCKET/$1/$server/base/*/backup.info" 2>/dev/null)" || { echo "no backup under $1/$server"; return 1; }
+  # One backup.info per backup, key=value lines; only these two keys are read.
+  awk -F= '$1 == "status" { s = $2 } $1 == "end_time" { e = $2 }
+           /^backup_label=/ { if (NR > 1 && s == "DONE") print e; s = ""; e = "" } END { if (s == "DONE") print e }' <<<"$infos" \
+    | sort -u | jq -Rser '[split("\n")[] | select(test("^[0-9-]{10} [0-9:]{8}(\\.[0-9]+)?\\+00:00$")) | .[0:19] | strptime("%Y-%m-%d %H:%M:%S") | mktime] | max
+        | if . == null then error("none") else ((now - .) / 360 | floor / 10) end' 2>/dev/null \
+    || { echo "no finished backup under $1/$server"; return 1; }
+}
+for writer in $(infra_cfg '.backupWriters[]'); do
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if age="$(backup_age "${writer%%/*}" "${writer##*/}")"; then
+      if jq -en --argjson a "$age" --argjson m "$BACKUP_MAX_AGE_H" '$a >= 0 and $a < $m' >/dev/null; then
+        pass "the last backup of $writer in the bucket is less than $BACKUP_MAX_AGE_H h old ($age h)"; continue 2
+      fi
+      age="$age h old, the limit is $BACKUP_MAX_AGE_H"
+    fi
+    [ "$try" = 12 ] || sleep 10
+  done
+  fail "the last backup of $writer: $age"
+done
+
+# Who may use the bucket, as Google has it: each database its own prefix, and nobody else. A
+# restore into another namespace is given a grant for a while (docs/operations/postgres-backups.md):
+# one left behind shows here, expired or not. project*:… are Google's own defaults.
+if ! policy="$(gcloud storage buckets get-iam-policy "$BUCKET" --format=json)" || ! [[ "$number" =~ ^[0-9]+$ ]]; then
+  fail "could not read the backup bucket's IAM policy"
+else
+  extra="$(jq -r --arg p "principal://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$WI_POOL/subject" --arg b "${BUCKET#gs://}" --arg project "$PROJECT" --argjson w "$(infra_cfg '.backupWriters' | yq -o json -I0)" '
+    ([$w[] | split("/") as [$ns, $sa] | "\($p)/ns/\($ns)/sa/\($sa)" as $m
+      | "roles/storage.legacyBucketReader \($m) ", "roles/storage.objectUser \($m) resource.name.startsWith(\"projects/_/buckets/\($b)/objects/\($ns)/\")"]) as $want
+    | ([.bindings[] | .role as $r | (.condition.expression // "") as $c | .members[] | "\($r) \(.) \($c)"
+        | select(test("^roles/storage\\.legacy(Bucket|Object)(Owner|Reader) project(Owner|Editor|Viewer):" + $project + " $") | not)]) as $have
+    | (($have - $want | map("extra: " + .)) + ($want - $have | map("missing: " + .))) | join("; ")' <<<"$policy")" || extra="unreadable policy"
+  if [ -z "$extra" ]; then
+    pass "only the databases may use the backup bucket, each its own prefix"
+  else
+    fail "the backup bucket's IAM policy is not the expected one: $extra"
+  fi
+fi
+
 echo "  Google Cloud project"
 # GitHub's hook addresses are the only ones the public load balancer lets in (plan §6). They
 # change now and then: the fix is loadBalancerSourceRanges in clusters/<env>/overrides/traefik.yaml.
