@@ -35,7 +35,7 @@ For the CNI: GKE's Dataplane V2, or **our own Cilium** ([0003](0003-cilium-cni.m
 - **Its API answers only on GKE's DNS-based endpoint**, where IAM decides who enters. The kubeconfig holds no credential.
 - **The infra layer is Terraform** (`infra/gke/`), for this provider and the next ones, with the state in our own bucket and an exact `required_version`.
   - **Why**: it is the industry standard, with the most documentation, examples and modules, and it is free for our own infrastructure.
-  - **The exception it needs**: since 1.6 its licence (BSL 1.1) is not open source. It only restricts products that compete with HashiCorp's, and Kruzer is not one. HCP Terraform is not used.
+  - **The exception it needs**: since 1.6 its licence (BSL 1.1) is not open source. It only restricts products that compete with HashiCorp's. Accepted while Kruzer is not commercial: if that changes, this is reviewed. HCP Terraform is not used.
   - **The way back** is OpenTofu, which reads the same HCL and providers, as long as no Terraform-only feature is used.
 - **Two modules**: the *foundation* (backup bucket, budget, Secret Manager's secrets) outlives the *cluster*. `make down` destroys only the second.
 - **Portability**: a provider is only an infra layer that fulfils the contract. State lives only in CloudNativePG Postgres or S3-compatible object storage. Secrets are not state that has to move, because their source is the Mac ([0024](0024-secrets-source-on-the-mac-backend-per-environment.md)).

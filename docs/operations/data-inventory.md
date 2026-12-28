@@ -32,7 +32,7 @@ Not lost with a cluster, but part of a move to another provider.
 | Terraform state bucket | What Terraform created. No make target deletes it | The resources have to be imported or deleted by hand |
 | Secret Manager (`staging`) | Copies of the secrets | `make up` loads them again from the Mac |
 | GitHub | Every repo (this one deploys the platform), the Apps, the rulesets | Outside this inventory |
-| GHCR | Every image. Outside any cloud, so a move does not touch it | CI builds the images again from the repos |
+| GHCR | Every image of ours. Outside any cloud, so a move does not touch it | CI builds the images again from the repos |
 
 ## What holds nothing worth keeping
 
@@ -40,6 +40,7 @@ Not lost with a cluster, but part of a move to another provider.
 - **Grafana**: no volume. A dashboard made in its UI is lost when its pod restarts; to keep it, it goes in Git.
 - **Alertmanager**: no volume. Its silences are lost when its pod restarts.
 - **The TLS certificate**: issued again by cert-manager on a new cluster.
+- **Tailscale's devices**: their identity is in Secrets of the cluster; a new cluster registers new ones.
 - **`kruzer-agent-runtime` and the services**: none has a volume today.
 
 ## Not here yet

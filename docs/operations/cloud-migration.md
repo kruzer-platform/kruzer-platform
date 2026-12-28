@@ -13,11 +13,11 @@ Names used below: `OLD` is the environment that is left and `NEW` the one that r
 
 ## Before starting
 
-1. ⬜ Read the [data inventory](data-inventory.md): what moves, what is rebuilt, what starts empty.
-2. ⬜ Back up the Mac: `make home-backup FILE=<path>` and `make home-restore-test FILE=<path>` ([Operations](../operations.md#backup-of-kruzer)).
-3. ⬜ `make check-tools ENV=$NEW`, and the provider's login (GKE: `gcloud auth login` and `gcloud auth application-default login`).
-4. ⬜ `OLD` must be running and healthy. **`local` is stopped**: before waking it, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
-5. ⬜ Write down the totals to compare at the end (step 4).
+1. Read the [data inventory](data-inventory.md): what moves, what is rebuilt, what starts empty.
+2. Back up the Mac: `make home-backup FILE=<path>` and `make home-restore-test FILE=<path>` ([Operations](../operations.md#backup-of-kruzer)).
+3. `make check-tools ENV=$NEW`, and the provider's login (GKE: `gcloud auth login` and `gcloud auth application-default login`).
+4. `OLD` must be running and healthy. **`local` is stopped**: before waking it, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
+5. Write down the totals to compare at the end (step 4).
 
 A new provider also needs its infra layer (`infra/<provider>/`) and its overlay (`clusters/<env>/`) merged first. That is its own project, with its own spec.
 
@@ -96,13 +96,14 @@ make sleep ENV=$OLD
 ```
 
 - **Going back** within that week: `make wake ENV=$OLD`, undo step 2 and step 5. What was written on `NEW` meanwhile stays there.
-- **Destroying it** is Juank's step: `make down ENV=$OLD`. On a cloud provider `make infra-destroy ENV=$OLD CONFIRM=$OLD` also deletes the backups and the budget: only once the backups of `NEW` have been restored once.
+- **Destroying it** is Juank's step, and there is no way back: `make down ENV=$OLD` deletes its volumes for good (on `local`, the whole VM, which has no backups). Only after the week, with the totals compared (step 4) and a backup of `NEW`, taken after the copy, restored once into a scratch namespace.
+- On a cloud provider, `make infra-destroy ENV=$OLD CONFIRM=$OLD` also deletes the backups and the budget, under the same conditions.
 
 ## Rebuild an environment
 
 ✅ **run** twice on `staging` (GKE plan §17, T7). It deletes the cluster and **every volume with its data**, and creates it again under the same name.
 
-1. If the data matters, take a backup by hand ([Postgres backups](postgres-backups.md)) and wait until it is `completed`. The new cluster's databases start **empty**: bringing the data back is a decision, with its own steps.
+1. If the data matters, take a backup by hand ([Postgres backups](postgres-backups.md)) and wait until it is `completed`. Write down the old path's ID, which `make down` deletes from the Mac: `yq '.backup.clusterId' ~/.kruzer/staging/cluster.yaml`. The new cluster's databases start **empty**, and it archives to another path: **the old backups are deleted 30 days after they were written**, so restore before that if the data is wanted.
 2. `make down ENV=staging`. A sleeping cluster needs `make wake ENV=staging` first.
 3. **By hand**: in Tailscale's admin console (Machines), remove the operator's device, `<cluster>-operator`. `make down` does not remove it.
 4. `caffeinate -i make up ENV=staging`. No secret is loaded by hand: Secret Manager and the Mac keep them.

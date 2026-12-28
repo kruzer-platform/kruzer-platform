@@ -399,7 +399,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
 ## PR 5b — `kruzer-platform` · `infra/gke-data-docs`
 
-- [ ] **T10 — Data inventory, the runbook, the portability rules and the ADRs** (plan §11, criterion 10)
+- [x] **T10 — Data inventory, the runbook, the portability rules and the ADRs** (plan §11, criterion 10)
   - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure). The row for secrets says the Mac is the source of truth, the clusters hold copies (OpenBao on `local`, Secret Manager on `staging`), and the backup is `make home-backup` with a tested restore (amended 2026-12-22).
   - `docs/operations/cloud-migration.md` (the full sequence; the commands are filled in from T11's run).
   - The portability rules in `CLAUDE.md`.

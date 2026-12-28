@@ -95,7 +95,7 @@ Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
 - **App of apps** (`apps/`, [ADR 0004](decisions/0004-argocd-app-of-apps.md)): one Argo CD Application per component, with an `enabled` toggle. Argo CD manages itself and waits for the health of the child apps (real sync waves).
 - **Secrets** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)): a single neutral `ClusterSecretStore`, **`platform-secrets`**. No `ExternalSecret` names the backend. Keys: `platform_<namespace>_<name>` for the platform and `services_<service>_<name>` for the services, the same on every backend (`_` since GKE T5, [ADR 0024](decisions/0024-secrets-source-on-the-mac-backend-per-environment.md): Secret Manager allows no `/`).
 - **OpenBao** (local only): standalone with **pebbledb**, 1 key share, init and unseal automated by a script. The keys and the root token stay in `~/.kruzer/local/`.
-- **Portability lint**: `make lint` fails if anything specific to RKE2, Multipass or GKE appears outside `infra/` and that provider's `clusters/<env>/`, and if an image or chart has no pinned version.
+- **Portability lint**: `make lint` fails if anything RKE2- or Multipass-specific appears outside `infra/`, if anything GKE-specific appears outside `infra/gke/` and the overlays of the GKE environments, and if an image or chart has no pinned version.
 - **Topic documentation in `docs/`** (getting-started, operations, configuration, secrets, troubleshooting), ready for TechDocs.
 
 ### Architecture decisions taken in phase 1
