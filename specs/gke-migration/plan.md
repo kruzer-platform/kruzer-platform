@@ -547,7 +547,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - The public load balancer only accepts 443.
 - Prometheus has its PVC and 7d.
 - The capacity dashboard exists.
-- The last CNPG backup is less than 26 h old.
+- The last CNPG backup is less than 26 h old, read from the bucket; both databases archive; who may use the bucket; what the plugin and the databases may read (T9).
 - *(Amended 2026-12-22: no `secrets-resync` CronJob.)* Every `ExternalSecret` is `Ready`, and a service namespace gets a permission error for a `platform_*` key and for another service's key (criterion 6).
 
 - The sandbox FQDN policy, at runtime: from a pod in `agent-runs`, an allowed host answers, and `example.com` and `api.anthropic.com` fail (criterion 4 on the real cluster, not only on T1's). *(Amended 2026-12-27: by hand, since `make verify` starts no pod in `agent-runs`; it compares the whole policy instead.)*
@@ -986,3 +986,34 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **A red `ci` run on every bump PR is expected**: GitHub holds the workflow of a PR opened with `GITHUB_TOKEN` for an approval, and it ends as `failure` without running any job. The status that counts is the `ci` the bump job posts.
 - **`qa`**: 15 ✅, 0 ❌ and 2 for Juank, that both bumps were approved by him: the service's he confirmed on 2026-12-28; the runtime's (`human-approved` on #7, 2026-12-24) is confirmed by his merge of this PR.
 - **`followRedirects: false` is not in the template** (Juank, 2026-12-28): admission refuses the field today, seen on a dry run on `staging`. It is on the "Technical debt" list of `tasks.md`.
+
+**T9 — Postgres backups to GCS, and a tested restore** (2026-12-28, `infra/gke-backups`, ADR 0030). The design was approved by Juank before it was built; T9 and T10 go in separate PRs. Everything below was seen on `staging` while it followed a test branch.
+
+- **The plugin's Role would have opened every Secret** (lesson 0054), found by reading its code before installing it: with Workload Identity its list of Secret names is empty, which in RBAC means all. The plugin now has no right on Secrets, and an admission policy takes the rule out. With the policy removed (planted), Kubernetes refused the plugin's Role: "attempting to grant RBAC permissions not currently held".
+- **The network**: the bucket's host, the metadata server and that host's DNS name, only for the databases' pods, were enough: the first WAL arrived seconds after the restart. Nothing else had to be opened.
+- **The bucket outlives the cluster**: each cluster archives under its own ID, from the contract. `make up` wrote it with 0 Terraform changes. Seen on this cluster only: T11 starts by recreating it, which is the real test.
+- **Turning it on restarts both databases once.** The first scheduled backup of `litellm-db` ran before its pod had the plugin and failed (`requested plugin is not available`), and a failed one is not repeated until the next day: a backup by hand fixed it. On a new cluster the pod has the plugin from its start, so it should not happen; T11 shows it.
+- **Data without spending**: LiteLLM answers `mock_response` for a key with `allow_client_mock_response`. Ten calls with temporary keys (1 h, deleted) left ten rows with their cost, and no call to Anthropic. The rows stay until T11 recreates the cluster.
+- **The restores**, with the commands of `docs/operations/postgres-backups.md`, in `kruzer-verify-restore`. The four spend rows written after the base backup came back through the WAL:
+
+| | Source | Restored |
+|---|---|---|
+| LiteLLM: spend rows, their sum, hash of the rows | 10, 0.000111, equal | 10, 0.000111, equal |
+| LiteLLM: keys, migrations | 3, 265 | 3, 265 |
+| Portal: catalog entities, hash of their IDs, databases | 12, equal, 18 | 12, equal, 18 |
+
+- Ready in 83 s (LiteLLM). The grants (read-only, 2 h) and the namespace were removed after each one.
+- **The planted faults**, one at a time through the test branch:
+
+| Fault | Check that failed |
+|---|---|
+| A Role lets `litellm-db` read Secrets | neither the plugin nor a database reads other Secrets |
+| `litellm-db` cannot reach the bucket | its WAL; its network |
+| It archives to a path whose only backup is two days old | the last backup in the bucket |
+| `service-backups` removed | the admission rules, and what they refuse |
+| The restore's grant, while it existed | only the databases may use the bucket |
+
+- **The first WAL check was blind** to the second fault: it read Postgres' counters, and with no way out Barman hangs without counting a failure. It now closes a segment and waits for it to be archived.
+- **Two runs of the faults did not count and were repeated**: one ran a section of `make verify` without a helper from another section, and one read the bucket before Argo CD had changed the path. During the second, the 06:00 backup of `litellm-db` was split between two paths and cannot be restored; a new one was taken after it.
+- **What `make verify` does not see**: that a backup can be restored. It reads its age and that it finished. Only a restore proves it.
+- **Not seen**: replacing a database in place with its backup, a second cluster, the 7-day retention deleting anything, and the operator catching up after `make sleep` (read in its code).
