@@ -114,6 +114,17 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
+## Technical debt
+
+Work found during the migration and left for later by Juank's decision. It does not block the tasks below.
+
+- **A service's `ServiceMonitor` must say `followRedirects: false`** (Juank, 2026-12-28; closes what ADR 0029 leaves open). Prometheus follows a redirect from a service's `/metrics` to any other destination it scrapes. The risk is low: a GET without credentials, whose answer the service does not see. Adding the field to the template is not enough, for two reasons: admission refuses it today (`platform/services/templates/admission.yaml`, and the same list in `scripts/verify.sh`), and a service could remove it. In this order, or services stop syncing:
+  1. kruzer-platform: admission and `make verify` accept the field, only with the value `false`.
+  2. kruzer-portal (the template) and kruzer-agent-runtime: `followRedirects: false` in `deploy/base/servicemonitor.yaml`.
+  3. kruzer-platform: `make portal-bump`, because the template is inside the portal's image. Service repos created before it get the field by hand.
+  4. kruzer-platform: admission requires it, and ADR 0029 is updated.
+  - Verify: a `ServiceMonitor` without the field, or with `true`, is refused, each seen once; a planted service's redirect to another scraped destination is not followed; `make verify` and `make verify-e2e` pass on `staging`.
+
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
 - [x] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
