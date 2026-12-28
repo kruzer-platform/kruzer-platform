@@ -93,3 +93,4 @@ PRs, plan sections, docs.
 | [0048](0048-argocd-leaves-token-secrets.md) | Argo CD leaves a ServiceAccount token Secret in the cluster when it leaves Git | gitops | 2026-12-27 |
 | [0049](0049-hook-alone-does-not-sync.md) | A commit that only adds an Argo CD hook does not sync until the next real change | gitops | 2026-12-27 |
 | [0050](0050-operators-lend-their-identity.md) | An operator lends its own identity to whoever can create its objects | secrets | 2026-12-27 |
+| [0051](0051-first-certificate-after-bootstrap.md) | A bootstrap step that uses a platform URL fails on an empty cluster: the first certificate is not there yet | infra | 2026-12-27 |

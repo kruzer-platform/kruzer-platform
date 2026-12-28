@@ -945,3 +945,8 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 
 - **The pools stay as they are** (D2). The `small` node is at 92% of its CPU with a sandbox on it, so a third one does not fit. The two sandboxes only slept: memory in use under real load was not measured (8.9 GiB of 19.3 in use with them idle).
 - **`make sleep`**: 0 nodes in 6 min 50 s, with the platform running. **`make wake`**: 2 nodes ready in 3 min 44 s, and every app healthy 5 min 43 s after it started, on the same volumes. `make verify` afterwards: 152 ✔, 0 ✘.
+- **`make down`**, its first run against `staging`: 16 min 40 s, 44 resources destroyed. Nothing of the cluster was left in the project: no node, disk, address, load balancer, firewall rule or network. The operator's device stays in the tailnet, and Juank removed it by hand before the next step.
+- **`make up` from an empty cluster**: 14 min 22 s, with no secret to load by hand (34 keys already in Secret Manager), and then it **failed** at the portal's Argo CD token: the script used Argo CD's public address once, a minute before the first certificate existed (lesson 0051). A second run finished it in 4 min 37 s, with no Terraform change and every app healthy.
+  - Fix: `scripts/argocd-backstage-token.sh` waits up to 10 min for that address to answer. Tried on its own: it gives up on an address that never answers and on a bad certificate, waits for a server that starts late, and does not wait for one already up.
+- **T5h's policies on a first install**: both databases and LiteLLM's first migrations came up under them, and its three keys were created again.
+- `make verify` on the rebuilt cluster: @@R@@
