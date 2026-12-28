@@ -2,7 +2,7 @@
 
 How to move an environment's platform and data to another cluster or provider. The design does not change: a new infra layer fulfils the contract ([ADR 0001](../decisions/0001-two-layers-with-a-contract.md)), Argo CD deploys the same Git, and only the state in the [data inventory](data-inventory.md) has to be carried.
 
-**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands it runs. **T11 moves no data**: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so steps 2 and 3 stay drafts for a later move. Until T11 has run, each step says what is known:
+**One migration has been run**: Mac (`local`) → GKE (`staging`), on 2026-12-28 (GKE migration T11). **It moved no data**: LiteLLM started empty on `staging` (Juank, 2026-12-28), so steps 2 and 3 are still drafts for a later move. Each step says what is known:
 
 | Mark | Meaning |
 |---|---|
@@ -27,7 +27,7 @@ The new platform comes up **before** the freeze, so writes stop only while the d
 
 ### 1. The new platform, empty
 
-✅ **run** on GKE, though never from nothing to the end in one run (see [Times](#times-measured-on-staging)); T11 checks that first.
+✅ **run** on GKE, though never from nothing to the end in one run (see [Times](#times-measured-on-staging)).
 
 ```sh
 caffeinate -i make up ENV=$NEW      # infra layer, bootstrap, secrets from the Mac, every app
@@ -67,29 +67,29 @@ Object storage, when there is any (phase 3): copied bucket to bucket with `rclon
 
 ### 4. Compare
 
-⬜ **not run.** If data moved, the totals per key on `NEW` equal the ones of `OLD`. Then:
+⬜ **Comparing totals: not run.** If data moved, the totals per key on `NEW` equal the ones of `OLD`. Then:
 
 ```sh
 make verify ENV=$NEW
 make verify-e2e ENV=$NEW       # waits for Juank's approval of the bump PR
 ```
 
-✅ Both have passed on `staging`, without migrated data.
+✅ Both have passed on `staging`, without migrated data (`verify-e2e` in T8, before the switch).
 
 ### 5. Switch
 
-⬜ **not run.** What points at the old environment:
+✅ **run** in T11, with no data to move and two different domains. What points at the old environment:
 
 | What | How |
 |---|---|
 | DNS | external-dns publishes the records of `NEW` when its platform comes up. Nothing to do when the two environments have different domains |
 | GitHub sign-in | Each environment has its own OAuth App with its own callback. A new domain needs a new callback, by hand (GitHub has no API for it) |
 | Webhook of the `kruzer-agents` App | One URL per App, set by hand. In T11 it stays on smee until phase 2's T14 |
-| Claude Code | `make mcp-setup ENV=$NEW`, then a new session: `find_service` answers |
+| Claude Code | `make mcp-setup ENV=$NEW`, then `claude mcp get kruzer` shows the new URL and `✔ Connected`, and in a new session `find_service` answers (lesson [0055](../lessons/0055-headers-helper-has-no-env.md)) |
 
 ### 6. Keep the old one stopped, then destroy it
 
-⬜ **not run.** Stopped, not deleted, for a week: it is the way back.
+Stopped, not deleted, for a week: it is the way back. ✅ In T11 `local` was already stopped (2026-12-24); `multipass list` shows `kruzer` `Stopped`. Going back and destroying it are ⬜ **not run**.
 
 ```sh
 make sleep ENV=$OLD
@@ -113,7 +113,7 @@ If `make up` stops, read the message and run it again: it is idempotent.
 
 ### Times, measured on `staging`
 
-2026-12-27, two Spot nodes.
+2026-12-27, two Spot nodes; the rows marked T11, 2026-12-28.
 
 | Step | Time | Notes |
 |---|---|---|
@@ -121,8 +121,10 @@ If `make up` stops, read the message and run it again: it is idempotent.
 | `make up`, first rebuild | 14 min 22 s, then 4 min 37 s | Failed at the portal's Argo CD token: the first certificate did not exist yet (lesson [0051](../lessons/0051-first-certificate-after-bootstrap.md), fixed) |
 | `make up`, second rebuild | 6 min, then 11 min 40 s | Stopped after Terraform: GKE gave no node count yet (lesson [0052](../lessons/0052-gke-node-count-lags.md), fixed) |
 | `make up` with nothing to change | 4 min 18 s | |
-| `make sleep` | 6 min 50 s | 0 nodes, the volumes stay |
-| `make wake` | 3 min 44 s to the nodes, 5 min 43 s to every app healthy | |
+| `make sleep` | 6 min 50 s; T11: 18 min | 0 nodes, the volumes stay. In T11 the databases' pods held the drain for 14 min, after Postgres had closed cleanly (GKE plan §17, T11). It can take up to 30 min more: let it finish |
+| `make wake` | 3 min 44 s to the nodes, 5 min 43 s to every app healthy; T11: 3 min 59 s and 5 min 31 s | |
+| A lost node (T11, `gcloud compute instances delete`) | 4 min 30 s to every app and pod healthy | No manual step. The Postgres row written before was still there |
+| `make verify` (T11) | 13 min 36 s; 13 min 58 s | 160 checks |
 
 So plan about 40 min for a rebuild. **One single `make up` from nothing to the end has not been seen yet.**
 

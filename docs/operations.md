@@ -121,17 +121,17 @@ A new service needs it twice: its Application is created only once its project e
 
 ## Use the platform MCP from Claude Code
 
-The portal exposes the platform as MCP tools at `http://portal.<domain>/api/mcp-actions/v1`: `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates` and `create_service` (a **dry run** unless you pass `dryRun: false`).
+The portal exposes the platform as MCP tools at `http(s)://portal.<domain>/api/mcp-actions/v1`: `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates` and `create_service` (a **dry run** unless you pass `dryRun: false`).
 
 ```sh
-make mcp-setup          # once, and again after the VM gets a new IP
+make mcp-setup ENV=staging   # once per Mac; again to change environment, or when local's VM gets a new IP
 claude mcp get kruzer   # ✔ Connected
 ```
 
 Then, in a **new** Claude Code session (tools are loaded when a session starts), ask for example "find the kruzer-portal service" or "what is the deploy status of kruzer-portal?".
 
 How the token is handled (plan D8):
-- The server is registered at **user scope** with a `headersHelper`, `scripts/mcp-headers.sh`. Claude Code runs it on every connection; it reads the static MCP token from the portal's Secret through your kubeconfig and prints the `Authorization` header only to Claude Code.
+- The server is registered at **user scope** with a `headersHelper`: `ENV=<env>` and the path of `scripts/mcp-headers.sh` in the main checkout (never a worktree's, which gets deleted). Claude Code runs it on every connection; it reads the static MCP token from the portal's Secret through your kubeconfig and prints the `Authorization` header only to Claude Code.
 - The token is **never stored on disk** (`~/.claude.json` only holds the URL and the helper's path) and never shown in a terminal. Rotating it in OpenBao needs no change in Claude Code.
 - If the cluster is down, the helper fails and Claude Code shows the server as failed: run `make up`.
 - `make verify` checks the 5 tools, `find_service`, `get_deploy_status` and the helper.

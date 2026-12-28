@@ -3,18 +3,23 @@
 # at http(s)://portal.<domain>/api/mcp-actions/v1 whose Authorization header comes from
 # scripts/mcp-headers.sh on every connection. User scope, because Claude Code runs a
 # headersHelper of local or project scope only after the folder's trust dialog (T1).
-# Idempotent: re-run it after the VM gets a new IP (the domain changes).
+# Idempotent: re-run it after the VM gets a new IP (the domain changes) or to change ENV.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
-require_tools claude jq kubectl
+require_tools claude git jq kubectl
 
 NAME=kruzer
 domain="$(cluster_cfg '.domain')"
 url="$(platform_scheme)://portal.$domain/api/mcp-actions/v1"
-helper="$REPO_ROOT/scripts/mcp-headers.sh"
+# The main checkout's helper: a worktree's path stops existing when the worktree is removed.
+main_checkout="$(dirname "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)")"
+[ -x "$main_checkout/scripts/mcp-headers.sh" ] || die "no scripts/mcp-headers.sh in the main checkout ($main_checkout)"
+# Claude Code runs this command in a shell without ENV, so the command itself names it.
+helper="$(printf 'ENV=%q %q' "$ENV" "$main_checkout/scripts/mcp-headers.sh")"
 
-# The helper must work before Claude Code depends on it (its output is not shown).
-"$helper" | jq -e '.Authorization | startswith("Bearer ")' >/dev/null \
+# The helper must work before Claude Code depends on it (its output is not shown). It is
+# checked as Claude Code runs it: without the ENV that make exports.
+env -u ENV sh -c "$helper" | jq -e '.Authorization | startswith("Bearer ")' >/dev/null \
   || die "scripts/mcp-headers.sh did not produce the header (is the portal deployed? make verify)"
 
 config="$(jq -nc --arg url "$url" --arg helper "$helper" '{type: "http", url: $url, headersHelper: $helper}')"

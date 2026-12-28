@@ -1,5 +1,27 @@
 # Getting started
 
+## Which environment
+
+| Environment | Use it for | How |
+|---|---|---|
+| **`staging`** (GKE) | The day-to-day environment since 2026-12-28 | Every `make` command with `ENV=staging` |
+| `local` (a VM on the Mac) | Frozen ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): read "Local debt" in the [GKE tasks](../specs/gke-migration/tasks.md) before starting it | `make` without `ENV`: **`local` is still the default** |
+
+To use `staging` from a Mac that already has `~/.kruzer/` (a new one restores it first, [Operations](operations.md#backup-of-kruzer)):
+
+```sh
+gcloud auth login && gcloud auth application-default login
+make check-tools ENV=staging     # lists the tools that are missing
+make up ENV=staging              # idempotent; writes the kubeconfig and the contract
+make verify ENV=staging
+make urls ENV=staging            # the UIs answer only on the tailnet: Tailscale must be connected
+make mcp-setup ENV=staging       # Claude Code uses this environment's portal
+```
+
+`make sleep ENV=staging` stops its nodes when nobody uses it, and `make wake ENV=staging` brings them back in about 6 minutes.
+
+**The rest of this page is about `local`.**
+
 ## Requirements
 
 - A Mac with Apple Silicon and **16 GB of RAM or more**. The VM uses 10 GB (configurable in [`clusters/local/infra.yaml`](../clusters/local/infra.yaml)).

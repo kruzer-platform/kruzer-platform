@@ -97,3 +97,4 @@ PRs, plan sections, docs.
 | [0052](0052-gke-node-count-lags.md) | GKE's currentNodeCount is empty right after the cluster is created | infra | 2026-12-27 |
 | [0053](0053-prometheus-flags-are-stale.md) | Prometheus' /status/flags keeps the retention it started with, not the one it applies | scripts | 2026-12-27 |
 | [0054](0054-empty-resource-names-mean-all.md) | An RBAC rule with an empty list of names opens every object: the backup plugin's Role read all Secrets | secrets | 2026-12-28 |
+| [0055](0055-headers-helper-has-no-env.md) | Claude Code runs the MCP headersHelper without make's ENV: it asked the wrong cluster for the token | scripts | 2026-12-28 |

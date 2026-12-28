@@ -1036,3 +1036,19 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **Not solved, for a later move**: two clusters under the same environment name collide in the contract's folder, in `clusters/<env>/`, in the DNS records and in the backup bucket's access. T11 does not meet it: it moves between two environments. It needs a decision before `staging` changes provider.
 - **`qa`**: 16 ✅, 0 ❌.
 - **`docs/operations.md` next to `docs/operations/`** works: mkdocs builds both, and the links between them resolve.
+
+**T11 — The cutover** (2026-12-28, `infra/gke-cutover`). `staging` is the environment in use. No data moved and `local` was not woken: `multipass list` shows `kruzer` `Stopped`.
+
+- **The rebuild was withdrawn** (Juank, 2026-12-28). `staging` had been rebuilt from nothing twice in T7, and a third time was not worth destroying a healthy cluster. **Still not seen**: one single `make up` from nothing to the end, and the backups of T9 starting on a new cluster (the lines of T7 and T9 above that point to T11). They will be seen when the cluster has to be recreated.
+  - Before the next rebuild: every new cluster asks Let's Encrypt for the same wildcard certificate, and it issues at most 5 identical ones in 7 days. Two were issued by the rebuilds of T7.
+- **Claude Code points at `staging`**: `claude mcp get kruzer` shows `https://portal.staging.kruzer.app/api/mcp-actions/v1`, `✔ Connected`, and `find_service` answered in a new session.
+  - `make mcp-setup ENV=staging` had a bug that its own check hid (lesson 0055): the saved helper would have asked `local` for the token. The old command was seen failing without `ENV`; the check now runs the command as Claude Code does.
+- **A node deleted by hand** (criterion 7): the `small` node, which was running `litellm-db-1`. A row written 5 s before was still there, with LiteLLM's 10 spend rows. Every app and pod was healthy **4 min 30 s** after the deletion, with no manual step. `make verify` then took 13 min 36 s: 160 ✔, 0 ✘. So it ended about 18 min after the deletion; the 15 min are read as the recovery's.
+- **A real preemption 5 min before it** (`compute.instances.preempted`, 22:00:37 UTC): Google took the `general` node, and `litellm-db` had moved to `small`. Both nodes were replaced within 6 min of each other.
+- **`make sleep` and `make wake`** (criterion 11): 0 nodes in **18 min**, then every app healthy in 5 min 31 s. The row was still there, and `make verify` gave 160 ✔, 0 ✘.
+- **Why the sleep took 18 min**, against 6 min 50 s in T7 (whose line asked for under 10): draining `small` took 14 min 50 s.
+  - Seen: no eviction was refused. Postgres closed cleanly within 2 s of its eviction in both databases, but their pods were still there 10 min later. They are the only pods with 30 min to stop (`stopDelay`, CloudNativePG's default).
+  - Likely, not proven: the backup plugin's sidecar, new since T7, stops at the same moment as Postgres, and the last WAL waits for it.
+  - Nothing was lost, and a lost node does not go through this. **Open, for Juank**: a lower `stopDelay` on `staging` would cap the wait. It is not changed here, because it also cuts the time the last WAL has to reach the bucket.
+- **The diagram** (§12) is in `docs/architecture.md`, with the cluster's real name and dotted lines for what phase 2 has not turned on. It renders with Mermaid's CLI, and `mkdocs build --strict` passes; mkdocs has no Mermaid plugin, so the portal shows its source and GitHub draws it.
+- **Not tried**: the "asleep" message of `make infra-up` on a sleeping cluster (T7's list), because it applies Terraform.
