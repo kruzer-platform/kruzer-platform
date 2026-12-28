@@ -69,6 +69,8 @@ components:
     repo: https://cloudnative-pg.github.io/charts
     chart: cloudnative-pg
     version: 0.29.2   # operator 1.30.2
+  cnpgBarmanPlugin:    # backups: no object storage here yet, nor cert-manager
+    enabled: false
   secretStores:
     enabled: true
     backend: openbao   # future EKS: aws-secrets-manager

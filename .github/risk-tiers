@@ -21,6 +21,8 @@ high platform/argocd-github/*
 high platform/backstage/resources/*
 # Who may reach the pods that hold those credentials (GKE T5h).
 high platform/*network-polic*
+high platform/cnpg-barman-plugin/*
+high platform/litellm/*
 # Argo CD itself and who may deploy what; clusters/ holds repo.revision (the branch Argo CD
 # follows) and every chart's repo and version (Juank's decision, 2026-12-09).
 high platform/argocd/*
@@ -30,6 +32,10 @@ high apps/templates/project.yaml
 high apps/templates/services.yaml
 # This repo's URL, which the project "platform" and the services' projects are rendered from.
 high apps/templates/_helpers.tpl
+# Where the databases send their backups, and the image that runs in their pods (ADR 0030).
+high apps/templates/litellm.yaml
+high apps/templates/backstage.yaml
+high apps/templates/cnpg-barman-plugin.yaml
 high clusters/*
 # Scripts that handle secrets, tokens or GitHub permissions (they run with Juank's access).
 high scripts/lib.sh

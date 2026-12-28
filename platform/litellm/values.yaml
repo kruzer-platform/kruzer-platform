@@ -53,3 +53,6 @@ postgres:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
+
+# Backups of the database: injected by apps/ (apps.backup) where the plugin is on.
+backup: null

@@ -384,16 +384,20 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
     - The runtime's `check-bump.sh` refuses, each seen once: a bump that also touches another file, one that changes only one overlay, and one whose two tags differ.
     - The runtime's next bump PR sets the same tag in `local` and `staging` (👤 Juank approves it), merging it opens no new bump PR, and the Application `kruzer-agent-runtime` is `Synced`/`Healthy` on `staging`. The same holds for the service `make verify-e2e` creates.
 
-## PR 5 — `kruzer-platform` · `infra/gke-data`
+## PR 5a — `kruzer-platform` · `infra/gke-backups`
 
-- [ ] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
-  - The backup mechanism chosen in T1 (f), with the `ObjectStore` in `clusters/staging/` (generic CRD, provider-specific destination), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention. The databases' network policies (T5h) only let them reach the API server: the backup needs the bucket's hosts and the metadata server (Workload Identity) opened there, for the database pods alone.
+T9 and T10 go in separate PRs (Juank, 2026-12-28).
+
+- [x] **T9 — CloudNativePG backups to GCS, and a tested restore** (plan §11, criterion 8)
+  - The backup mechanism chosen in T1 (f), with the `ObjectStore` next to each database (generic CRD; its provider-specific part in `clusters/staging/values.yaml`, amended 2026-12-28), daily scheduled backups and WAL archiving for `litellm-db` and `portal-db`, 7-day retention. The databases' network policies (T5h) only let them reach the API server: the backup needs the bucket's hosts and the metadata server (Workload Identity) opened there, for the database pods alone.
   - A documented restore procedure.
   - A `make verify` check: the last backup of each cluster is less than 26 h old.
   - Verify:
     - `gcloud storage ls gs://<bucket>/` shows base backups and WAL for both clusters.
     - A restore into a scratch namespace reaches `Ready`, and the row count of LiteLLM's spend table matches the source at the backup's time; the scratch namespace is deleted afterwards.
-    - The verify check fails on a stale backup, simulated with `BACKUP_MAX_AGE=1m make verify` (seen once), and passes with the default 26 h.
+    - The verify check fails on a stale backup (seen once) and passes with the default 26 h. *(Amended 2026-12-28, Juank: with a path whose only backup is old, not with `BACKUP_MAX_AGE=1m`, which changes the expected value: lesson 0053.)*
+
+## PR 5b — `kruzer-platform` · `infra/gke-data`
 
 - [ ] **T10 — Data inventory, the runbook, the portability rules and the ADRs** (plan §11, criterion 10)
   - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure). The row for secrets says the Mac is the source of truth, the clusters hold copies (OpenBao on `local`, Secret Manager on `staging`), and the backup is `make home-backup` with a tested restore (amended 2026-12-22).

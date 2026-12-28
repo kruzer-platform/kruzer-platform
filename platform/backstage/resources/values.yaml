@@ -16,3 +16,6 @@ egressFQDNs:
   - api.github.com
   - raw.githubusercontent.com
   - codeload.github.com
+
+# Backups of the database: injected by apps/ (apps.backup) where the plugin is on.
+backup: null

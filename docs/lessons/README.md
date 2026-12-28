@@ -96,3 +96,4 @@ PRs, plan sections, docs.
 | [0051](0051-first-certificate-after-bootstrap.md) | A bootstrap step that uses a platform URL fails on an empty cluster: the first certificate is not there yet | infra | 2026-12-27 |
 | [0052](0052-gke-node-count-lags.md) | GKE's currentNodeCount is empty right after the cluster is created | infra | 2026-12-27 |
 | [0053](0053-prometheus-flags-are-stale.md) | Prometheus' /status/flags keeps the retention it started with, not the one it applies | scripts | 2026-12-27 |
+| [0054](0054-empty-resource-names-mean-all.md) | An RBAC rule with an empty list of names opens every object: the backup plugin's Role read all Secrets | secrets | 2026-12-28 |

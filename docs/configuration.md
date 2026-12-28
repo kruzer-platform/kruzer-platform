@@ -9,7 +9,7 @@ make infra-up ENV=local                 make platform-up ENV=local
   infra/eks/ (future, Terraform)           Argo CD     → apps/ + platform/* from Git
             │                                         ▲
             └── contract: ~/.kruzer/<env>/kubeconfig ─┘
-                          ~/.kruzer/<env>/cluster.yaml   (domain, ingressIP)
+                          ~/.kruzer/<env>/cluster.yaml   (domain, ingressIP; on gke also tls, publicIP, gcp, backup)
 ```
 
 - **Infra** creates the cluster and writes the contract. The only RKE2- and Multipass-specific things live in `infra/rke2-local/` (`make lint` enforces it).

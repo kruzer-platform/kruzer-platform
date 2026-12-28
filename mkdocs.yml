@@ -9,6 +9,7 @@ nav:
   - Overview: index.md
   - Getting started: getting-started.md
   - Operations: operations.md
+  - Postgres backups: operations/postgres-backups.md
   - Configuration: configuration.md
   - Secrets: secrets.md
   - Troubleshooting: troubleshooting.md

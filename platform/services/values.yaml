@@ -78,6 +78,7 @@ platformApplications:
   - backstage
   - cert-manager
   - cloudnative-pg
+  - cnpg-barman-plugin
   - external-dns
   - external-secrets
   - litellm
@@ -137,6 +138,8 @@ refusedKinds:
   - group: external-secrets.io
     kind: PushSecret
   - group: generators.external-secrets.io
+    kind: "*"
+  - group: barmancloud.cnpg.io
     kind: "*"
   - group: monitoring.coreos.com
     kind: Alertmanager

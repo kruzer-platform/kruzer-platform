@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cnpg-barman-plugin
+description: CloudNativePG's Barman Cloud plugin (backups to object storage), with its rights cut down
+type: application
+version: 0.1.0

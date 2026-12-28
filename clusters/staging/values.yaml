@@ -1,6 +1,6 @@
 # Platform layer config for the "staging" environment (GKE, plan §5).
 # Read by bootstrap/ and by Argo CD as the values of the root app (apps/ chart).
-# domain, ingressIP, publicIP, tls and gcp are NOT here: they come from the infra contract
+# domain, ingressIP, publicIP, tls, gcp and backup are NOT here: they come from the infra contract
 # (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
 #
 # Growing towards local's component list (plan §5): Argo CD, ESO, the secret stores on
@@ -87,6 +87,17 @@ components:
     # One instance per database: a PodDisruptionBudget would block the drain of make sleep and
     # of node upgrades (GKE plan §9). The database is down while its node goes.
     enablePDB: false
+  # The databases' backups to the bucket of infra/gke (ADR 0030). The bucket and the cluster's ID
+  # come from the infra contract. What depends on the provider is here: how the pods
+  # authenticate (Workload Identity) and what they need open for it (the bucket's host, and the
+  # metadata server, which gives them their token).
+  cnpgBarmanPlugin:
+    enabled: true
+    credentials:
+      googleCredentials: { gkeEnvironment: true }
+    egress:
+      hosts: [storage.googleapis.com]
+      metadataServer: 169.254.169.254/32
   secretStores:
     enabled: true
     backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)

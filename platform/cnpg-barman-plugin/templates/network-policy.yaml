@@ -1,0 +1,19 @@
+# The plugin changes the databases' pods, so it gets no way out: only the API server. The copies
+# to the bucket leave from the databases' own pods. In: the CloudNativePG operator. The rest of
+# cnpg-system is closed by platform/cloudnative-pg/resources.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: barman-plugin
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector:
+    matchLabels: { app: barman-cloud }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { app.kubernetes.io/name: cloudnative-pg }
+      toPorts: [{ ports: [{ port: "9090", protocol: TCP }] }]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
