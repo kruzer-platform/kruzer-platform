@@ -88,6 +88,7 @@ It lives in `~/.kruzer/`, **outside the repo** and with `600` permissions. It is
 | `~/.kruzer/local/openbao-init.json` | OpenBao unseal key and root token | Deleted (useless without the cluster) |
 | `~/.kruzer/shared/secrets/<name>` | Secrets with the same value in every environment ([Secrets](secrets.md#the-model-the-mac-is-the-source-of-truth)) | Kept: the Mac is the source of truth; `make up` loads them into the new backend |
 | `~/.kruzer/<env>/secrets/<name>` | That environment's secrets: generated, provided and issued | Kept, like `shared/` |
+| `~/.kruzer/bin/mcp-headers.sh` | The copy of the MCP helper that Claude Code runs (not sensitive; mode `700`) | Kept: `make mcp-setup` writes it again |
 | `~/.kruzer/.last-backup` | When `make home-backup` last ran (empty) | Kept |
 | `~/.kruzer/local/oauth-callback` | Last sign-in callback URL shown (not sensitive) | Kept: after a recreation, `make up` compares it with the new IP |
 
@@ -131,9 +132,9 @@ claude mcp get kruzer   # ✔ Connected
 Then, in a **new** Claude Code session (tools are loaded when a session starts), ask for example "find the kruzer-portal service" or "what is the deploy status of kruzer-portal?".
 
 How the token is handled (plan D8):
-- The server is registered at **user scope** with a `headersHelper`: `ENV=<env>` and the path of `scripts/mcp-headers.sh` in the main checkout (never a worktree's, which gets deleted). Claude Code runs it on every connection; it reads the static MCP token from the portal's Secret through your kubeconfig and prints the `Authorization` header only to Claude Code.
-- The token is **never stored on disk** (`~/.claude.json` only holds the URL and the helper's path) and never shown in a terminal. Rotating it in OpenBao needs no change in Claude Code.
-- If the cluster is down, the helper fails and Claude Code shows the server as failed: run `make up`.
+- The server is registered at **user scope** with a `headersHelper`: a copy of `scripts/mcp-headers.sh` in `~/.kruzer/bin/`, so a branch checked out in the repo cannot change what Claude Code runs. Run `make mcp-setup` again after editing the script. Claude Code runs it on every connection; it reads the static MCP token from the portal's Secret through your kubeconfig and prints the `Authorization` header only to Claude Code.
+- The token is **never stored on disk** (`~/.claude.json` only holds the URL and the helper's path) and never shown in a terminal. Rotating it in the secrets backend needs no change in Claude Code.
+- If the cluster is down, the helper fails and Claude Code shows the server as failed: run `make up`, or `make wake ENV=staging` if it is asleep.
 - `make verify` checks the 5 tools, `find_service`, `get_deploy_status` and the helper.
 - The token's access is limited to the catalog, TechDocs, the scaffolder and the Kruzer actions. Per-user identity (OAuth) comes with Keycloak in phase 4.
 

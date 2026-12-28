@@ -13,16 +13,16 @@ Found by reading `scripts/mcp-setup.sh` before the cutover to `staging`. `make m
 
 ## Root cause
 
-- `make` exports `ENV`, so the check inside `mcp-setup.sh` ran the helper with `ENV=staging`. Claude Code runs it later on its own, without that variable, and `mcp-headers.sh` falls back to `local`.
-- The registered path was the one of the checkout that ran the command. From a worktree, it stops existing when the worktree is removed.
+- `make` exports `ENV`, so the check inside `mcp-setup.sh` ran the helper with `ENV=staging`. Claude Code runs it later on its own, without that variable, and `mcp-headers.sh` falls back to `local`. The same held for `KRUZER_HOME`, which falls back to `~/.kruzer`.
+- The registered path was the one of the checkout that ran the command. From a worktree, it stops existing when the worktree is removed; from any checkout, Claude Code runs the version of whatever branch is there, with no prompt (found in the security review).
 
 ## Fix
 
-`mcp-setup.sh` registers `ENV=<env> <main checkout>/scripts/mcp-headers.sh`.
+`mcp-setup.sh` copies the helper to `~/.kruzer/bin/` (700) and registers `ENV=<env> KRUZER_HOME=<path> ~/.kruzer/bin/mcp-headers.sh`, with full paths. After editing the helper, run it again.
 
 ## Prevention
 
-- `mcp-setup.sh` checks the exact command it registers, with `ENV` removed from the environment (`env -u ENV sh -c "$helper"`).
+- `mcp-setup.sh` checks the exact command it registers, with both variables removed from the environment (`env -u ENV -u KRUZER_HOME sh -c "$helper"`).
 - A command saved for another program to run is tested as that program runs it, not with the variables of the script that saves it.
 
 ## References
