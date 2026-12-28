@@ -434,6 +434,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - `multipass list` shows `kruzer` `Stopped`.
     - The Mermaid block renders: `mkdocs build --strict` passes, or GitHub's preview if mkdocs has no Mermaid plugin.
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
+  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. 👤 Juank decides whether the 15 min are the recovery's (then the line is amended and this task ticked), and looks at the diagram on GitHub. Results in plan §17.
 
 - [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
