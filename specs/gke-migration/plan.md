@@ -1020,7 +1020,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **A database that never gets ready holds its app's sync**: the third database above kept Argo CD retrying that commit, and the revert waited until the sync was terminated by hand.
 - **From the reviews**: `platform/litellm` and the `apps/` templates that set the backups are high risk now, because a change of `destinationPath` there could send the data to another bucket; and the procedure to replace a database in place stops the old one before its path changes, or the new one would find its path in use.
 - **`qa`**: 9 ✅, 0 ❌ and 1 for Juank: that the restored database was `Ready` with the same spend rows rests on this record, since the restored copy is gone (the cluster's logs still show both recoveries finishing).
-- **The old backup of the fault was made up**: a `backup.info` with its dates moved back, without data. Enough for a check that reads the age.
+- **The old backup of the fault was made up**: a `backup.info` with its dates moved back, without data. Enough for a check that reads the age. It is under `litellm/litellm-db-40a446819374-g99/`, never a path to restore from; if nobody deletes it, the bucket does at 30 days.
 - `make verify ENV=staging` on the test branch: 159 ✔ and 1 ✘, "CI green for the commit Argo CD runs": that branch has no CI.
 - **What `make verify` does not see**: that a backup can be restored. It reads its age and that it finished. Only a restore proves it.
 - **Not seen**: replacing a database in place with its backup, a second cluster, the 7-day retention deleting anything, and the operator catching up after `make sleep` (read in its code).
