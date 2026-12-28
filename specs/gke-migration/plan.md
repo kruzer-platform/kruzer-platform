@@ -931,3 +931,45 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **`qa`**: T5e 11 ✅ and 2 for Juank; T5f 4 ✅ and 3 for Juank; 0 ❌. This second `verify-e2e` and the measured API calls close three of the five. For the other two Juank accepted this record: the traffic with and without the policy (T5e), and the attacks on a project done on kind before the merge (T5f; `Force=true,Replace=true` was never tried on `staging`).
 - **Not tested**: the runtime launching its own Jobs (phase 2's T10); more than three services at once.
 - **After the test** `staging` went back to `main`, with the services off until the merge. The namespace `kruzer-agent-runtime` stays, and is used again when they are back.
+
+**T7, fifth PR, after the merge** (2026-12-27, #84): `make verify ENV=staging` from `main`, with the services on: 152 ✔, 0 ✘.
+
+**T7, sixth PR — Sizing, sleep and wake, the rebuild** (2026-12-27, `infra/gke-verify-close`).
+
+- **Sizing** (§3), with the whole platform and two sandboxes with phase 2 D9's spec, one on each node, nothing `Pending`:
+
+| Requests | Without sandboxes | With two | Limit |
+|---|---|---|---|
+| CPU, of 5.85 | 2.47 (42%) | 4.47 (76%) | 85% |
+| Memory, of 19.3 GiB | 5.9 GiB (31%) | 8.9 GiB (46%) | 80% |
+
+- **The pools stay as they are** (D2). A third sandbox would only fit on `general` (`small` is at 92% of its CPU), and would take the CPU requests to about 93%, over the line. The two sandboxes only slept, so memory under real load was not measured: with them idle, `kubectl top` gave 8.9 GiB in use, by chance the same as the requests.
+- **`make sleep`**: 0 nodes in 6 min 50 s, with the platform running. **`make wake`**: 2 nodes ready in 3 min 44 s, and every app healthy 5 min 43 s after it started, on the same volumes. `make verify` afterwards: 152 ✔, 0 ✘.
+- **`make down`**, its first run against `staging`: 16 min 40 s, 44 resources destroyed. Nothing of the cluster was left in the project: no node, disk, address, load balancer, firewall rule or network. The operator's device stays in the tailnet, and Juank removed it by hand before the next step.
+- **`make up` from an empty cluster**: 14 min 22 s, with no secret to load by hand (34 keys already in Secret Manager), and then it **failed** at the portal's Argo CD token: the script used Argo CD's public address once, a minute before the first certificate existed (lesson 0051). A second run finished it in 4 min 37 s, with no Terraform change and every app healthy.
+  - Fix: `scripts/argocd-backstage-token.sh` waits up to 10 min for that address to answer. Tried on its own: it gives up on an address that never answers and on a bad certificate, waits for a server that starts late, and does not wait for one already up.
+- **T5h's policies on a first install**: both databases and LiteLLM's first migrations came up under them, and its three keys were created again. Juank signed in to the portal on the rebuilt cluster.
+- `make verify` on the rebuilt cluster: 152 ✔, 0 ✘.
+- **A third `make up`**, with the fix: 0 Terraform changes, 0 secrets written, the token kept. The Deployments, StatefulSets, DaemonSets, Services, Secrets and ConfigMaps kept their UID and generation, except `konnectivity-agent`, which GKE scales.
+- **A real Spot preemption, during that run**: Google took the `general` node (`compute.instances.preempted`) with Argo CD, Traefik and Tailscale's operator on it. GKE created it again and every app was healthy about 4 min later, with nobody doing anything. The new wait in the token script covered the gap; without it that `make up` would have failed as the first one did, or issued a token it did not need.
+- **The second rebuild** (Juank's decision, to see the fix on an empty cluster). `make down`: 16 min 51 s, nothing left. `make up` then stopped after 6 min, once Terraform had made the cluster: GKE still gave no node count, and the script read that as a sleeping cluster (lesson 0052).
+  - Fix: `nodes_wanted` reads the size asked of each pool's instance group. Tried on `staging`, and with a stubbed `gcloud` for a sleeping cluster, a pool with two groups, no pools, a failed read and the empty answer.
+  - `make up` again, on a cluster with nothing but its nodes: 11 min 40 s to every app healthy. The token script waited for the first certificate, the case that had failed.
+  - `make verify` afterwards: 152 ✔, 0 ✘. One more `make up`, with every fix of this PR: 4 min 18 s, nothing changed.
+- **Not seen: one single `make up` from nothing to the end.** The first rebuild needed a second run, and the second stopped after Terraform and was finished by another one. Each cause is fixed. The token script's wait was seen working on a cluster with no certificate yet; `nodes_wanted` on `staging`, but not in the first minute of a new cluster, where the old read failed. Juank accepted it so on 2026-12-28; T11 has the line that checks it, while no data matters.
+- **From the reviews**: two other waits of `make up` took a failed read for "nothing pending" (`bootstrap.sh`, `wait-apps.sh`); fixed, and tried with stubs. Left as it is: `secrets-load.sh` writes a new version when it cannot read the last one, which is only one version too many. The "asleep" message was only seen with a stub: try `make infra-up` at the next `make sleep`.
+- **The planted faults, as the task lists them** (`qa` found that several had only been tried on copies of the scripts, and that the redirect's had failed for another reason: its test host did not resolve). Planted on `staging` through a test branch, one at a time; each made only its own checks fail:
+
+| Fault | Check that failed |
+|---|---|
+| `TLSStore` on a self-signed certificate | valid HTTPS certificate |
+| The redirect removed (`http://` answers 404) | `http://` redirects |
+| The portal also on `webhooks` | 404 on the public entrypoint; no route names it |
+| A second port on the public Service | the only public Service; the project's forwarding rule |
+| One of GitHub's ranges removed | the load balancer's source ranges, naming it |
+| The retention override removed | **none, at first**: see below |
+
+- Every fault was reverted: `staging` is back on `main`, the test branch is deleted, and the checks above pass.
+- **The retention check was blind** (lesson 0053): Prometheus already kept 10 days, and the check read the 7 it had started with. It reads the limits Prometheus applies now, and was seen failing on the same fault.
+- With stubs: Prometheus' volume `Pending` or missing, and a second cluster in the project. The capacity dashboard, the isolation on Secret Manager and the sandbox FQDN policy were seen failing on `staging` before (T5, T6 and the fourth PR).
+- `make verify` with the checks of this PR: 152 ✔, 0 ✘. A run before it had 1 ✘, in Prometheus' connections: the Mac went to sleep during that check (its power log shows it), and nine tries by hand answered as expected.

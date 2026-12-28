@@ -31,6 +31,22 @@ esac
 resolve=()
 [ -n "$INGRESS_IP" ] && resolve=(--resolve "argocd.$DOMAIN:$port:$INGRESS_IP")
 api="$scheme://argocd.$DOMAIN/api/v1"
+API_WAIT=600   # seconds
+hint=""
+[ "$scheme" = http ] || hint=" (is the tailnet up on this machine? is the cluster awake? certificate: kubectl --kubeconfig $KUBECONFIG_FILE -n traefik get certificate)"
+
+# On a new cluster the address needs the proxy, DNS and, with TLS, the first certificate, which
+# Argo CD deploys after this script starts: wait up to 10 min (lesson 0051). Without the wait a
+# good token would also look invalid.
+api_answers() { curl -sf --max-time 10 -o /dev/null ${resolve[@]+"${resolve[@]}"} "${api%/v1}/version"; }
+if ! api_answers; then
+  log "Argo CD token for the portal: waiting for ${api%/api/v1} to answer, up to ${API_WAIT} s$hint"
+  deadline=$((SECONDS + API_WAIT))
+  until api_answers; do
+    [ "$SECONDS" -lt "$deadline" ] || die "Argo CD token for the portal: ${api%/api/v1} did not answer in ${API_WAIT} s$hint"
+    sleep 5
+  done
+fi
 
 # True when this Argo CD accepts the token saved on the Mac.
 token_valid() {

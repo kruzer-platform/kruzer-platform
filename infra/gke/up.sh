@@ -22,8 +22,8 @@ tf_run foundation apply
 tf_run cluster apply
 
 # Terraform ignores node_count (make sleep), so it does not wake a sleeping cluster.
-nodes_now="$(gcloud container clusters describe "$CLUSTER" --zone "$ZONE" --project "$PROJECT" --format='value(currentNodeCount)')"
-[ "${nodes_now:-0}" -gt 0 ] || die "$CLUSTER is asleep (0 nodes): run make wake ENV=$ENV"
+nodes_now="$(nodes_wanted)"
+[ "$nodes_now" -gt 0 ] || die "$CLUSTER is asleep (0 nodes): run make wake ENV=$ENV"
 
 write_kubeconfig
 

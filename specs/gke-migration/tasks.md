@@ -320,7 +320,7 @@ Between T7's fourth and fifth PRs (Juank, 2026-12-27): decided before any servic
 
 After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs.
 
-- [ ] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
+- [x] **T7 — `make up` and `make verify` green on GKE** (spec criteria 2, 3)
   - **Split into six PRs** (Juank, 2026-12-25): (1) the public services' rule, applied without services; (2) the scripts and the GKE-only checks, and `make down`, which must delete the load balancers and the volumes first (§17, not done in T4); (3) CloudNativePG, `argocd-github`, LiteLLM and the portal; (4) the agents; (5) the services; (6) sizing, sleep and wake, one rebuild from an empty cluster (before T11, while no data matters), `qa` and the records.
   - `verify.sh` and `verify-e2e.sh` read `tls` and the domain from the contract (no hardcoded `http://`). `verify-e2e.sh` expects the bump PR to change both dev overlays, `local` and `staging` (T8), not only its own environment's. `make urls` prints `https://` on `staging`. The GKE-only checks of plan §14 are added. `make up ENV=staging` loads Secret Manager from the Mac (T5).
   - 👤 Juank runs the `make secret-load ENV=staging` commands of S2–S4 once the cluster exists.
@@ -328,7 +328,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
   - `infra/gke/verify.sh` (created by T5d with the IAM checks) gains: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
   - Verify:
-    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing.
+    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing. **Accepted by Juank on 2026-12-28 with one part not seen**: no single run has gone from nothing to the end. Two rebuilds each needed a second run, for two causes fixed since (plan §17). T11 checks it.
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server. The pod needs `agent-runs`, so it is checked while `staging` follows a test branch with the agents on, before their PR is merged (Juank, 2026-12-25) (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). Since T5d no Secret Manager binding covers it either (`infra/gke/verify.sh` checks every secret's binding and the project's policy), so the block is defense in depth against the metadata server's other uses. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
@@ -399,6 +399,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
 ## PR 6 — `kruzer-platform` · `infra/gke-cutover`
 
 - [ ] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 9, 11)
+  - **First, before any data matters** (left by T7, Juank, 2026-12-28): `make down ENV=staging`, remove the operator's device from the tailnet, and one `make up ENV=staging` that goes from nothing to every app healthy **in a single run**. If it stops, fix the cause and do it again.
   - Follow `cloud-migration.md`:
     - Freeze LiteLLM on the Mac (scale it to 0), then `pg_dump` of `litellm-db` → restore on `staging`.
     - Switch the portal (the staging OAuth App is already in use) and run `make mcp-setup ENV=staging`.
