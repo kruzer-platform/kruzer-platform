@@ -401,7 +401,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
 - [x] **T10 — Data inventory, the runbook, the portability rules and the ADRs** (plan §11, criterion 10)
   - `docs/operations/data-inventory.md` (every stateful component, and `~/.kruzer/` with its encrypted backup procedure). The row for secrets says the Mac is the source of truth, the clusters hold copies (OpenBao on `local`, Secret Manager on `staging`), and the backup is `make home-backup` with a tested restore (amended 2026-12-22).
-  - `docs/operations/cloud-migration.md` (the full sequence; the commands are filled in from T11's run).
+  - `docs/operations/cloud-migration.md` (the full sequence; the commands are filled in from T11's run, except steps 2 and 3: amended 2026-12-28).
   - The portability rules in `CLAUDE.md`.
   - ADRs: "Dev environment on GKE" (with D13: why Terraform), "Exposure: UIs on the tailnet, only webhooks public", and "TLS and DNS: cert-manager and external-dns on Cloudflare". Updates to 0001, 0003 and 0006 (the portability rule covers state; D11). ADR 0013 is already superseded by 0022 (D12, the amendment PR). The ADR index, `mkdocs.yml` nav and `docs/lessons/` for anything non-obvious found so far.
   - Verify:

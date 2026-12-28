@@ -8,7 +8,7 @@
 
 > **Amended on 2026-12-23** (Juank): **`local` is frozen, staging-first** ([ADR 0026](../../docs/decisions/0026-local-frozen-staging-first.md)). What works on `local` at `main` 9c8afe4 stays working, and `local` is stopped (2026-12-24). New work is designed and checked on `staging` only, and what `local` misses goes on the "Local debt" list in [`tasks.md`](tasks.md). Criterion 6's "`local` keeps working on OpenBao" now means "is not broken". The open question on keeping `local` working is answered by this amendment.
 
-> **Amended on 2026-12-28** (Juank): **LiteLLM starts empty on `staging`**. The Mac's spend history is not migrated, and criterion 9 is withdrawn. No data moves in this migration, so the runbook's freeze and copy steps stay as drafts for a later move. The changed lines are marked *(amended 2026-12-28)*.
+> **Amended on 2026-12-28** (Juank): **LiteLLM starts empty on `staging`**. The Mac's spend history is not migrated, and criterion 9 is withdrawn. No data moves in this migration, so the runbook's freeze and copy steps stay as drafts for a later move. The changed lines are marked *(amended 2026-12-28)* or *(withdrawn 2026-12-28)*.
 
 ## Goal
 

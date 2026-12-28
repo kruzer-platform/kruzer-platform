@@ -2,7 +2,7 @@
 
 How to move an environment's platform and data to another cluster or provider. The design does not change: a new infra layer fulfils the contract ([ADR 0001](../decisions/0001-two-layers-with-a-contract.md)), Argo CD deploys the same Git, and only the state in the [data inventory](data-inventory.md) has to be carried.
 
-**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands it runs. **T11 moves no data**: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so steps 2 and 3 stay drafts for a later move. Until then each step says what is known:
+**No migration has been run yet.** The first one, Mac (`local`) → GKE (`staging`), is GKE migration T11, which fills in the commands it runs. **T11 moves no data**: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so steps 2 and 3 stay drafts for a later move. Until T11 has run, each step says what is known:
 
 | Mark | Meaning |
 |---|---|
@@ -95,7 +95,7 @@ make verify-e2e ENV=$NEW       # waits for Juank's approval of the bump PR
 make sleep ENV=$OLD
 ```
 
-- **Going back** within that week: `make wake ENV=$OLD`, undo step 2 and step 5. What was written on `NEW` meanwhile stays there.
+- **Going back** within that week: `make wake ENV=$OLD`, undo step 5 and, if data moved, step 2. For `local`, first follow point 4 of [Before starting](#before-starting). What was written on `NEW` meanwhile stays there.
 - **Destroying it** is Juank's step, and there is no way back: `make down ENV=$OLD` deletes its volumes for good (on `local`, the whole VM, which has no backups). Only after the week and, if data moved, with the totals compared (step 4) and a backup of `NEW`, taken after the copy, restored once into a scratch namespace. In T11 no data moves: LiteLLM's old spend history is lost with the VM.
 - On a cloud provider, `make infra-destroy ENV=$OLD CONFIRM=$OLD` also deletes the backups and the budget, under the same conditions.
 

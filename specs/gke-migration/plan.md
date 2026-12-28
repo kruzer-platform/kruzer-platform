@@ -442,7 +442,7 @@ Alternatives considered:
 - **`docs/operations/data-inventory.md`**: the spec's table, completed per component: what it holds, its importance, its backup, its restore and its RPO.
   - It also lists `~/.kruzer/`, the source of truth for every secret (§7): deploy key, OpenBao's init file (`local`), and every provided and generated secret of every environment.
   - *(Amended 2026-12-22)* The **encrypted backup of `~/.kruzer/`** is a make target with a **tested restore** (§7, T5), not only documented.
-- **`docs/operations/cloud-migration.md`**: the spec's sequence, step by step, with the exact commands, written from the Mac → GKE run (T11), so the second use is a recipe.
+- **`docs/operations/cloud-migration.md`**: the spec's sequence, step by step, with the exact commands, written from the Mac → GKE run (T11), so the second use is a recipe. *(Amended 2026-12-28: T11 moves no data, so the freeze and copy steps stay drafts.)*
 - **Portability rules in `CLAUDE.md`** (spec §4): state only in CNPG Postgres or S3-compatible object storage; a new stateful component adds its data-inventory row in the same PR; a provider is only an infra layer that fulfils the contract.
 - **ADRs** (numbers taken at merge time; phase 2 reserved 0020 and 0021):
   - "Dev environment on GKE" (the decision doc's numbers; supersedes ADR 0001's "RKE2 locally" as the only host). The environment itself is already recorded by ADR 0022 (this amendment).
@@ -1031,7 +1031,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The runbook brings the new platform up before the freeze**, as T11 does, not after the final backup as spec §4 lists it: writes stop only during the copy. Each step says whether it was run.
 - **For T11, a full `pg_dump` does not give "the same totals per key"** (found reading the code, not tried): each environment has its own key values, LiteLLM identifies a key by its hash, and the key sync deletes a key with a known alias and another value. T11 decides which tables move, and compares by alias.
 - **For T11, waking `local`** to take the dump brings what its freeze left unchecked: the "Local debt" list, `make up ENV=local` and `make verify ENV=local` come first (ADR 0026).
+- **LiteLLM starts empty on `staging`** (Juank, 2026-12-28, after T10): the Mac's spend history is not migrated and spec criterion 9 is withdrawn. This closes the two points for T11 above: no tables to choose, and `local` is not woken. The history stays in the stopped VM until Juank deletes it, and is lost then. The runbook's freeze and copy steps stay untested.
 - **Not solved, for a later move**: two clusters under the same environment name collide in the contract's folder, in `clusters/<env>/`, in the DNS records and in the backup bucket's access. T11 does not meet it: it moves between two environments. It needs a decision before `staging` changes provider.
 - **`qa`**: 16 ✅, 0 ❌.
-- **LiteLLM starts empty on `staging`** (Juank, 2026-12-28, after T10): the Mac's spend history is not migrated and spec criterion 9 is withdrawn. This closes the two points for T11 above: no tables to choose, and `local` is not woken. The history stays in the stopped VM until Juank deletes it, and is lost then. The runbook's freeze and copy steps stay untested.
 - **`docs/operations.md` next to `docs/operations/`** works: mkdocs builds both, and the links between them resolve.
