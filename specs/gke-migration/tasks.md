@@ -161,6 +161,7 @@ Work found during the migration and left for later by Juank's decision. It does 
     - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off. *(Amended 2026-12-28, Juank: the reading at 19 h is accepted; 694 Mi of 2 Gi, stable.)*
     - 👤 Juank looks at the dashboard.
   - qa (2026-12-24): 6 ✅, 0 ❌, 1 👤 (Juank looks at the dashboard), 2 ⏳ (`local` is stopped, ADR 0026: the render stands in; Prometheus' memory after 24 h, then this task is ticked). Results in plan §17.
+  - qa (2026-12-28, closing): 7 ✅, 0 ❌, 1 👤 (done: Juank looked at the dashboard). The dashboard on `local` is deferred to "Local debt". Recorded evidence, not repeated: the series after a restart, seen on the cluster before the rebuild of 2026-12-28, and the check seen failing.
 
 ## PR 3e — `kruzer-platform` · `infra/shared-secrets`
 
