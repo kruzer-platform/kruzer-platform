@@ -42,7 +42,8 @@ PRs (few and large; risk tier in brackets):
 | 3l | kruzer-platform | `infra/prometheus-egress` | T5j where Prometheus may connect (added 2026-12-27), before 3f's fifth PR | high (`platform/*network-polic*`, `scripts/verify.sh`) |
 | 3f | kruzer-platform | `infra/gke-verify-*` | T7 `make up`/`verify` green on GKE, after 3e, 3g, 3h and 3i; six PRs (2026-12-25, tasks.md) | high |
 | 4 | kruzer-portal | `infra/gke-overlay` | T8 the Go template's `staging` overlay and bump | Juank merges (template) |
-| 5 | kruzer-platform | `infra/gke-data` | T9 CNPG backups + restore; T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
+| 5a | kruzer-platform | `infra/gke-backups` | T9 CNPG backups + restore (split from T10 on 2026-12-28, Juank) | high (`infra/`, `clusters/`, `scripts/verify.sh`, ADR) |
+| 5b | kruzer-platform | `infra/gke-data` | T10 data inventory, runbook, portability rules, ADRs | high (`CLAUDE.md`, ADRs) |
 | 6 | kruzer-platform | `infra/gke-cutover` | T11 the cutover (first run of the runbook), resilience tests, architecture diagram; T12 acceptance + retro | high (the retro may add ADRs; `Makefile` tools) |
 
 **When**: the spec says "after phase 2's T8 and T9, before T10". T8's code is merged (#43), but its box in `specs/phase-2/tasks.md` is not ticked yet; T9 has not started. PR 1 (docs) does not depend on them. PRs 2–6 start once T8 and T9 are closed, unless Juank says otherwise.
@@ -433,6 +434,7 @@ Alternatives considered:
 ## 11. Data, backups and the runbook
 
 - **CloudNativePG backups to GCS from day one** (spec §4), through the **Barman Cloud plugin** (`ObjectStore` CRD), a new component (`cnpgBarmanPlugin`, pinned, `staging` only, certificates from cert-manager). CloudNativePG deprecates its in-tree `barmanObjectStore`; T1 checks what operator 1.30.2 still supports.
+  - *(Amended 2026-12-28, T9, ADR 0030)* Each cluster archives under its own ID (`backup.clusterId` in the contract), because the bucket outlives the cluster. The `ObjectStore`s are in the databases' charts; only what depends on the provider (credentials and hosts) is in `clusters/<env>/values.yaml`.
   - GCS with Workload Identity (`googleCredentials.gkeEnvironment: true`): no HMAC keys, which would be static.
   - On DigitalOcean or AWS the same `ObjectStore` points at S3 with that provider's identity. Only the `ObjectStore` (in `clusters/<env>/`) changes.
   - Daily base backup plus WAL archiving, 7-day retention, for `litellm-db` and `portal-db`, and later the runtime's.

@@ -61,6 +61,9 @@ http_code() {
 
 app_status() { kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}'; }
 
+# Whether this environment backs up its databases (ADR 0030): two sections ask.
+backups_on() { [ "$(values_cfg '.components.cnpgBarmanPlugin.enabled' 2>/dev/null)" = true ]; }
+
 # --- Infra contract (T5) ------------------------------------------------------
 contract_files()  { [ "$(file_mode "$KUBECONFIG_FILE")" = 600 ] && [ -f "$CLUSTER_FILE" ]; }
 api_ready()       { kubectl get --raw /readyz; }
@@ -350,7 +353,6 @@ fi
 
 # --- Backups of the databases (GKE T9, ADR 0030) -------------------------------------
 # What the cluster shows. The backups themselves are read from the bucket: infra/<provider>/verify.sh.
-backups_on() { [ "$(values_cfg '.components.cnpgBarmanPlugin.enabled' 2>/dev/null)" = true ]; }
 if backups_on; then
   BK_DBS="litellm/litellm-db/litellm-secrets backstage/portal-db/backstage-secrets"   # <namespace>/<database>/<a Secret it must not read>
   bk_can() { kubectl auth can-i "$@" 2>/dev/null; }   # prints yes or no; no also exits 1
@@ -372,23 +374,30 @@ if backups_on; then
     [ "$(bk_can list objectstores.barmancloud.cnpg.io -A --as="$sa")" = yes ] || return 1
     for v in get list watch create delete; do [ "$(bk_can "$v" secrets -n litellm --as="$sa")" = no ] || return 1; done
   }
-  # From Postgres itself: it has archived, its last try did not fail, and nothing has waited 15
-  # min (a hung archiver counts no failure). Unarchived WAL stays on the volume and fills it.
-  bk_archiving() {
-    local d ns db other out
-    for d in $BK_DBS; do
-      IFS=/ read -r ns db other <<<"$d"
-      out="$(kubectl -n "$ns" exec "$db-1" -c postgres -- psql -tAc "select archived_count > 0
-        and coalesce(last_failed_time < last_archived_time, true)
-        and not exists (select 1 from pg_ls_archive_statusdir() where name like '%.ready' and modification < now() - interval '15 min')
-        from pg_stat_archiver")" || return 1
-      [ "$out" = t ] || return 1
+  # By trying: closes the current WAL segment, with an empty record in it, and waits up to 60 s for
+  # Postgres to count it as archived. Its counters alone are not enough: without a way to the
+  # bucket Barman hangs, and no failure is counted for a long time. Meanwhile the WAL stays on the
+  # volume and fills it.
+  bk_archived() {   # bk_archived <namespace> <database>
+    local wal i
+    bk_sql() { kubectl -n "$1" exec "$2-1" -c postgres -- psql -tAc "$3"; }
+    bk_sql "$1" "$2" "select pg_logical_emit_message(true, 'kruzer-verify', '')" || return 1
+    wal="$(bk_sql "$1" "$2" "select pg_walfile_name(pg_switch_wal())")" || return 1
+    [[ "$wal" =~ ^[0-9A-F]{24}$ ]] || return 1
+    for ((i = 0; i < 12; i++)); do
+      [ "$(bk_sql "$1" "$2" "select coalesce(last_archived_wal, '') >= '$wal' from pg_stat_archiver")" = t ] && return 0
+      sleep 5
     done
+    return 1
   }
   echo "Backups of the databases"
   check "the Barman Cloud plugin is ready" bk_plugin 12
   check "neither the plugin nor a database reads other Secrets" bk_secrets 2
-  check "both databases archive their WAL" bk_archiving 12
+  for bk_db in $BK_DBS; do
+    IFS=/ read -r bk_ns bk_name _ <<<"$bk_db"
+    bk_try() { bk_archived "$bk_ns" "$bk_name"; }
+    check "$bk_name sends its WAL to the bucket (a segment closed now is archived)" bk_try
+  done
 fi
 
 # --- ClusterSecretStore (T13) -----------------------------------------------------

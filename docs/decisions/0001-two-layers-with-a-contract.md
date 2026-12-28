@@ -28,6 +28,8 @@ A second provider exists: `gke` (`infra/gke/`, Terraform plus our own Cilium), n
 
 **Update (2026-12-24, GKE T4)**: a second new key, **`publicIP`**: the reserved static IP of the environment's only public entrypoint (the webhooks host, GKE plan §6), written by `infra/gke/up.sh` from Terraform's `ingress_ip` output. A missing key means no public entrypoint (`local`). Bootstrap injects `tls` and `publicIP` into the root app as `cluster.tls` and `cluster.publicIP`; Traefik's public Service binds to `publicIP`, and the portal's links take their scheme from `tls`.
 
+**Update (2026-12-28, GKE T9)**: **`backup`** (`destination`, the bucket's URL, and `clusterId`, the first 12 digits of the ID the provider gives the cluster, new each time it is created). A provider with object storage writes both; where the backup plugin is on, the root app fails to render without them ([ADR 0030](0030-postgres-backups.md)).
+
 Provider-specific steps stay in `infra/<provider>/`, and the Makefile only dispatches: `up`, `down`, `destroy` (`gke` only, `CONFIRM=<env>`), `sleep`, `wake`, an optional `verify.sh` that `make verify` runs last, and a `tools` file that `make check-tools` adds to the common list.
 
 ## Consequences
