@@ -31,6 +31,23 @@ node_pools() {
   done <<<"$list"
 }
 
+# Nodes the pools ask for now: 0 after make sleep. From their instance groups, not from the
+# cluster's currentNodeCount, which is still empty right after the cluster is created (lesson 0052).
+nodes_wanted() {
+  local urls url n sum=0
+  urls="$(gcloud container node-pools list --cluster "$CLUSTER" --zone "$ZONE" --project "$PROJECT" \
+    --format='value[delimiter=" "](instanceGroupUrls)')" || die "could not list the node pools of $CLUSTER"
+  urls="$(tr ' ;' '\n' <<<"$urls" | sed '/^$/d')"
+  [ -n "$urls" ] || die "$CLUSTER has no node pools"
+  while read -r url; do
+    n="$(gcloud compute instance-groups managed describe "$url" --format='value(targetSize)' </dev/null)" \
+      || die "could not read the size of ${url##*/}"
+    [[ "$n" =~ ^[0-9]+$ ]] || die "the size of ${url##*/} is not a number: '$n'"
+    sum=$((sum + n))
+  done <<<"$urls"
+  echo "$sum"
+}
+
 k() { kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; }
 
 # Contract, part 1: a kubeconfig for GKE's DNS-based endpoint (plan §4, D4). It holds no static

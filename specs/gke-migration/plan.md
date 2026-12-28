@@ -952,3 +952,7 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - `make verify` on the rebuilt cluster: 152 ✔, 0 ✘.
 - **A third `make up`**, with the fix: 0 Terraform changes, 0 secrets written, the token kept. The Deployments, StatefulSets, DaemonSets, Services, Secrets and ConfigMaps kept their UID and generation, except `konnectivity-agent`, which GKE scales.
 - **A real Spot preemption, during that run**: Google took the `general` node (`compute.instances.preempted`) with Argo CD, Traefik and Tailscale's operator on it. GKE created it again and every app was healthy about 4 min later, with nobody doing anything. The new wait in the token script covered the gap; without it that `make up` would have failed as the first one did, or issued a token it did not need.
+- **The second rebuild** (Juank's decision, to see the fix on an empty cluster). `make down`: 16 min 51 s, nothing left. `make up` then stopped after 6 min, once Terraform had made the cluster: GKE still gave no node count, and the script read that as a sleeping cluster (lesson 0052).
+  - Fix: `nodes_wanted` reads the size asked of each pool's instance group. Tried on `staging`, and with a stubbed `gcloud` for a sleeping cluster, a pool with two groups, no pools, a failed read and the empty answer.
+  - `make up` again, on a cluster with nothing but its nodes: 11 min 40 s to every app healthy. The token script waited for the first certificate, the case that had failed.
+  - `make verify` afterwards: @@V2@@
