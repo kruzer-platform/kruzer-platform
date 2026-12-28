@@ -151,16 +151,17 @@ Work found during the migration and left for later by Juank's decision. It does 
     - 👤 Juank opens the portal from the Mac and signs in with GitHub over HTTPS (criterion 5).
   - qa (2026-12-24): 13 ✅, 0 ❌, 2 👤 (the portal sign-in, which needs Backstage on `staging` and S4; the off-tailnet check from a phone), 2 ⏳ (`local` is stopped, ADR 0026: lint and the render stand in; Prometheus' `scrapeInterval` waits for monitoring on `staging`, T6). Results in plan §17. The `scrapeInterval` line passed with T6 (30 s, rendered and running).
 
-- [ ] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
+- [x] **T6 — Prometheus persistence and the "Kruzer capacity" dashboard** (plan §8)
   - The `staging` monitoring override (10 Gi PVC, 7d, 8GB cap, 2 Gi limit) and the dashboard ConfigMap in `platform/monitoring/`, with the nine panels of §8.
   - Verify:
     - On `staging`, the Prometheus PVC is `Bound`. `/api/v1/status/flags` shows `storage.tsdb.retention.time=7d` and `storage.tsdb.retention.size=8GB`.
     - After `kubectl delete pod` of Prometheus, a series older than the restart is still returned.
     - Grafana's API lists "Kruzer capacity" on both environments, and every panel's query returns data on `staging` (checked through the API, one query per panel).
     - The new `make verify` check fails with the dashboard ConfigMap removed (seen once).
-    - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off.
+    - Prometheus' memory after 24 h is recorded in §17, and the limit is adjusted if it is far off. *(Amended 2026-12-28, Juank: the reading at 19 h is accepted; 694 Mi of 2 Gi, stable.)*
     - 👤 Juank looks at the dashboard.
   - qa (2026-12-24): 6 ✅, 0 ❌, 1 👤 (Juank looks at the dashboard), 2 ⏳ (`local` is stopped, ADR 0026: the render stands in; Prometheus' memory after 24 h, then this task is ticked). Results in plan §17.
+  - qa (2026-12-28, closing): 7 ✅, 0 ❌, 1 👤 (done: Juank looked at the dashboard). The dashboard on `local` is deferred to "Local debt". Recorded evidence, not repeated: the series after a restart, seen on the cluster before the rebuild of 2026-12-28, and the check seen failing.
 
 ## PR 3e — `kruzer-platform` · `infra/shared-secrets`
 
