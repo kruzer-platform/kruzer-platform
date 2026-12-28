@@ -22,13 +22,13 @@ for _ in 1 2 3; do
   sleep 5
 done
 # Without it, an old state would pass for the current one (lesson 0052).
-[ -n "$head" ] || die "could not read the latest commit of $revision from GitHub: run this again"
+[ -n "$head" ] || die "could not read the latest commit of $revision from GitHub: does the branch exist? If it does, run this again"
 root_at_head() { [ "$(kubectl -n argocd get application root -o jsonpath='{.status.sync.revision}' 2>/dev/null)" = "$head" ]; }
 
 log "Waiting for every Application to be Synced and Healthy at ${head:0:7} (timeout ${timeout}s)"
 deadline=$((SECONDS + timeout))
 while :; do
-  status="$(apps_status)"
+  status="$(apps_status)" || status=""   # a failed read: try again until the deadline
   if root_at_head && [ -n "$status" ] && ! grep -qvE $'\tSynced\tHealthy$' <<<"$status"; then
     log "All Applications Synced and Healthy:"
     column -t <<<"$status" | sed 's/^/    /'

@@ -1,7 +1,7 @@
 ---
 title: "Prometheus' /status/flags keeps the retention it started with, not the one it applies"
 date: 2026-12-27
-area: observability
+area: scripts
 tags: [prometheus, prometheus-operator, retention, verify, testing]
 ---
 
