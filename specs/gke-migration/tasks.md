@@ -114,6 +114,17 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
+## Technical debt
+
+Work found during the migration and left for later by Juank's decision. It does not block the tasks below.
+
+- **A service's `ServiceMonitor` must say `followRedirects: false`** (Juank, 2026-12-28; closes the redirect ADR 0029 leaves open). Prometheus follows a redirect from a service's `/metrics` to any port of another service's pod, or to the platform's ports it scrapes. The risk is low: a GET without credentials, whose answer the service does not see. Adding the field to the template is not enough, for two reasons: admission refuses it today (`platform/services/templates/admission.yaml`, and the same list, twice, in `scripts/verify.sh`: the policy's expressions and the check of existing monitors), and a service could remove it. In this order, or services stop syncing:
+  1. kruzer-platform: admission and `make verify` accept the field, only with the value `false`.
+  2. kruzer-portal (the template) and kruzer-agent-runtime: `followRedirects: false` in `deploy/base/servicemonitor.yaml`.
+  3. kruzer-platform: `make portal-bump ENV=staging`, merged and deployed before step 4, because the template is inside the portal's image. Service repos created before it get the field by hand.
+  4. kruzer-platform, once every service's monitor on `staging` has the field: admission requires it, and so does `make verify` (the policy's expressions, the monitor it expects admitted, and the check of existing monitors: admission does not look at what was there before it). ADR 0029 is updated.
+  - Verify: a `ServiceMonitor` without the field, or with `true`, is refused, each seen once; one created before the rule, without the field, makes `make verify` fail (seen once); a planted service's redirect to another scraped destination is not followed; `make verify` and `make verify-e2e` pass on `staging`.
+
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
 - [x] **T4 — The `staging` overlay: storage, ingress, TLS, DNS and Tailscale** (plan §5, §6)
@@ -363,7 +374,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
 
 ## PR 4 — `kruzer-portal` · `infra/gke-overlay`
 
-- [ ] **T8 — The Go template deploys to `staging`** (plan §10)
+- [x] **T8 — The Go template deploys to `staging`** (plan §10)
   - `deploy/overlays/staging` in the skeleton. The CI's bump PR sets the tag in every dev overlay (`local`, `staging`). Both places in `ci.yml` that name the overlay change: the bump job, and the "is this push only a merged bump?" check, which must accept exactly the two overlay files (if only the bump job changes, every merged bump builds a new image and opens a new bump PR, a loop). `check-bump.sh` keeps today's strictness for the two files: a bump changes exactly both overlay files, each with only its single `newTag` changed, to the same 40-character SHA. The template's `AGENTS.md` says so.
   - **`kruzer-agent-runtime`** (created before this, plan §10), its own PR: `deploy/overlays/staging`, and its `ci.yml` bump job and its "only a merged bump" check name both overlays, and its `AGENTS.md` says the bump sets both. `scripts/check-bump.sh` stays as strict as today: a bump changes exactly `deploy/overlays/local/kustomization.yaml` and `deploy/overlays/staging/kustomization.yaml`, both of them, each with only its single `newTag` changed, to the same 40-character SHA (anything else would merge with only the bump's approval). `scripts/risk-check.sh` gains `high deploy/overlays/staging/kustomization.yaml` as a fixed case (`.github/risk-tiers` already covers it with `high deploy/*`).
   - Verify:

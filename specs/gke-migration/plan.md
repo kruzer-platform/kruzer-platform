@@ -973,3 +973,14 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The retention check was blind** (lesson 0053): Prometheus already kept 10 days, and the check read the 7 it had started with. It reads the limits Prometheus applies now, and was seen failing on the same fault.
 - With stubs: Prometheus' volume `Pending` or missing, and a second cluster in the project. The capacity dashboard, the isolation on Secret Manager and the sandbox FQDN policy were seen failing on `staging` before (T5, T6 and the fourth PR).
 - `make verify` with the checks of this PR: 152 ✔, 0 ✘. A run before it had 1 ✘, in Prometheus' connections: the Mac went to sleep during that check (its power log shows it), and nine tries by hand answered as expected.
+
+**T8 — The Go template deploys to `staging`** (2026-12-28, `infra/gke-t8-close`). The code was merged on 2026-12-24 (kruzer-portal #19, kruzer-agent-runtime #6); this closes what waited for T7. `staging` followed `main`, with the portal image built from #19 (`ba7fb77`).
+
+- **The template's tests**: CI green on `main` of the portal at `ba7fb77`, with the template test in both variants (with and without MCP).
+- **`check-bump.sh`**, the same file in the template and in the runtime. Seen refusing in both, on throwaway repos with each one's overlays: another file, only `local`, only `staging`, two different tags. A good bump passes.
+- **`make verify-e2e ENV=staging`**: 37 ✔, 0 ✘. The bump set `f047d23` in both overlays, Juank approved it, and the service was deployed 154 s after the merge was seen, then archived.
+- **The runtime's bump** (kruzer-agent-runtime #7) set `7378046` in both overlays. The Application is `Synced`/`Healthy` on `staging`, on that image.
+- **No merged bump opened another one**, in the service (checked by hand: `verify-e2e.sh` does not look) or in the runtime. In both, the merge was made with `GITHUB_TOKEN`, which starts no CI on `main`, so the step "is this push only a merged bump?" did not run. What shows that step working is the test of #19 on a rendered repo, #6's run of the runtime's CI steps on a clone, and `qa`, which ran its condition by hand with both repos' overlays.
+- **A red `ci` run on every bump PR is expected**: GitHub holds the workflow of a PR opened with `GITHUB_TOKEN` for an approval, and it ends as `failure` without running any job. The status that counts is the `ci` the bump job posts.
+- **`qa`**: 15 ✅, 0 ❌ and 2 for Juank, that both bumps were approved by him: the service's he confirmed on 2026-12-28; the runtime's (`human-approved` on #7, 2026-12-24) is confirmed by his merge of this PR.
+- **`followRedirects: false` is not in the template** (Juank, 2026-12-28): admission refuses the field today, seen on a dry run on `staging`. It is on the "Technical debt" list of `tasks.md`.
