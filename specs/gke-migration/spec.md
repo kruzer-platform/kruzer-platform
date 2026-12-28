@@ -8,11 +8,13 @@
 
 > **Amended on 2026-12-23** (Juank): **`local` is frozen, staging-first** ([ADR 0026](../../docs/decisions/0026-local-frozen-staging-first.md)). What works on `local` at `main` 9c8afe4 stays working, and `local` is stopped (2026-12-24). New work is designed and checked on `staging` only, and what `local` misses goes on the "Local debt" list in [`tasks.md`](tasks.md). Criterion 6's "`local` keeps working on OpenBao" now means "is not broken". The open question on keeping `local` working is answered by this amendment.
 
+> **Amended on 2026-12-28** (Juank): **LiteLLM starts empty on `staging`**. The Mac's spend history is not migrated, and criterion 9 is withdrawn. No data moves in this migration, so the runbook's freeze and copy steps stay as drafts for a later move. The changed lines are marked *(amended 2026-12-28)* or *(withdrawn 2026-12-28)*.
+
 ## Goal
 
 Move Kruzer's development environment from RKE2 on a Multipass VM (the Mac) to **GKE Standard, zonal**, with no change to the platform's design. Leave behind a **data inventory** and a **cloud-to-cloud migration runbook**, so the next move (e.g. GCP → DigitalOcean → AWS) is the same recipe.
 
-**Verifiable result**: `make up` against GKE brings up the whole platform from Git; `make verify` and `make verify-e2e` pass; LiteLLM's spend history from the Mac is restored; the Mac runs no cluster.
+**Verifiable result**: `make up` against GKE brings up the whole platform from Git; `make verify` and `make verify-e2e` pass; ~~LiteLLM's spend history from the Mac is restored~~ *(amended 2026-12-28: it starts empty)*; the Mac runs no cluster.
 
 ## Why
 
@@ -66,7 +68,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 - **Portability rules** in `CLAUDE.md`: all state lives in CNPG Postgres or S3-compatible object storage (no cloud-managed databases); every new stateful component adds its row to the data inventory in the same PR; each provider is only an infra layer fulfilling the contract.
 
 ### 5. This migration (Mac → GKE)
-- LiteLLM's spend history **is migrated** (`pg_dump` on the Mac, restore on GKE), as the first real run of the runbook.
+- ~~LiteLLM's spend history **is migrated** (`pg_dump` on the Mac, restore on GKE), as the first real run of the runbook.~~ *(amended 2026-12-28)* LiteLLM starts empty: the Mac's spend history is not migrated.
 - Backstage's and other databases start empty (rebuilt from GitHub). Secret Manager is loaded from the Mac: the shared secrets, and `staging`'s own, generated fresh for `staging` (not copied from `local`) *(amended 2026-12-22)*. Prometheus starts empty.
 - After the cutover: update the GitHub OAuth App callback and `make mcp-setup`; keep the Multipass VM stopped for one week as a fallback, then delete it (an admin task).
 
@@ -90,7 +92,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 | Nodes | **Spot**, ~8 vCPU / 32 GiB total; machine type and architecture (arm64 or amd64; images are multi-arch) proposed in the plan with prices |
 | Region | Proposed in the plan (cost vs latency from Buenos Aires) |
 | Domain | Bought by Juank on Cloudflare |
-| Data | LiteLLM history migrated; everything else rebuilt |
+| Data | *(amended 2026-12-28)* Nothing is migrated: LiteLLM starts empty too, everything else is rebuilt |
 | Secrets | *(amended 2026-12-22)* Source of truth on the Mac; `local` on OpenBao, `staging` on GCP Secret Manager (no KMS, no auto-unseal) |
 | Budget | A monthly budget alert, value set by Juank |
 
@@ -104,7 +106,7 @@ Why GKE: the GKE free tier credit covers the management fee of one zonal (or Aut
 6. *(amended 2026-12-22)* Every `ExternalSecret` on `staging` reads Secret Manager through Workload Identity, and picks up a new value without manual steps after ESO's pod or node was down (a version written while ESO is stopped reaches the Kubernetes Secret). A service namespace cannot read a platform secret or another service's secret. `local` keeps working on OpenBao *(amended 2026-12-23: is not broken; new work is not added to it, ADR 0026)*.
 7. Deleting a node by hand (simulated Spot reclaim) recovers without manual steps; data in Postgres survives.
 8. CloudNativePG backups land in the bucket; a restore into a new Postgres cluster is tested.
-9. LiteLLM's spend history from the Mac appears in GKE (same totals per key).
+9. ~~LiteLLM's spend history from the Mac appears in GKE (same totals per key).~~ *(withdrawn 2026-12-28: LiteLLM starts empty)*
 10. `docs/operations/data-inventory.md` and `docs/operations/cloud-migration.md` exist; `CLAUDE.md` has the portability rules; an ADR records "dev environment on GKE" (superseding the local host for dev) with the decision doc's numbers.
 11. The cluster can be scaled to zero nodes and back with one command.
 12. The acceptance table is produced by the `qa` subagent; Juank checks only the 👤 items.

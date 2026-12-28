@@ -47,7 +47,7 @@ Not lost with a cluster, but part of a move to another provider.
 
 They add their row in the PR that brings them: the runtime's Postgres (phase 2), Loki, Tempo and Langfuse (phase 3), and the agents' conversations.
 
-`local` is stopped ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)) and has no backups. The only data to take from it is LiteLLM's spend history (GKE migration T11).
+`local` is stopped ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)) and has no backups. Nothing is taken from it: LiteLLM's spend history there is not migrated (Juank, 2026-12-28) and is lost when the VM is deleted.
 
 ## Check it
 
