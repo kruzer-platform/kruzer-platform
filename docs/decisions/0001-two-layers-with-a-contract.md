@@ -1,6 +1,6 @@
 # 0001. Two layers with a contract: RKE2 locally, EKS later
 
-- **Status**: Accepted
+- **Status**: Accepted (extended by [0031](0031-dev-environment-on-gke.md): `local` is no longer the only host)
 - **Date**: Phase 0 (accepted 2026-12-01)
 - **Current state**: [`docs/architecture.md`, "Architecture decisions taken in phase 0"](../architecture.md#architecture-decisions-taken-in-phase-0)
 
@@ -31,6 +31,10 @@ A second provider exists: `gke` (`infra/gke/`, Terraform plus our own Cilium), n
 **Update (2026-12-28, GKE T9)**: **`backup`** (`destination`, the bucket's URL, and `clusterId`, the first 12 digits of the ID the provider gives the cluster, new each time it is created). A provider with object storage writes both; where the backup plugin is on, the root app fails to render without them ([ADR 0030](0030-postgres-backups.md)).
 
 Provider-specific steps stay in `infra/<provider>/`, and the Makefile only dispatches: `up`, `down`, `destroy` (`gke` only, `CONFIRM=<env>`), `sleep`, `wake`, an optional `verify.sh` that `make verify` runs last, and a `tools` file that `make check-tools` adds to the common list.
+
+## Update (2026-12-28, ADR 0031)
+
+[ADR 0031](0031-dev-environment-on-gke.md): the dev environment runs on GKE (`staging`), and RKE2 on the Mac is no longer the only host. Every infra layer of a cloud provider uses Terraform. The rule for a new provider is the one of this ADR, now in `CLAUDE.md` too: it is only an infra layer that fulfils the contract.
 
 ## Consequences
 

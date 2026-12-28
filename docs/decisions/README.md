@@ -37,7 +37,7 @@ What becomes easier or harder; what it commits us to.
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-two-layers-with-a-contract.md) | Two layers with a contract: RKE2 locally, EKS later | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0001](0001-two-layers-with-a-contract.md) | Two layers with a contract: RKE2 locally, EKS later | Accepted (extended by 0031) | Phase 0 (accepted 2026-12-01) |
 | [0002](0002-upstream-traefik.md) | Upstream Traefik as the ingress in every environment | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0003](0003-cilium-cni.md) | Cilium as the CNI | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0004](0004-argocd-app-of-apps.md) | Self-managed Argo CD, app of apps, layered values | Accepted | Phase 0 (accepted 2026-12-01) |
@@ -65,3 +65,6 @@ What becomes easier or harder; what it commits us to.
 | [0028](0028-service-network-policy.md) | Service namespaces get their network policy from the platform | Accepted | 2026-12-24 |
 | [0029](0029-operators-identities.md) | A service gets nothing from an operator's own identity | Accepted | 2026-12-27 |
 | [0030](0030-postgres-backups.md) | Postgres backups: the Barman Cloud plugin, one path per cluster | Accepted | 2026-12-28 |
+| [0031](0031-dev-environment-on-gke.md) | The dev environment runs on GKE, created with Terraform | Accepted | 2026-12-28 |
+| [0032](0032-uis-on-the-tailnet.md) | Exposure: the UIs on the tailnet, only webhooks public | Accepted | 2026-12-28 |
+| [0033](0033-tls-and-dns-with-cloudflare.md) | TLS and DNS: cert-manager and external-dns on Cloudflare | Accepted | 2026-12-28 |

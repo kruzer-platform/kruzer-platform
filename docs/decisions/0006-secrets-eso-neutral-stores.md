@@ -34,6 +34,10 @@ Until phase 2, `service-secrets` let any service namespace read all of `services
 
 [ADR 0027](0027-shared-secrets-store.md): `services_shared_*` is read only through a third store, `shared-secrets`. On `staging` it reads as a dedicated identity that no pod runs as, so `service-secrets` covers only `services_<namespace>_*` there.
 
+## Update (2026-12-28, GKE migration D11): the portability rule covers state, not secrets
+
+`CLAUDE.md` now says that state lives only in CloudNativePG Postgres or S3-compatible object storage, never in a cloud's managed database. **The secrets backend is not under that rule**: a cloud's secret manager is allowed behind the neutral stores, chosen per environment. It holds copies, and the source of truth is the Mac ([ADR 0024](0024-secrets-source-on-the-mac-backend-per-environment.md)), so a move to another cloud loads them again and carries nothing.
+
 ## Consequences
 
 
