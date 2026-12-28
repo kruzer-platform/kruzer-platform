@@ -925,7 +925,7 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
   # GKE plan §8: the capacity dashboard, on every environment.
   capacity_dash()  { grafana_api '/api/search?type=dash-db&query=Kruzer%20capacity' | jq -e 'any(.[]; .title == "Kruzer capacity")'; }
   # Where the environment gives Prometheus a volume (clusters/<env>/overrides/monitoring.yaml):
-  # its claim is Bound and the running flags are the retention in Git.
+  # its claim is Bound and the limits it applies are the retention in Git.
   MON_OVERRIDE="$REPO_ROOT/clusters/$ENV/overrides/monitoring.yaml"
   PROM_RETENTION="" PROM_RETENTION_SIZE=""
   if [ -f "$MON_OVERRIDE" ] && [ "$(yq -r '.prometheus.prometheusSpec.storageSpec != null' "$MON_OVERRIDE")" = true ]; then
@@ -959,7 +959,8 @@ if [ "$(values_cfg '.components.monitoring.enabled')" = true ]; then
     echo "$n"
   }
   # The limits it applies now, from its own metrics. Not /api/v1/status/flags: that keeps the
-  # values of the start, and the operator changes them with a reload (lesson 0053).
+  # values of the start, and the operator changes them with a reload (lesson 0053). Two series,
+  # for example just after Prometheus moved, count as a failure.
   prom_limit() {   # prom_limit <seconds|bytes>
     prom_api "/api/v1/query?query=prometheus_tsdb_retention_limit_$1%7Bnamespace%3D%22monitoring%22%7D" \
       | jq -er '.data.result | select(length == 1) | .[0].value[1]'
