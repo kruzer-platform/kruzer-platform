@@ -8,9 +8,16 @@ Volumes are allowlists: other types and projected sources can carry a credential
 refused until it is listed. They do not limit which Secret of agent-runs a pod mounts.
 Not covered: ephemeral containers (pods/ephemeralcontainers). They cannot add volumes or
 change the account; make verify checks who may add them.
+
+Network policies add up, so what the sandboxes may reach is only this app's to say. Argo CD writes
+the tracking annotation "<application>:<group>/<kind>:<namespace>/<name>" on what it applies, over
+whatever the repo says (unless the Application ignores that field: lint refuses it), so a policy from another component is refused, also one that lint's
+render does not show (lesson 0063). It names the owner; it does not stop a cluster admin, who can
+write the annotation by hand. A new cluster-wide policy is added here on purpose.
 */}}
+{{- $tracking := "object.metadata.?annotations[?'argocd.argoproj.io/tracking-id'].orValue('')" }}
 {{- $policies := list
-  (dict "name" "agent-runs-pods" "resource" "pods" "validations" (list
+  (dict "name" "agent-runs-pods" "resources" (list "pods") "validations" (list
     (dict "message" (printf "a pod in agent-runs runs as the ServiceAccount %s" .Values.sandbox.serviceAccount)
       "expression" (printf "object.spec.?serviceAccountName.orValue('') == '%s'" .Values.sandbox.serviceAccount))
     (dict "message" "a pod in agent-runs does not set automountServiceAccountToken: true"
@@ -19,9 +26,15 @@ change the account; make verify checks who may add them.
       "expression" "object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) || has(v.secret) || has(v.configMap) || has(v.downwardAPI) || has(v.projected))")
     (dict "message" "a projected source in agent-runs is secret, configMap or downwardAPI"
       "expression" "object.spec.?volumes.orValue([]).all(v, v.?projected.?sources.orValue([]).all(s, has(s.secret) || has(s.configMap) || has(s.downwardAPI)))")))
-  (dict "name" "agent-runs-token-secrets" "resource" "secrets" "validations" (list
+  (dict "name" "agent-runs-token-secrets" "resources" (list "secrets") "validations" (list
     (dict "message" "agent-runs holds no Secret of type kubernetes.io/service-account-token"
       "expression" "object.?type.orValue('') != 'kubernetes.io/service-account-token'")))
+  (dict "name" "agent-runs-network-policies" "groups" (list "cilium.io" "networking.k8s.io") "resources" (list "ciliumnetworkpolicies" "networkpolicies") "validations" (list
+    (dict "message" "a network policy in agent-runs comes only from the Argo CD app agents (platform/agents)"
+      "expression" (printf "%s.startsWith('agents:')" $tracking))))
+  (dict "name" "cluster-network-policies" "groups" (list "cilium.io") "resources" (list "ciliumclusterwidenetworkpolicies") "scope" "Cluster" "validations" (list
+    (dict "message" "a cluster-wide network policy is agent-runtime or agent-runtime-db, from the app agents, or service-default, from the app services"
+      "expression" (printf "(object.metadata.name in ['agent-runtime', 'agent-runtime-db'] && %s.startsWith('agents:')) || (object.metadata.name == 'service-default' && %s.startsWith('services:'))" $tracking $tracking))))
 }}
 {{- range $policies }}
 ---
@@ -35,11 +48,11 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-      - apiGroups: [""]
+      - apiGroups: {{ toJson (.groups | default (list "")) }}
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
-        resources: [{{ .resource }}]
-        scope: Namespaced   # lesson 0042
+        resources: {{ toJson .resources }}
+        scope: {{ .scope | default "Namespaced" }}   # lesson 0042
   validations:
     {{- range .validations }}
     - expression: {{ .expression | quote }}
@@ -55,8 +68,10 @@ metadata:
 spec:
   policyName: {{ .name }}
   validationActions: ["Deny"]
+  {{- if ne .scope "Cluster" }}
   matchResources:
     namespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: agent-runs   # set by Kubernetes: nobody can remove it
+  {{- end }}
 {{- end }}

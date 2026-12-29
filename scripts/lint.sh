@@ -194,13 +194,17 @@ if [ -f scripts/render.sh ]; then
   #   - no policy names that namespace; the ones of platform/agents must not write it;
   #   - what can change the network beyond its own namespace is known, by kind and name, and rendered as many times
   #     as the Application it belongs to: a second one with the same name is another file.
-  # A template can still hide an object from this render and show it in the cluster. make verify
-  # compares the live policies, but only after the deploy and when someone runs it.
+  #   - an admission rule or its binding is rendered once per environment: a second one could
+  #     replace the first; and no Application ignores differences but in a caBundle: Argo CD
+  #     would keep the live tracking annotation, which those rules read.
+  # A template can still hide an object from this render and show it in the cluster. There, the
+  # admission rules of platform/agents refuse a network policy. Nothing refuses one that replaces
+  # those rules (Kubernetes exempts them from admission): only make verify sees it.
   own_sources="$(for f in clusters/*/values.yaml; do
       url="$(platform_repo_url "$f")" && rev="$(yq -e -r '.repo.revision' "$f")" && owner="$(yq -e -r '.github.owner' "$f")" &&
         URL="$url" REV="$rev" OWNER="$owner" jq -nc '[env.URL, env.REV, env.OWNER]' || exit 1
     done | jq -cs .)" || own_sources=""
-  if [ -z "$own_sources" ] || ! net="$(yq ea -o json -I0 'select((.kind // "") | test("NetworkPolicy$|^Application(Set)?$|^MutatingAdmissionPolicy$|^CiliumNodeConfig$|^CiliumLocalRedirectPolicy$"))' "$rendered" | jq -rs --argjson own "$own_sources" '
+  if [ -z "$own_sources" ] || ! net="$(yq ea -o json -I0 'select((.kind // "") | test("NetworkPolicy$|^Application(Set)?$|^MutatingAdmissionPolicy$|^ValidatingAdmissionPolicy(Binding)?$|^CiliumNodeConfig$|^CiliumLocalRedirectPolicy$"))' "$rendered" | jq -rs --argjson own "$own_sources" '
       def apps(n): map(select(.kind == "Application" and .metadata.name == n));
       def id: "\(.kind) \(.metadata.name)";
       {"CiliumClusterwideNetworkPolicy agent-runtime": (apps("agents") | length),
@@ -209,11 +213,14 @@ if [ -f scripts/render.sh ]; then
        "ApplicationSet services": (apps("services") | length),
        "ApplicationSet service-projects": (apps("services") | length),
        "MutatingAdmissionPolicy barman-plugin-roles": (apps("cnpg-barman-plugin") | length)} as $known
-      | (map(select(.kind | IN("Application", "NetworkPolicy", "CiliumNetworkPolicy") | not) | id)
+      | (map(select(.kind | IN("Application", "NetworkPolicy", "CiliumNetworkPolicy", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding") | not) | id)
           | group_by(.) | map({(.[0]): length}) | add // {}) as $got
       | if (apps("agents") | length) == 0 or (apps("services") | length) == 0 then "no Application agents or services rendered" else empty end,
         ((($known + $got) | keys[]) as $k | select(($known[$k] // 0) != ($got[$k] // 0))
           | "\($k) rendered \($got[$k] // 0) times, expected \($known[$k] // 0)"),
+        (map(select(.kind | startswith("ValidatingAdmissionPolicy")) | id) | group_by(.)[] | select(length > ($own | length)) | "\(.[0]) rendered \(length) times in \($own | length) environments"),
+        (.[] | select(.kind == "Application" and any(.spec.ignoreDifferences[]?; ((keys - ["group", "jqPathExpressions", "kind"]) != [])
+            or (((.jqPathExpressions // []) - [".webhooks[]?.clientConfig.caBundle", ".spec.conversion.webhook.clientConfig.caBundle"]) != []))) | "\(id) ignores differences in more than a caBundle"),
         (.[] | select(.kind == "Application" and .spec.destination.namespace == "agent-runs" and .metadata.name != "agents") | "\(id) deploys to agent-runs"),
         (.[] | select((.kind | IN("NetworkPolicy", "CiliumNetworkPolicy")) and .metadata.namespace == "agent-runs") | "\(id) in agent-runs"),
         ((apps("agents") + apps("services"))[] | .metadata.name as $n | .spec.sources as $s

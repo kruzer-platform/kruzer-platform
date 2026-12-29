@@ -1285,7 +1285,7 @@ adm_rule() { printf '{"apiGroups":["%s"],"apiVersions":["*"],"operations":[%s],"
 # into the object, for kinds without a spec. A refusal prints its message.
 adm_probe() {   # adm_probe <policy|admitted> <kind> <api version> <name> <annotations> [<spec>] [<more>]
   local out ns="$ADM_NS" verdict=admitted
-  case "$2" in Namespace|ClusterRole) ns="" ;; esac
+  case "$2" in Namespace|ClusterRole|CiliumClusterwideNetworkPolicy) ns="" ;; esac
   out="$(jq -n --arg k "$2" --arg v "$3" --arg n "$4" --argjson a "$5" --argjson s "${6:-null}" --argjson m "${7:-null}" --arg ns "$ns" '
       {apiVersion: $v, kind: $k, metadata: ({name: $n, annotations: $a} + if $ns == "" then {} else {namespace: $ns} end)}
       + if $s then {spec: $s} else {} end + ($m // {})' | kubectl create --dry-run=server -f - 2>&1)" || verdict=refused
@@ -1777,6 +1777,33 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       adm_bound agent-runs-token-secrets agent-runs "$(adm_rule "" '"CREATE","UPDATE"' secrets Namespaced)" \
         "object.?type.orValue('') != 'kubernetes.io/service-account-token'"
   }
+  ag_net_admission_bound() {
+    local t="object.metadata.?annotations[?'argocd.argoproj.io/tracking-id'].orValue('')"
+    adm_bound agent-runs-network-policies agent-runs "$(adm_rule 'cilium.io","networking.k8s.io' '"CREATE","UPDATE"' 'ciliumnetworkpolicies","networkpolicies' Namespaced)" \
+        "$t.startsWith('agents:')" &&
+      adm_bound cluster-network-policies all "$(adm_rule cilium.io '"CREATE","UPDATE"' ciliumclusterwidenetworkpolicies Cluster)" \
+        "(object.metadata.name in ['agent-runtime', 'agent-runtime-db'] && $t.startsWith('agents:')) || (object.metadata.name == 'service-default' && $t.startsWith('services:'))"
+  }
+  # Dry runs too. The cluster-wide names exist: `kubectl create` is refused for that only after
+  # the admission rules, so those probes show the refusals, and the live policies the rest.
+  ag_net_admission_works() {
+    local ADM_NS=agent-runs t=argocd.argoproj.io/tracking-id n=kruzer-verify-probe all='{"endpointSelector":{},"ingress":[{}]}' any='{"podSelector":{}}'
+    local cnp=(CiliumNetworkPolicy cilium.io/v2) ccnp=(cluster-network-policies CiliumClusterwideNetworkPolicy cilium.io/v2) net=agent-runs-network-policies
+    adm_probe "$net" "${cnp[@]}" "$n" '{}' "$all" &&
+      adm_probe "$net" "${cnp[@]}" "$n" "{\"$t\":\"monitoring:cilium.io/CiliumNetworkPolicy:agent-runs/$n\"}" "$all" &&
+      adm_probe "$net" NetworkPolicy networking.k8s.io/v1 "$n" "{\"$t\":\"monitoring:networking.k8s.io/NetworkPolicy:agent-runs/$n\"}" "$any" &&
+      adm_probe admitted "${cnp[@]}" "$n" "{\"$t\":\"agents:cilium.io/CiliumNetworkPolicy:agent-runs/$n\"}" "$all" &&
+      adm_probe "${ccnp[@]}" "$n" '{}' "$all" &&
+      adm_probe "${ccnp[@]}" "$n" "{\"$t\":\"agents:cilium.io/CiliumClusterwideNetworkPolicy:agent-runs/$n\"}" "$all" &&
+      adm_probe "${ccnp[@]}" agent-runtime "{\"$t\":\"monitoring:cilium.io/CiliumClusterwideNetworkPolicy:monitoring/agent-runtime\"}" "$all" &&
+      adm_probe "${ccnp[@]}" service-default "{\"$t\":\"agents:cilium.io/CiliumClusterwideNetworkPolicy:agent-runs/service-default\"}" "$all" || return 1
+    # The live ones are admitted as they are (an update that changes nothing).
+    for n in agent-runtime agent-runtime-db service-default; do
+      kubectl get ciliumclusterwidenetworkpolicy "$n" -o json | kubectl replace --dry-run=server -f - || return 1
+    done
+    ADM_NS=backstage
+    adm_probe admitted "${cnp[@]}" kruzer-verify-probe '{}' "$all"
+  }
   # Dry runs: no pod starts. Each refused pod breaks one rule only, and the message must be
   # that rule's; the admitted ones leave automountServiceAccountToken unset.
   ag_admission_works() {
@@ -1861,6 +1888,8 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   check "admission rules for agent-runs bound and failing closed" ag_admission_bound
   check "they refuse another account, any volume or projected source not allowed and a token Secret, and admit a sandbox" ag_admission_works 6
   check "agent-runs holds no ServiceAccount token Secret" ag_no_token_secret
+  check "admission rules for the sandboxes' network policies bound and failing closed" ag_net_admission_bound
+  check "they refuse a policy from any other component, and admit the platform's" ag_net_admission_works 6
   if extra="$(ag_ephemeral_grants)"; then
     if [ -z "$extra" ]; then
       pass "only cluster admins, Argo CD and the garbage collector may add ephemeral containers to a sandbox (RBAC)"
