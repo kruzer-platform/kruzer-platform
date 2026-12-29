@@ -691,7 +691,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   bs_csp_http() {
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
-    ! curl -sI --max-time 10 ${resolve[@]+"${resolve[@]}"} "$SCHEME://portal.$DOMAIN/" | grep -i '^content-security-policy' | grep -q 'upgrade-insecure-requests'
+    ! curl -sI --max-time 10 ${resolve[@]+"${resolve[@]}"} "$SCHEME://portal.$DOMAIN/" | grep -i '^content-security-policy' | grep 'upgrade-insecure-requests' >/dev/null
   }
   # The read-only Argo CD token (T10): it lists applications and may not sync one.
   # It goes from the Secret into curl's config through stdin, never on a command line.
@@ -753,7 +753,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     for c in kruzer-platform kruzer-portal; do
       portal_api "/techdocs/sync/default/component/$c" >/dev/null || true
       portal_api "/techdocs/metadata/techdocs/default/component/$c" | jq -e --arg c "$c" '.site_name == $c' || return 1
-      portal_api "/techdocs/static/docs/default/component/$c/index.html" | grep -q "<title>" || return 1
+      portal_api "/techdocs/static/docs/default/component/$c/index.html" | grep "<title>" >/dev/null || return 1
     done
   }
   bs_links() {

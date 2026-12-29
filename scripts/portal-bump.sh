@@ -24,7 +24,7 @@ else
   sha=""
   while read -r run head; do
     if gh run view "$run" --repo "$SLUG" --json jobs \
-         --jq '.jobs[] | select(.name | test("Publish")) | .conclusion' | grep -qx success; then
+         --jq '.jobs[] | select(.name | test("Publish")) | .conclusion' | grep -x success >/dev/null; then
       sha=$head; break
     fi
   done < <(gh run list --repo "$SLUG" --branch main --workflow ci --status success --limit 10 \

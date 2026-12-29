@@ -12,6 +12,9 @@ INFRA_CONFIG="$CLUSTER_DIR/infra.yaml"
 PLATFORM_VALUES="$CLUSTER_DIR/values.yaml"
 
 # Sensitive local material lives outside the repo (CLAUDE.md, security rule 7).
+# Set but empty is a mistake (a variable that never got its value), not "use the default": a test
+# meant for a scratch folder ran on the real one that way (lesson 0057).
+[ -n "${KRUZER_HOME-unset}" ] || { echo "KRUZER_HOME is set but empty: unset it, or give it a path" >&2; exit 1; }
 KRUZER_HOME="${KRUZER_HOME:-$HOME/.kruzer}"
 ENV_HOME="$KRUZER_HOME/$ENV"
 KUBECONFIG_FILE="$ENV_HOME/kubeconfig"

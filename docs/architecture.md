@@ -187,7 +187,7 @@ Each environment is its own cluster with its own Argo CD.
 
 | Environment | Where | What for | When |
 |---|---|---|---|
-| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local`. **Frozen and stopped** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): new work goes to `staging` first. Its VM is kept for a week after the cutover, as the way back | Phase 0 |
+| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local`. **Frozen** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): new work goes to `staging` first. Its VM was deleted after the cutover (2026-12-28); `make up ENV=local` creates a new one | Phase 0 |
 | **`prod`** | EKS | Real services | Next environment, when there is something productive to run |
 | **`staging`** | GKE (`infra/gke/`, `cluster=kruzer-staging`), amd64 Spot nodes | Until `local` gets a lightweight profile, also the **main dev environment**: it may run unfinished work and is not a stable version. Later, the step before `prod`. **New work is designed and checked here first; `local` is frozen until it gets that profile** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)) | The GKE migration (out of phase, before phase 2's T10) |
 
@@ -398,7 +398,7 @@ Underlying rule: zero static credentials, everything with short-lived credential
   - Local (RKE2): **OpenBao trusts the service account** (Kubernetes auth) and hands it only that service's secrets.
   - AWS (EKS): **EKS Pod Identity**, one IAM role per service with least privilege and automatic temporary credentials. IRSA is the previous alternative.
 - **Whom can I call?**: **Keycloak tokens between services** (client credentials). Each service requests a token with its permissions and the receiver validates it.
-- **Network**: **network policies that block everything by default**; only what is needed is opened. Applied to the sandboxes, to every service namespace ([ADR 0028](decisions/0028-service-network-policy.md)), and to LiteLLM and the portal with their databases, which hold the platform's most valuable keys: LiteLLM reaches only its provider's API, the portal only GitHub. CloudNativePG's operator, which can read every Secret, reaches only the API server and the databases' status port.
+- **Network**: **network policies that block everything by default**; only what is needed is opened. Applied to the sandboxes, to every service namespace ([ADR 0028](decisions/0028-service-network-policy.md)), and to LiteLLM and the portal with their databases ([ADR 0034](decisions/0034-closed-network-for-the-platforms-keys.md)), which hold the platform's most valuable keys: LiteLLM reaches only its provider's API, the portal only GitHub. CloudNativePG's operator, which can read every Secret, reaches only the API server and the databases' status port.
 - **Service mesh: planned, not now.** At first there will be about 3–5 productive services plus the platform ones. It is added (Linkerd, simpler, or Istio, more complete) when any of these signals shows up:
   - more than 15–20 services calling each other;
   - a requirement to encrypt all internal traffic (audit or compliance);

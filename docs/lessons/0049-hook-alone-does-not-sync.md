@@ -25,7 +25,7 @@ No automatic check yet: a hook is legitimate in a service's repo, and nothing in
 
 - When a test plants a hook, compare the revision of the last operation (`.status.operationState.syncResult.revision`) with the commit. `Synced` only says there is no difference.
 - In a review, a hook that "did nothing" after its merge is still waiting for the next deploy.
-- A failed sync retries its own commit and holds back the next one. `argocd app terminate-op <app>` ends it (GKE plan §17, T5f).
+- A failed sync retries its own commit and holds back the next one. `argocd app terminate-op <app>` ends it (GKE plan §17, T5f). The same with an app that never becomes healthy, such as a database that never gets ready: the commit that reverts it waits too (T9).
 
 ## References
 

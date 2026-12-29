@@ -21,7 +21,7 @@ Capture first, then match: `out=$(cmd); grep -q x <<<"$out"`, or `grep -c` / `gr
 
 ## Prevention
 
-The verify checks no longer use `grep -q` after a pipe. Not enforced by lint: a check that flags `| grep -q` in `scripts/` would be cheap (proposed).
+`make lint` refuses `grep -q` after a pipe in every script (step 2a). Until 2026-12-28 nothing enforced it, and it had come back in three places, two of them in `make verify`: the retro of the GKE migration found them.
 
 ## References
 

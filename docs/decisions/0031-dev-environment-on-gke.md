@@ -47,5 +47,5 @@ For the CNI: GKE's Dataplane V2, or **our own Cilium** ([0003](0003-cilium-cni.m
 - **Spot nodes go away without notice.** Seen once: every app was healthy again about 4 min later, with nobody doing anything.
 - We install and upgrade Cilium ourselves, and minor versions of Kubernetes are held until a PR raises them.
 - The cluster's label and its Terraform name are `kruzer-staging`, not the `kruzer-gke` of [0022](0022-environments-local-staging-prod.md).
-- `local` stays in the repo, frozen and stopped ([0026](0026-local-frozen-staging-first.md)).
+- `local` stays in the repo, frozen; its VM was deleted on 2026-12-28 ([0026](0026-local-frozen-staging-first.md)).
 - Moving to another cloud has a [runbook](../operations/cloud-migration.md) and a [data inventory](../operations/data-inventory.md). The runbook has not been used yet, and it names what is not solved for two clusters under one environment name.

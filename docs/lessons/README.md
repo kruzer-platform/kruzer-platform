@@ -83,7 +83,7 @@ PRs, plan sections, docs.
 | [0038](0038-terraform-prints-billing-account-in-budget-id.md) | Terraform prints the billing account ID in the budget's resource ID | infra | 2026-12-22 |
 | [0039](0039-process-substitution-hides-failures.md) | A failure inside < <(...) does not stop the script | scripts | 2026-12-22 |
 | [0040](0040-kubeconform-stdin-flaky-on-large-crds.md) | kubeconform: random YAML errors on stdin, and a file without .yaml is skipped | scripts | 2026-12-23 |
-| [0041](0041-sync-wave-blocked-by-a-later-dependency.md) | A Service in an early sync wave whose address needs a later app blocks every wave | argocd | 2026-12-24 |
+| [0041](0041-sync-wave-blocked-by-a-later-dependency.md) | A Service in an early sync wave whose address needs a later app blocks every wave | gitops | 2026-12-24 |
 | [0042](0042-admission-policy-cluster-scoped.md) | A namespaceSelector does not keep an admission policy away from cluster-scoped objects | gitops | 2026-12-24 |
 | [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
 | [0044](0044-ephemeral-containers-rbac-verb.md) | A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container | scripts | 2026-12-24 |
@@ -98,3 +98,7 @@ PRs, plan sections, docs.
 | [0053](0053-prometheus-flags-are-stale.md) | Prometheus' /status/flags keeps the retention it started with, not the one it applies | scripts | 2026-12-27 |
 | [0054](0054-empty-resource-names-mean-all.md) | An RBAC rule with an empty list of names opens every object: the backup plugin's Role read all Secrets | secrets | 2026-12-28 |
 | [0055](0055-headers-helper-has-no-env.md) | Claude Code runs the MCP headersHelper without make's ENV: it asked the wrong cluster for the token | scripts | 2026-12-28 |
+| [0056](0056-app-out-of-git-leaves-resources.md) | Taking a platform app out of Git leaves its resources in the cluster | gitops | 2026-12-28 |
+| [0057](0057-empty-variable-falls-back-to-the-real-home.md) | A test with an empty KRUZER_HOME ran on the real ~/.kruzer | scripts | 2026-12-28 |
+| [0058](0058-wal-archiving-hangs-without-failing.md) | A database cut off from its backup bucket reports no failure: Barman hangs | scripts | 2026-12-28 |
+| [0059](0059-can-i-all-namespaces-is-cluster-wide-only.md) | kubectl auth can-i --all-namespaces does not see what a RoleBinding grants | scripts | 2026-12-28 |

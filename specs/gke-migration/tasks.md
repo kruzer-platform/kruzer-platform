@@ -102,7 +102,7 @@ Amended on 2026-12-23: T5 goes first, in its own PR. T4's `ExternalSecret`s (the
 
 ## Local debt (ADR 0026)
 
-What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then. **`local` is stopped** (`make sleep ENV=local`, 2026-12-24): before it is woken, check this list, and run `make up ENV=local` and `make verify ENV=local`.
+What `local` misses because it is frozen. Paid when `local` gets its lightweight profile, or dropped then. **`local` is stopped** (`make sleep ENV=local`, 2026-12-24), and Juank deleted its VM on 2026-12-28 (`make down ENV=local`): before it is created again, check this list, and run `make up ENV=local` and `make verify ENV=local`.
 
 - T5c's admission policy, with T5g's rules, reaches `local` through Git when it is woken (it is backend-neutral), but it was never checked there. Its check of who may add ephemeral containers may name RKE2's `kube-system/helm-*` accounts, which its helm-controller binds to `cluster-admin`: allowing them is Juank's decision.
 
@@ -124,6 +124,11 @@ Work found during the migration and left for later by Juank's decision. It does 
   3. kruzer-platform: `make portal-bump ENV=staging`, merged and deployed before step 4, because the template is inside the portal's image. Service repos created before it get the field by hand.
   4. kruzer-platform, once every service's monitor on `staging` has the field: admission requires it, and so does `make verify` (the policy's expressions, the monitor it expects admitted, and the check of existing monitors: admission does not look at what was there before it). ADR 0029 is updated.
   - Verify: a `ServiceMonitor` without the field, or with `true`, is refused, each seen once; one created before the rule, without the field, makes `make verify` fail (seen once); a planted service's redirect to another scraped destination is not followed; `make verify` and `make verify-e2e` pass on `staging`.
+
+- **CI goes red when kubeconform cannot download a schema** (found in T12): `main` was red from T11's merge until T12's `make verify` saw it. The error is `failed downloading schema at …`, after kubeconform's own 3 attempts. By hand: `gh run rerun <run> --failed`. Two things are missing: the schemas kept in CI's cache, and somebody told when `main` is red.
+  - Verify: a second CI run downloads no schema; a red run on `main` reaches Juank.
+- **`make sleep` can take up to 30 min** (T11; left as it is by Juank, 2026-12-28): the databases' pods held the drain for about 14 min after Postgres had closed cleanly, probably because of the backup plugin's sidecar (not proven). A lower `stopDelay` on `staging` would cap the wait, but it also cuts the time the last WAL has to reach the bucket. Before changing it, find out what the pod waits for at the next `make sleep`.
+  - Verify: a `make sleep` whose last WAL is in the bucket, with the cause written in plan §17.
 
 ## PR 3b — `kruzer-platform` · `infra/gke-platform`
 
@@ -420,7 +425,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - No data moves: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so `local` is not woken.
     - Switch the portal (the staging OAuth App is already in use) and run `make mcp-setup ENV=staging`.
     - The `kruzer-agents` App's webhook URL stays on smee until phase 2's T14 (plan §6).
-    - The Multipass VM is already stopped (2026-12-24) and stays so: kept for one week after the cutover, deleted by 👤 Juank afterwards.
+    - The Multipass VM is already stopped (2026-12-24) and stays so: kept for one week after the cutover, deleted by 👤 Juank afterwards. *(Deleted by Juank on 2026-12-28, without waiting the week.)*
   - Resilience:
     - Delete one node by hand (simulated Spot reclaim).
     - `make sleep` and `make wake`.
@@ -436,6 +441,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
   - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Juank looked at the diagram on GitHub (2026-12-28): it renders well. Results in plan §17.
 
-- [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
+- [x] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
   - Verify: the acceptance table has no ❌, and 👤 items are listed for Juank. Every lesson in §17 has a file or a reason. 👤 Juank checks the bill matches §3's estimate within 20% after the first full week.
+  - qa (2026-12-28): 10 ✅, 0 ❌, 1 👤 (criterion 6's `local`, whose VM no longer exists: accepted by Juank), 1 withdrawn (9). Results in plan §17. 👤 Still open: the bill.
