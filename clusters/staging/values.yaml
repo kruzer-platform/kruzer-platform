@@ -38,7 +38,7 @@ registry: ghcr.io
 # This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
 repo:
   name: kruzer-platform
-  revision: main
+  revision: test/t10a-network
 
 # GKE's own namespaces: reserved for the platform, so no service deploys there
 # (GKE plan §7). Globs.
