@@ -5,7 +5,7 @@ Declarative definition of the **Kruzer** platform (AI software factory). This re
 ## Environments
 
 - **`staging`** (GKE): the environment in use. Every command takes `ENV=staging`.
-- **`local`** (RKE2 in a VM on the Mac): frozen and stopped ([ADR 0026](docs/decisions/0026-local-frozen-staging-first.md)). **It is still the default of `make`**, so do not leave out `ENV`.
+- **`local`** (RKE2 in a VM on the Mac): frozen, and its VM was deleted on 2026-12-28 ([ADR 0026](docs/decisions/0026-local-frozen-staging-first.md)). **It is still the default of `make`**, so do not leave out `ENV`: `make up` alone would create that VM again.
 
 ## Requirements
 

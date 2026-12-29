@@ -187,7 +187,7 @@ Each environment is its own cluster with its own Argo CD.
 
 | Environment | Where | What for | When |
 |---|---|---|---|
-| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local`. **Frozen and stopped** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): new work goes to `staging` first. Its VM is kept for a week after the cutover, as the way back | Phase 0 |
+| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local`. **Frozen** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): new work goes to `staging` first. Its VM was deleted after the cutover (2026-12-28); `make up ENV=local` creates a new one | Phase 0 |
 | **`prod`** | EKS | Real services | Next environment, when there is something productive to run |
 | **`staging`** | GKE (`infra/gke/`, `cluster=kruzer-staging`), amd64 Spot nodes | Until `local` gets a lightweight profile, also the **main dev environment**: it may run unfinished work and is not a stable version. Later, the step before `prod`. **New work is designed and checked here first; `local` is frozen until it gets that profile** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)) | The GKE migration (out of phase, before phase 2's T10) |
 
