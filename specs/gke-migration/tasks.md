@@ -439,6 +439,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
   - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Juank looked at the diagram on GitHub (2026-12-28): it renders well. Results in plan §17.
 
-- [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
+- [x] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
   - Verify: the acceptance table has no ❌, and 👤 items are listed for Juank. Every lesson in §17 has a file or a reason. 👤 Juank checks the bill matches §3's estimate within 20% after the first full week.
+  - qa (2026-12-28): 10 ✅, 0 ❌, 1 👤 (criterion 6's `local`, whose VM no longer exists: accepted by Juank), 1 withdrawn (9). Results in plan §17. 👤 Still open: the bill.

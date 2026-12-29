@@ -1053,3 +1053,32 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
 - **The diagram** (§12) is in `docs/architecture.md`, with the cluster's real name and dotted lines for what phase 2 has not turned on. It renders with Mermaid's CLI, and `mkdocs build --strict` passes; mkdocs has no Mermaid plugin, so the portal shows its source and GitHub draws it.
 - **Not tried**: the "asleep" message of `make infra-up` on a sleeping cluster (T7's list), because it applies Terraform.
 - **`qa`**: 10 ✅, 1 ❌ (the 15 min, as first written; settled by the amendment above) and 1 for Juank (the diagram on GitHub: he looked at it on 2026-12-28 and it renders well). T11 is closed.
+
+**T12 — Acceptance and retro** (2026-12-28, `infra/gke-retro`). Checked by `qa` on `staging`, the spec's `ENV=gke` (ADR 0022). "Seen" is from this day's runs; "recorded" points to the entries above.
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | The infra layer creates and destroys everything from code | ✅ | Seen: the cluster, its 34 secrets, the buckets, and the budget with its alerts. Recorded, not repeated, because it destroys the cluster: `infra-down` and `infra-destroy` (T2), `make down` twice (T7). `infra-down` alone keeps the bucket, the budget and the secrets (D3) |
+| 2 | Every app syncs from Git; `make verify` and `make verify-e2e` pass | ✅ | Seen: 20 of 20 apps `Synced` and `Healthy`; `verify-e2e` 37 ✔, 0 ✘; `make verify` 160 ✔, 0 ✘ on its second run (the first: see below). `make up`: recorded (T7) |
+| 3 | The portability lint passes | ✅ | Seen: `make lint`. Outside its scope, `scripts/verify.sh` names GKE's system accounts, and `platform/secret-stores` has the `gcpsm` backend (ADR 0024) |
+| 4 | A pod with an FQDN policy reaches only the allowed hosts | ✅ | Seen: the sandboxes' whole policy, compared by `make verify`. The connections: recorded (T7, fourth PR) |
+| 5 | The UIs only as decided, with TLS; the GitHub sign-in works | ✅ | Seen: `http` redirects, valid certificates, no UI on the public entrypoint, which only GitHub's ranges reach. Juank's sign-in: recorded (2026-12-27), before the second rebuild |
+| 6 | Secrets through Workload Identity, isolated, recovering alone; `local` not broken | ✅ `staging`; 👤 `local`, accepted | Seen: 16 of 16 `ExternalSecret`s Ready, and the refusals between services. The value written while ESO was stopped: recorded (T5). `local` cannot be checked, its VM no longer exists: its last `make verify` gave 119 ✔, 0 ✘ (2026-12-23), and it still renders. Juank accepted it so |
+| 7 | A deleted node recovers alone; Postgres' data survives | ✅ | Recorded (T11): 4 min 30 s. Seen: the deletion and the new node in Google's operations log |
+| 8 | Backups in the bucket; a tested restore | ✅ | Seen: base backups of both databases, and a WAL segment archived during the run. The restores: recorded (T9) |
+| 9 | LiteLLM's spend history | withdrawn | Juank, 2026-12-28 |
+| 10 | Inventory, runbook, portability rules, ADR | ✅ | Seen: the files, `CLAUDE.md`, ADR 0031 |
+| 11 | To zero nodes and back with one command | ✅ | Recorded (T11): 18 min down, 5 min 31 s up. Seen: the resizes in the operations log |
+| 12 | `qa` makes the table; Juank checks only the 👤 | ✅ | This table |
+
+- **`qa`**: 10 ✅, 0 ❌, 1 👤 (`local`, in criterion 6, accepted by Juank the same day) and 1 withdrawn. T12 is closed.
+- **The first `make verify` had 1 ✘ (159 ✔), and it was right**: CI was red on `main` since T11's merge. The runner could not download kubeconform's schemas from GitHub (`failed downloading schema`), while the same lint had passed on the PR, so it went unnoticed until this run. The failed job was run again and passed, and then `make verify` was run again from the start.
+- **Not seen**: one single `make up` from nothing to the end, and backups starting on a new cluster (T11).
+- **For Juank**: the bill against §3's estimate, after the first full week.
+- **`local` has no VM since this day**: Juank deleted it after T11 (`make down ENV=local`), without waiting the week.
+- **The retro**, each point chosen by Juank:
+  - Lessons 0056 (an app out of Git leaves its resources), 0057 (an empty `KRUZER_HOME` is the real one), 0058 (Barman hangs without failing) and 0059 (`can-i --all-namespaces`).
+  - ADR 0034 (the closed network of the components that hold keys, T5h), and notes in 0006, 0014, 0022, 0024, 0026 and 0029, which no longer said what runs. `local` stays frozen.
+  - Checks, each seen failing. `make lint` refuses `grep -q` after a pipe, `mapfile` and associative arrays, `yq -i`, a lesson area outside the list and a tailnet address. The scripts stop on an empty `KRUZER_HOME`. Three of them failed at once on what was already here: three `grep -q` (one in a negated check of `make verify`, which could have passed by mistake), one area, and the tailnet address in this section, now removed. It stays in the Git history: the public DNS shows it anyway (ADR 0033).
+  - Findings without a lesson: Let's Encrypt's 404 is in `docs/troubleshooting.md`; `bao token revoke -` only matters on `local`, and is explained in `scripts/verify.sh`; the app that holds back its own revert is in lesson 0049. The rest already had one, or is explained in the code.
+  - Left for later: `followRedirects` and `stopDelay` (tasks.md, "Technical debt"), and PR #57, the resync's retry on OpenBao, to be rescued after this one.
