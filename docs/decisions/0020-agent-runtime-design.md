@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-28 (the base was approved with phase 2's plan on 2026-12-09)
-- **Current state**: [architecture](../architecture.md), "Agent runtime"; details in the [phase 2 plan](../../specs/phase-2/plan.md), Q1–Q7, D3, D9 and D16–D22. Not built yet (T10, T11)
+- **Current state**: [architecture](../architecture.md), "Agent runtime"; details in the [phase 2 plan](../../specs/phase-2/plan.md), Q1–Q7, D3, D9 and D16–D22. Being built: the contract, the queue and the run record are done (T10b); no sandbox starts until T10c
 
 ## Context
 

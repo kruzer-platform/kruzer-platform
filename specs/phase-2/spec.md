@@ -61,7 +61,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 - **API** for triggers (Slack, GitHub webhooks), authenticated.
 - **Slack bot in Socket Mode** (no inbound exposure). For the MVP, one Slack app/bot ("Kruzer") that routes to the right agent; agent names in Slack stay pending.
 - **Run launcher**: one Kubernetes Job per run, from the agent definition. A concurrency limit (e.g. 2 runs at a time).
-- **Agent definitions** as YAML in this repo (prompt, model alias, triggers, allowed MCP tools, egress allowlist, budget key). They move to `kruzer-agents` later without changing format.
+- **Agent definitions** as YAML in this repo (prompt, model alias, triggers, allowed MCP tools, egress allowlist, budget key). They move to `kruzer-agents` later without changing format. *(Amended 2026-12-29: the egress allowlist is in `platform/agents` and the budget in `platform/litellm`; plan §12, T10b.)*
 - **Run record** (minimal): id, agent, requester, repo, status, PR link, cost. Where it lives is an open question for the plan.
 - **Notifications**: progress and result in the Slack thread (PR link, status, cost).
 - **Failure handling**: if the PR's CI fails, at most 2 fix rounds, then report in the thread. *(amended 2026-12-28)* A run whose node is lost is launched again once; one that fails, or stops at a limit, is not. A run that did not finish is reported as such and opens no PR.
