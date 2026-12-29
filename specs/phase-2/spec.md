@@ -81,7 +81,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 ### 6. The three agents
 - **create-service** (Slack): resolves the request, calls `create_service` with **dry run first**, posts the plan in the thread, and creates the service only after Juank confirms in the thread. Replies with the repo, catalog and deploy links.
 - **create-pr** (Slack): resolves the service with `find_service`, clones the repo, follows its `AGENTS.md`, runs its verification command, opens a PR (description: request, summary, run id, cost). If the request is ambiguous, it asks in the thread before starting.
-- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. *(amended 2026-12-28)* Only a PR from a branch of the same repo starts it; for a fork's, Juank asks for it. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
+- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. *(amended 2026-12-28)* Only a PR from a branch of the same repo is reviewed, never a fork's. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
 - *(amended 2026-12-28)* **No agent works on a platform component** (topic `kruzer-platform-component`), the runtime's own repo included.
 - PR content is untrusted input: nothing read from a PR, issue or Slack message can make an agent act outside its definition.
 
