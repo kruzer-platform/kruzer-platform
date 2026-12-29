@@ -26,3 +26,7 @@ Phase 2's agents open PRs and post reviews. Using `kruzer-platform-app` (ADR 000
 - Agents cannot create, delete or reconfigure repos, change workflows, or merge into a service's `main` (it needs Juank's review as code owner, [ADR 0018](0018-merge-rules-by-kind-of-repo.md)).
 - **Residual risk**: the App is installed on every repo, so its key, if stolen from the runtime's namespace, could open PRs anywhere and merge a green low/medium PR in a platform repo (ADR 0017's gate counts `human-approved` only from Juank, so high-risk PRs stay blocked). Mitigations: the key lives only in the runtime's namespace; tokens are narrow and short; phase 4 brings per-user identity and finer installation scopes.
 - A second App to rotate and audit, set up by hand once.
+
+## Amendment (2026-12-28, before phase 2's T10)
+
+Decided by Juank: **the runtime mints no token for a platform component** (topic `kruzer-platform-component`), even when the repo also has `kruzer-service`, as the runtime's own does. Those repos hold the agents' limits and ask for no code owner review ([ADR 0018](0018-merge-rules-by-kind-of-repo.md)), so a write token there could also merge a green low or medium PR. It holds for every agent, review-pr included. The residual risk of a stolen App key does not change.

@@ -36,3 +36,12 @@ The holders read their copy from their own namespace's path (per-namespace scopi
 ## Amendment (2026-12-11, phase 2 T8)
 
 **The tokens do not limit `create_service`**: over MCP, every static token reaches the `kruzer` action as `plugin:mcp-actions`, and the action calls the scaffolder as `kruzer`. A token's plugin restrictions apply only to the hop from `mcp-actions` to `kruzer`, so leaving out `scaffolder` does nothing, and the action cannot tell the tokens apart. Per-caller tool limits come with the MCP gateway (phase 2 plan D8, as amended 2026-12-11); until then the agents' token can call every tool, `create_service` included. The tokens still matter: each is revocable alone, and the gateway will tell callers apart by them. `create_service` also refuses the template's hidden parameters (`org`, `approver`), which any caller could set before.
+
+## Amendment (2026-12-28, before phase 2's T10)
+
+Approved by Juank: **`create_service` is closed for the sandboxes without waiting for the MCP gateway**, in phase 2's T10a. Two halves, both needed:
+
+- The portal serves a second MCP server, `/api/mcp-actions/v1/agents`, with an allowlist of the read-only tools (`mcpActions.servers`, in the plugin's pinned version 0.2.4). The filter applies to the calls too.
+- The default server keeps every tool and accepts any of the tokens, so the sandboxes' network policy only allows the new server's path.
+
+Not tried yet: if the network rule does not hold on GKE, the decision goes back to Juank. The gateway is still what gives each agent different tools. Until T10a is merged, the amendment above describes what happens, and no real sandbox runs.

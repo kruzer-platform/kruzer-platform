@@ -56,6 +56,8 @@ What becomes easier or harder; what it commits us to.
 | [0017](0017-risk-based-pr-approval.md) | Risk-based PR approval | Accepted | 2026-12-09 |
 | [0018](0018-merge-rules-by-kind-of-repo.md) | Who merges, by kind of repo | Accepted | 2026-12-10 |
 | [0019](0019-agents-github-app.md) | The agents' own GitHub App | Accepted | 2026-12-10 |
+| [0020](0020-agent-runtime-design.md) | The agent runtime: our own service around Claude Code, with a versioned contract | Accepted | 2026-12-28 |
+| [0021](0021-agents-webhooks-no-relay.md) | The agents' webhooks arrive through the public load balancer, with no relay | Accepted | 2026-12-28 |
 | [0022](0022-environments-local-staging-prod.md) | Environments: local, staging on GKE, prod later | Accepted | 2026-12-15 |
 | [0023](0023-development-subagents.md) | Development subagents: roster, models and the verifier's single command | Accepted | 2026-12-16 |
 | [0024](0024-secrets-source-on-the-mac-backend-per-environment.md) | Secrets: the source of truth on the Mac, a backend per environment | Accepted | 2026-12-22 |
