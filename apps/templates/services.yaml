@@ -7,7 +7,7 @@ metadata:
   name: services
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   project: platform
   sources:
@@ -20,6 +20,13 @@ spec:
           owner: {{ $.Values.github.owner }}
           env: {{ required "env is required" $.Values.env }}
           domain: {{ include "apps.domain" $ }}
+          {{- if hasKey . "applicationSets" }}
+          applicationSets: {{ .applicationSets }}
+          {{- end }}
+          systemNamespaces: {{ toJson ($.Values.systemNamespaces | default list) }}
+          platformRepo:
+            url: {{ include "apps.repoURL" $ }}
+            revision: {{ $.Values.repo.revision }}
   {{- include "apps.common" (dict "namespace" "argocd") | nindent 2 }}
 {{- end }}
 {{- end }}

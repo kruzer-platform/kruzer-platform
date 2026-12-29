@@ -37,12 +37,12 @@ What becomes easier or harder; what it commits us to.
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-two-layers-with-a-contract.md) | Two layers with a contract: RKE2 locally, EKS later | Accepted | Phase 0 (accepted 2026-12-01) |
+| [0001](0001-two-layers-with-a-contract.md) | Two layers with a contract: RKE2 locally, EKS later | Accepted (extended by 0031) | Phase 0 (accepted 2026-12-01) |
 | [0002](0002-upstream-traefik.md) | Upstream Traefik as the ingress in every environment | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0003](0003-cilium-cni.md) | Cilium as the CNI | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0004](0004-argocd-app-of-apps.md) | Self-managed Argo CD, app of apps, layered values | Accepted | Phase 0 (accepted 2026-12-01) |
 | [0005](0005-one-argocd-per-cluster.md) | One Argo CD per cluster (pull-based) | Accepted | 2026-12-01 |
-| [0006](0006-secrets-eso-neutral-stores.md) | Secrets: External Secrets with neutral stores; platform and service stores split | Accepted | Phase 0; split on 2026-12-01 |
+| [0006](0006-secrets-eso-neutral-stores.md) | Secrets: External Secrets with neutral stores; platform and service stores split | Accepted (extended by 0024) | Phase 0; split on 2026-12-01 |
 | [0007](0007-github-org-public-repos.md) | GitHub organization kruzer-platform, public platform repos, rulesets | Accepted | 2026-12-01 |
 | [0008](0008-github-app.md) | The kruzer-platform-app GitHub App | Accepted | 2026-12-01 |
 | [0009](0009-ghcr-pull-secret-everywhere.md) | GHCR with a pull secret in every namespace | Accepted | 2026-12-01 |
@@ -58,3 +58,14 @@ What becomes easier or harder; what it commits us to.
 | [0019](0019-agents-github-app.md) | The agents' own GitHub App | Accepted | 2026-12-10 |
 | [0022](0022-environments-local-staging-prod.md) | Environments: local, staging on GKE, prod later | Accepted | 2026-12-15 |
 | [0023](0023-development-subagents.md) | Development subagents: roster, models and the verifier's single command | Accepted | 2026-12-16 |
+| [0024](0024-secrets-source-on-the-mac-backend-per-environment.md) | Secrets: the source of truth on the Mac, a backend per environment | Accepted | 2026-12-22 |
+| [0025](0025-sandbox-service-account.md) | The agents' sandboxes run as their own ServiceAccount, with no access to secrets | Accepted | 2026-12-23 |
+| [0026](0026-local-frozen-staging-first.md) | `local` frozen during the GKE migration: staging-first | Accepted | 2026-12-23 |
+| [0027](0027-shared-secrets-store.md) | A separate store for shared secrets, read by a dedicated identity | Accepted | 2026-12-23 |
+| [0028](0028-service-network-policy.md) | Service namespaces get their network policy from the platform | Accepted | 2026-12-24 |
+| [0029](0029-operators-identities.md) | A service gets nothing from an operator's own identity | Accepted | 2026-12-27 |
+| [0030](0030-postgres-backups.md) | Postgres backups: the Barman Cloud plugin, one path per cluster | Accepted | 2026-12-28 |
+| [0031](0031-dev-environment-on-gke.md) | The dev environment runs on GKE, created with Terraform | Accepted | 2026-12-28 |
+| [0032](0032-uis-on-the-tailnet.md) | Exposure: the UIs on the tailnet, only webhooks public | Accepted | 2026-12-28 |
+| [0033](0033-tls-and-dns-with-cloudflare.md) | TLS and DNS: cert-manager and external-dns on Cloudflare | Accepted | 2026-12-28 |
+| [0034](0034-closed-network-for-the-platforms-keys.md) | The platform components that hold keys run in a closed network | Accepted | 2026-12-28 |

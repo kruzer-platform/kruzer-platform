@@ -43,7 +43,7 @@ PRs, plan sections, docs.
 
 | # | Lesson | Area | Date |
 |---|---|---|---|
-| [0001](0001-macos-bash-3-2.md) | macOS bash 3.2: no mapfile, empty arrays fail under set -u | scripts | 2026-12-01 |
+| [0001](0001-macos-bash-3-2.md) | macOS bash 3.2: no mapfile, empty arrays fail under set -u, braces expand inside nested quotes | scripts | 2026-12-01 |
 | [0002](0002-bsd-vs-gnu-tools.md) | BSD vs GNU tools: mktemp, sed -i, timeout | scripts | 2026-12-01 |
 | [0003](0003-grep-q-pipefail-sigpipe.md) | grep -q after a pipe with pipefail fails at random (SIGPIPE) | scripts | 2026-12-01 |
 | [0004](0004-yq-in-place-reformats.md) | yq -i reformats a hand-written YAML file | scripts | 2026-12-09 |
@@ -80,4 +80,26 @@ PRs, plan sections, docs.
 | [0035](0035-medium-data-in-unprompted-scripts.md) | Data from a medium-tier file became code in scripts that run without a prompt | scripts | 2026-12-16 |
 | [0036](0036-github-token-prs-run-no-workflows.md) | A required check never runs on a PR opened with GITHUB_TOKEN | ci | 2026-12-21 |
 | [0037](0037-commit-status-shared-by-prs.md) | A commit status is shared by every PR with that head commit | ci | 2026-12-21 |
-| [0038](0038-eso-webhook-not-ready-after-vm-stop.md) | make up failed after a VM stop: the External Secrets webhook did not answer yet | secrets | 2026-12-21 |
+| [0038](0038-terraform-prints-billing-account-in-budget-id.md) | Terraform prints the billing account ID in the budget's resource ID | infra | 2026-12-22 |
+| [0039](0039-process-substitution-hides-failures.md) | A failure inside < <(...) does not stop the script | scripts | 2026-12-22 |
+| [0040](0040-kubeconform-stdin-flaky-on-large-crds.md) | kubeconform: random YAML errors on stdin, and a file without .yaml is skipped | scripts | 2026-12-23 |
+| [0041](0041-sync-wave-blocked-by-a-later-dependency.md) | A Service in an early sync wave whose address needs a later app blocks every wave | gitops | 2026-12-24 |
+| [0042](0042-admission-policy-cluster-scoped.md) | A namespaceSelector does not keep an admission policy away from cluster-scoped objects | gitops | 2026-12-24 |
+| [0043](0043-appproject-deny-entry-allows-the-rest.md) | In an AppProject, a destination like !x allows everything except x | gitops | 2026-12-24 |
+| [0044](0044-ephemeral-containers-rbac-verb.md) | A check on `create pods/ephemeralcontainers` misses who can add an ephemeral container | scripts | 2026-12-24 |
+| [0045](0045-dry-run-drops-gated-fields.md) | A server-side dry run silently drops a field behind a disabled feature gate | scripts | 2026-12-25 |
+| [0046](0046-traefik-annotation-names-any-case.md) | Traefik reads its annotations' names in any case | gitops | 2026-12-25 |
+| [0047](0047-deleted-claim-comes-back.md) | A StatefulSet recreates the claim you just deleted, with a new cloud disk | infra | 2026-12-26 |
+| [0048](0048-argocd-leaves-token-secrets.md) | Argo CD leaves a ServiceAccount token Secret in the cluster when it leaves Git | gitops | 2026-12-27 |
+| [0049](0049-hook-alone-does-not-sync.md) | A commit that only adds an Argo CD hook does not sync until the next real change | gitops | 2026-12-27 |
+| [0050](0050-operators-lend-their-identity.md) | An operator lends its own identity to whoever can create its objects | secrets | 2026-12-27 |
+| [0051](0051-first-certificate-after-bootstrap.md) | A bootstrap step that uses a platform URL fails on an empty cluster: the first certificate is not there yet | infra | 2026-12-27 |
+| [0052](0052-gke-node-count-lags.md) | GKE's currentNodeCount is empty right after the cluster is created | infra | 2026-12-27 |
+| [0053](0053-prometheus-flags-are-stale.md) | Prometheus' /status/flags keeps the retention it started with, not the one it applies | scripts | 2026-12-27 |
+| [0054](0054-empty-resource-names-mean-all.md) | An RBAC rule with an empty list of names opens every object: the backup plugin's Role read all Secrets | secrets | 2026-12-28 |
+| [0055](0055-headers-helper-has-no-env.md) | Claude Code runs the MCP headersHelper without make's ENV: it asked the wrong cluster for the token | scripts | 2026-12-28 |
+| [0056](0056-app-out-of-git-leaves-resources.md) | Taking a platform app out of Git leaves its resources in the cluster | gitops | 2026-12-28 |
+| [0057](0057-empty-variable-falls-back-to-the-real-home.md) | A test with an empty KRUZER_HOME ran on the real ~/.kruzer | scripts | 2026-12-28 |
+| [0058](0058-wal-archiving-hangs-without-failing.md) | A database cut off from its backup bucket reports no failure: Barman hangs | scripts | 2026-12-28 |
+| [0059](0059-can-i-all-namespaces-is-cluster-wide-only.md) | kubectl auth can-i --all-namespaces does not see what a RoleBinding grants | scripts | 2026-12-28 |
+| [0060](0060-eso-webhook-not-ready-after-vm-stop.md) | make up failed after a VM stop: the External Secrets webhook did not answer yet | secrets | 2026-12-21 |

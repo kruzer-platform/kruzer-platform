@@ -19,11 +19,23 @@ high platform/secret-stores/*
 high platform/registry-pull/*
 high platform/argocd-github/*
 high platform/backstage/resources/*
+# Who may reach the pods that hold those credentials (GKE T5h).
+high platform/*network-polic*
+high platform/cnpg-barman-plugin/*
+high platform/litellm/*
 # Argo CD itself and who may deploy what; clusters/ holds repo.revision (the branch Argo CD
 # follows) and every chart's repo and version (Juank's decision, 2026-12-09).
 high platform/argocd/*
 high platform/services/*
+high platform/service-project/*
 high apps/templates/project.yaml
+high apps/templates/services.yaml
+# This repo's URL, which the project "platform" and the services' projects are rendered from.
+high apps/templates/_helpers.tpl
+# Where the databases send their backups, and the image that runs in their pods (ADR 0030).
+high apps/templates/litellm.yaml
+high apps/templates/backstage.yaml
+high apps/templates/cnpg-barman-plugin.yaml
 high clusters/*
 # Scripts that handle secrets, tokens or GitHub permissions (they run with Juank's access).
 high scripts/lib.sh
@@ -33,6 +45,9 @@ high scripts/mcp-headers.sh
 high scripts/mcp-setup.sh
 high scripts/protect-main.sh
 high scripts/argocd-backstage-token.sh
+high scripts/secrets-generate.sh
+high scripts/secrets-layout.sh
+high scripts/home-backup.sh
 high scripts/risk-tier.sh
 # What the verifier trusts to judge every other check, and what `make verify-pr` runs
 # without a permission prompt (.claude/settings.json, ADR 0023): the Makefile and every

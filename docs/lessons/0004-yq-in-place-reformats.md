@@ -21,7 +21,7 @@ Edit only the line that changes: check the old value appears exactly once, repla
 
 ## Prevention
 
-CLAUDE.md, Knowledge base: never edit hand-written YAML with a tool that rewrites the whole file; keep diffs minimal. A lint rule that refuses `yq -i` in `scripts/` would be cheap (proposed).
+CLAUDE.md, Knowledge base: never edit hand-written YAML with a tool that rewrites the whole file; keep diffs minimal. `make lint` refuses `yq -i` in every script (step 2a, since 2026-12-28), except on the kubeconfig that `infra/gke/gke.sh` generates.
 
 ## References
 

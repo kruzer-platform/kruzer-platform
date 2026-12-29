@@ -1,10 +1,10 @@
 # External Secrets Operator: read-only access to the platform's secrets.
-# Paths follow the convention shared with AWS Secrets Manager (plan §8):
-#   platform/<namespace>/<name>   (KV v2 mounted at secret/)
-path "secret/data/platform/*" {
+# Keys follow the convention shared by every backend (D16, ADR 0024):
+#   platform_<namespace>_<name>   (KV v2 mounted at secret/)
+path "secret/data/platform_*" {
   capabilities = ["read"]
 }
 
-path "secret/metadata/platform/*" {
+path "secret/metadata/platform_*" {
   capabilities = ["read", "list"]
 }

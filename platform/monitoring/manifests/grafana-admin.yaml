@@ -18,4 +18,4 @@ spec:
     creationPolicy: Owner
   dataFrom:
     - extract:
-        key: platform/monitoring/grafana-admin   # fields: admin-user, admin-password
+        key: platform_monitoring_grafana-admin   # fields: admin-user, admin-password

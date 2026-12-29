@@ -1,0 +1,133 @@
+# Platform layer config for the "staging" environment (GKE, plan §5).
+# Read by bootstrap/ and by Argo CD as the values of the root app (apps/ chart).
+# domain, ingressIP, publicIP, tls, gcp and backup are NOT here: they come from the infra contract
+# (~/.kruzer/staging/cluster.yaml), written by infra/gke/up.sh from infra.yaml.
+#
+# Growing towards local's component list (plan §5): Argo CD, ESO, the secret stores on
+# GCP Secret Manager and the demo secret (T5), the GHCR pull secret (T5d); Traefik, cert-manager, external-dns and
+# Tailscale (T4); monitoring (T6); CloudNativePG, the GitHub App's credentials for Argo CD,
+# LiteLLM, the portal, the agents' namespace and the services (T7). Storage is GKE's default standard-rwo
+# StorageClass (no local-path).
+env: staging
+
+# Identity of this cluster: the `cluster` label on every metric.
+cluster:
+  name: kruzer-staging
+
+# GitHub organization that owns every Kruzer repo. The ONLY place the owner is written per
+# environment: repo URLs and image names are derived from it (lint enforces it).
+github:
+  owner: kruzer-platform
+  # Identifiers only: not secret. The Apps are the same as local's; their private keys and
+  # the OAuth client secret are in Secret Manager (`make secret-load ENV=staging`).
+  app:                 # GitHub App: catalog, scaffolder, Argo CD
+    name: kruzer-platform-app
+    id: 6016921
+    installationId: 188055280
+    clientId: Iv23li5y3YTRpcA5bkWm   # gitleaks:allow
+  agentsApp:           # GitHub App "kruzer-agents", the agents' identity (ADR 0019); make verify-e2e reads it
+    id: 6141292
+    installationId: 191044699
+  # OAuth App "Kruzer Portal (staging)", portal sign-in: its own, because an OAuth App has one
+  # callback. A client ID is public (it is in the sign-in URL).
+  oauthClientId: Ov23liQdjE9L7Rwwu7hB   # gitleaks:allow
+
+# Container registry host. Images are <registry>/<github.owner>/<name>.
+registry: ghcr.io
+
+# This repo, which Argo CD follows: git@github.com:<github.owner>/<repo.name>.git
+repo:
+  name: kruzer-platform
+  revision: main
+
+# GKE's own namespaces: reserved for the platform, so no service deploys there
+# (GKE plan §7). Globs.
+systemNamespaces:
+  - gke-*
+  - gmp-*
+
+components:
+  argocd:
+    enabled: true
+    repo: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    version: 10.20.2   # Argo CD v3.6.3
+  traefik:
+    enabled: true
+    repo: https://traefik.github.io/charts
+    chart: traefik
+    version: 42.4.3
+  certManager:
+    enabled: true
+    repo: https://charts.jetstack.io
+    chart: cert-manager
+    version: v1.22.0
+  externalDns:
+    enabled: true
+    repo: https://kubernetes-sigs.github.io/external-dns/
+    chart: external-dns
+    version: 1.24.0    # external-dns v0.24.0
+    # The Cloudflare zone of the domain (not a secret; external-dns needs it, T1 g).
+    cloudflareZoneId: 97fe920463f394194103b44e853c20a1
+  tailscale:
+    enabled: true
+    repo: https://pkgs.tailscale.com/helmcharts
+    chart: tailscale-operator
+    version: 1.106.6
+  externalSecrets:
+    enabled: true
+    repo: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 2.15.0
+  cloudnativePg:
+    enabled: true
+    repo: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    version: 0.29.2    # operator 1.30.2
+    # One instance per database: a PodDisruptionBudget would block the drain of make sleep and
+    # of node upgrades (GKE plan §9). The database is down while its node goes.
+    enablePDB: false
+  # The databases' backups to the bucket of infra/gke (ADR 0030). The bucket and the cluster's ID
+  # come from the infra contract. What depends on the provider is here: how the pods
+  # authenticate (Workload Identity) and what they need open for it (the bucket's host, and the
+  # metadata server, which gives them their token).
+  cnpgBarmanPlugin:
+    enabled: true
+    credentials:
+      googleCredentials: { gkeEnvironment: true }
+    egress:
+      hosts: [storage.googleapis.com]
+      metadataServer: 169.254.169.254/32
+  secretStores:
+    enabled: true
+    backend: gcpsm     # GCP Secret Manager through Workload Identity (plan §7, D15)
+  registryPull:        # ghcr-pull in the namespaces labelled for it (services: shared-secrets)
+    enabled: true
+  monitoring:
+    enabled: true
+    repo: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    version: 94.3.0
+  secretsDemo:
+    enabled: true
+  argocdGithub:        # Argo CD reads the service repos with the GitHub App
+    enabled: true
+  litellm:             # the only gateway to models (phase 2, ADR 0015)
+    enabled: true
+    image:
+      tag: v1.112.3
+  agents:              # where the agents' sandboxes run (phase 2, T7)
+    enabled: true
+  backstage:
+    enabled: true
+    repo: https://backstage.github.io/charts
+    chart: backstage
+    version: 2.12.0
+    # The portal image, built by kruzer-portal's CI. Bump it with make portal-bump ENV=staging.
+    image:
+      repository: kruzer-portal
+      tag: ba7fb77d87327cba7d7c58a8362e8aa786e34993
+    # Postgres of the portal and LiteLLM, managed by CloudNativePG (dated tag: immutable).
+    postgresImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-minimal-trixie
+  services:
+    enabled: true   # applicationSets: false here would delete the running services (platform/services/values.yaml)

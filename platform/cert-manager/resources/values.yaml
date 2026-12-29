@@ -1,0 +1,10 @@
+# Injected by the cert-manager Application (apps/templates/cert-manager.yaml).
+domain: ""   # cluster.domain: the certificate is *.<domain>
+
+# Let's Encrypt production. No account email: it is optional, and nothing is sent to it.
+acmeServer: https://acme-v02.api.letsencrypt.org/directory
+
+# Where Traefik reads its default certificate (clusters/<env>/overrides/traefik.yaml, tlsStore).
+certificate:
+  namespace: traefik
+  secretName: wildcard-tls

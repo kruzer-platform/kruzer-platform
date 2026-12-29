@@ -6,7 +6,8 @@ image:
 postgresImage: ""
 
 # Model aliases: clients never name a provider model (phase 2 plan D1). Changing a model
-# or a provider is a change here, not in the agents.
+# or a provider is a change here, not in the agents. A new provider also needs its API's host in
+# templates/network-policies.yaml.
 models:
   - alias: kruzer-default        # create-pr
     model: anthropic/claude-sonnet-5-5
@@ -47,7 +48,11 @@ resources:   # measured: ~1.1 GiB steady with one worker (phase 2 plan §12)
 
 postgres:
   instances: 1
+  enablePDB: true   # per environment: components.cloudnativePg.enablePDB
   storage: 2Gi
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
+
+# Backups of the database: injected by apps/ (apps.backup) where the plugin is on.
+backup: null

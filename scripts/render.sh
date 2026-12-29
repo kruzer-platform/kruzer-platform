@@ -17,6 +17,7 @@ trap 'rm -rf "$work"' EXIT
 # Fake contract values: documentation ranges, never a real host (RFC 2606/5737).
 FAKE_DOMAIN="lint.invalid"
 FAKE_IP="192.0.2.10"
+FAKE_PUBLIC_IP="192.0.2.20"
 
 # apps/ and platform/ are medium tier, and this runs unprompted in make verify-pr (ADR 0023):
 # what they name must stay data and stay inside the rendered tree (or the clone), so no other
@@ -89,10 +90,19 @@ for env_dir in clusters/*/; do
   [ -f "$values" ] || continue
   repo_url="$(platform_repo_url "$values")"
 
-  echo "# ---- env=$env: root chart" >&2
+  # The contract's tls and publicIP, as each provider's infra layer writes them: only gke
+  # (infra/gke/up.sh) serves HTTPS and has a public entrypoint.
+  provider="$(yq -r '.provider // ""' "$env_dir/infra.yaml" 2>/dev/null)" || provider=""
+  tls=false public_ip=""
+  [ "$provider" = gke ] && { tls=true; public_ip="$FAKE_PUBLIC_IP"; }
+
+  echo "# ---- env=$env: root chart (tls=$tls)" >&2
   root="$work/root-$env.yaml"
   helm template root apps -f "$values" --skip-schema-validation \
-    --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" > "$root"
+    --set "cluster.domain=$FAKE_DOMAIN" --set "cluster.ingressIP=$FAKE_IP" \
+    --set "cluster.publicIP=$public_ip" --set "cluster.tls=$tls" \
+    --set "cluster.gcp.project=lint-project" --set "cluster.gcp.location=lint-location-a" --set "cluster.gcp.cluster=lint-cluster" \
+    --set "cluster.backup.destination=gs://lint-bucket" --set-string "cluster.backup.clusterId=0123456789ab" > "$root"
   cat "$root"; echo "---"
 
   # One line per Application: its name.
@@ -101,6 +111,13 @@ for env_dir in clusters/*/; do
     app_yaml="$work/app-$env-$app.yaml"
     APP="$app" yq 'select(.kind == "Application" and .metadata.name == strenv(APP))' "$root" > "$app_yaml"
     ns="$(yq -r '.spec.destination.namespace' "$app_yaml")"
+    # Only what is resolved below: Argo CD would also apply helm.parameters, kustomize patches
+    # or a second spec.source, and lint would check something else than what runs.
+    unread="$(yq -o json "$app_yaml" | jq -r '
+      ((.spec | keys) - ["destination", "ignoreDifferences", "project", "sources", "syncPolicy"])
+      + ([.spec.sources[]? | keys[]] - ["chart", "helm", "path", "ref", "repoURL", "targetRevision"])
+      + ([.spec.sources[]?.helm // {} | keys[]] - ["ignoreMissingValueFiles", "releaseName", "valueFiles", "valuesObject"]) | join(" ")')"
+    [ -z "$unread" ] || die "$app uses fields this script does not render: $unread"
     count="$(yq '.spec.sources | length' "$app_yaml")"
 
     for i in $(seq 0 $((count - 1))); do

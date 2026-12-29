@@ -1,7 +1,7 @@
 {{- with .Values.components.cloudnativePg }}
 {{- if .enabled }}
 # CloudNativePG operator (plan §3, §11): manages the Postgres clusters of the platform
-# (Backstage's first, wave 2). The foundation of "Postgres as a platform service".
+# (Backstage's first, wave 3). The foundation of "Postgres as a platform service".
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -18,6 +18,11 @@ spec:
       helm:
         releaseName: cnpg
         {{- include "apps.valueFiles" (dict "root" $ "dir" "cloudnative-pg") | nindent 8 }}
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/cloudnative-pg/resources
+      helm:
+        releaseName: cloudnative-pg-resources
     {{- include "apps.valuesSource" $ | nindent 4 }}
   {{- include "apps.common" (dict "namespace" "cnpg-system") | nindent 2 }}
   # The operator generates its own webhook certificate and injects the CA into its

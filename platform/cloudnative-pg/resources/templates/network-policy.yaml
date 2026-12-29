@@ -1,0 +1,47 @@
+{{- /*
+The network of the CloudNativePG operator (GKE plan, T5h). Its ServiceAccount reads the Secrets
+of every namespace, so it gets no way out: only the API server, the databases' status port and
+the backup plugin (platform/cnpg-barman-plugin, which has its own policy).
+In: the API server, for the webhooks (on GKE through konnectivity-agent; on RKE2 it is the
+node, which Cilium always allows).
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector: {}
+  enableDefaultDeny: { egress: true, ingress: true }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules: { dns: [{ matchPattern: "**.cluster.local" }, { matchPattern: "**.internal" }] }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: cloudnative-pg }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: konnectivity-agent }
+      toPorts: [{ ports: [{ port: "9443", protocol: TCP }] }]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
+    - toEndpoints:
+        - matchExpressions:
+            - { key: "k8s:io.kubernetes.pod.namespace", operator: Exists }
+            - { key: "k8s:cnpg.io/cluster", operator: Exists }
+      toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { app: barman-cloud }
+      toPorts: [{ ports: [{ port: "9090", protocol: TCP }] }]

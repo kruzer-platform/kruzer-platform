@@ -1,0 +1,10 @@
+# Injected by the tailscale Application (apps/templates/tailscale.yaml).
+domain: ""        # cluster.domain: the tailnet Service publishes *.<domain>
+clusterName: ""   # cluster.name: names the proxy's tailnet device
+
+# Traefik's pods (release traefik in namespace traefik, apps/templates/traefik.yaml).
+traefik:
+  namespace: traefik
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: traefik-traefik

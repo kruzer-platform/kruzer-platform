@@ -7,12 +7,13 @@ ENV         ?= local
 KRUZER_HOME ?= $(HOME)/.kruzer
 CLUSTER_DIR := clusters/$(ENV)
 PROVIDER     = $(shell yq -e '.provider' $(CLUSTER_DIR)/infra.yaml 2>/dev/null)
-TOOLS       := multipass kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl
+# Common tools; each provider adds its own in infra/<provider>/tools (one per line).
+TOOLS       := kubectl helm yq jq gh gitleaks kubeconform shellcheck openssl age
 
-export ENV KRUZER_HOME
+export ENV KRUZER_HOME CONFIRM
 
 .DEFAULT_GOAL := help
-.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load portal-bump mcp-setup infra-up infra-down platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
+.PHONY: help up down verify verify-pr verify-e2e check-tools hooks config lint scan protect-main secret-load home-backup home-restore-test home-restore portal-bump mcp-setup infra-up infra-down infra-destroy sleep wake platform-up unseal urls argocd-password grafana-password openbao-token dns-check status
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -36,10 +37,11 @@ verify-e2e: ## Create a real service through the MCP, wait at its bump PR for ap
 
 # ---- Tools and repo hygiene ------------------------------------------------------
 
-check-tools: ## Check that the required local tools are installed
-	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
+check-tools: ## Check that the required local tools of ENV are installed (common + infra/<provider>/tools)
+	@tools="$(TOOLS) $$(cat infra/$(PROVIDER)/tools 2>/dev/null | tr '\n' ' ')"; missing=""; \
+	for t in $$tools; do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
 	if [ -n "$$missing" ]; then echo "Missing tools:$$missing (see README → Requirements)"; exit 1; fi; \
-	echo "All tools present: $(TOOLS)"
+	echo "All tools present: $$tools"
 
 hooks: ## Enable the git hooks (gitleaks on commit, no direct push to main)
 	@git config core.hooksPath .githooks
@@ -63,8 +65,17 @@ mcp-setup: ## Register the platform MCP in Claude Code (user scope; the token is
 portal-bump: ## Point the portal to a published image: latest from main, or SHA=<full sha>; verified in GHCR
 	@./scripts/portal-bump.sh $(SHA)
 
-secret-load: ## Load a provided value into OpenBao: NAME=<name> [FILE=<path>] (never printed)
+secret-load: ## Save a value on the Mac and load it into ENV's backend: NAME=<name> [FILE=<path>] (never printed)
 	@./scripts/secret-load.sh "$(NAME)" "$(FILE)"
+
+home-backup: ## Encrypted backup of ~/.kruzer/ with age (passphrase): FILE=<path outside the Mac>
+	@./scripts/home-backup.sh backup "$(FILE)"
+
+home-restore-test: ## Check a backup against ~/.kruzer/ (names only): FILE=<path>
+	@./scripts/home-backup.sh restore-test "$(FILE)"
+
+home-restore: ## Restore ~/.kruzer/ from a backup, only when it does not exist: FILE=<path>
+	@./scripts/home-backup.sh restore "$(FILE)"
 
 protect-main: ## Protect main of REPO (default: this repo) with a ruleset: PR + CI required, squash only
 	@./scripts/protect-main.sh "$$(yq -e '.github.owner' $(CLUSTER_DIR)/values.yaml)/$${REPO:-$$(yq -e '.repo.name' $(CLUSTER_DIR)/values.yaml)}"
@@ -87,6 +98,16 @@ infra-up: ## Create or start the cluster of ENV and write the contract
 infra-down: ## Destroy the cluster of ENV
 	$(call infra_dispatch,down)
 
+infra-destroy: ## Destroy the cluster of ENV and what outlives it (backups, budget): CONFIRM=<ENV>
+	@test "$(origin CONFIRM)" = "command line" && test "$(CONFIRM)" = "$(ENV)" || { echo "this deletes the backups of '$(ENV)': run it as make infra-destroy ENV=$(ENV) CONFIRM=$(ENV) (on the command line)"; exit 1; }
+	$(call infra_dispatch,destroy)
+
+sleep: ## Stop the nodes of ENV (the cluster and its disks stay); make wake brings them back
+	$(call infra_dispatch,sleep)
+
+wake: ## Start the nodes of ENV again and wait for them
+	$(call infra_dispatch,wake)
+
 # ---- Platform layer: provider-agnostic, reads only the infra contract ---------
 
 platform-up: ## Bootstrap the platform on the cluster of ENV (Argo CD + GitOps)
@@ -97,15 +118,17 @@ unseal: ## Unseal OpenBao of ENV (after a VM restart); make up also does it
 
 urls: ## Print the URLs of the platform UIs of ENV
 	@d=$$(yq -e '.domain' $(KRUZER_HOME)/$(ENV)/cluster.yaml) || exit 1; \
+	s=http; [ "$$(yq -r '.tls // false' $(KRUZER_HOME)/$(ENV)/cluster.yaml)" != true ] || s=https; \
 	echo ""; \
-	echo "  Argo CD:      http://argocd.$$d/        user admin, password: make argocd-password"; \
-	echo "  Grafana:      http://grafana.$$d/       user admin, password: make grafana-password"; \
-	echo "  Prometheus:   http://prometheus.$$d/"; \
-	echo "  Alertmanager: http://alertmanager.$$d/"; \
-	echo "  OpenBao:      http://bao.$$d/ui/        root token: make openbao-token"; \
-	echo "  Portal:       http://portal.$$d/        sign-in with GitHub (from T14)"; \
+	echo "  Argo CD:      $$s://argocd.$$d/        user admin, password: make argocd-password"; \
+	echo "  Grafana:      $$s://grafana.$$d/       user admin, password: make grafana-password"; \
+	echo "  Prometheus:   $$s://prometheus.$$d/"; \
+	echo "  Alertmanager: $$s://alertmanager.$$d/"; \
+	[ "$$(yq -r '.components.openbao.enabled // false' $(CLUSTER_DIR)/values.yaml)" != true ] || \
+	echo "  OpenBao:      $$s://bao.$$d/ui/        root token: make openbao-token"; \
+	echo "  Portal:       $$s://portal.$$d/        sign-in with GitHub (from T14)"; \
 	echo ""; \
-	echo "  GitHub sign-in callback (OAuth App): http://portal.$$d/api/auth/github/handler/frame"; \
+	echo "  GitHub sign-in callback (OAuth App): $$s://portal.$$d/api/auth/github/handler/frame"; \
 	echo ""
 
 # Credentials go to the clipboard, never to the terminal (CLAUDE.md, security rule 4).

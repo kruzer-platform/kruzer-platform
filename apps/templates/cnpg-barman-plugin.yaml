@@ -1,0 +1,23 @@
+{{- with .Values.components.cnpgBarmanPlugin }}
+{{- if .enabled }}
+# CloudNativePG's Barman Cloud plugin (GKE plan §11, ADR 0030): the databases' backups to object
+# storage. After cert-manager (wave 1), which makes its certificates; before the databases (wave
+# 3), which need its ObjectStore CRD (lesson 0011).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg-barman-plugin
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/cnpg-barman-plugin
+      helm:
+        releaseName: cnpg-barman-plugin
+  {{- include "apps.common" (dict "namespace" "cnpg-system") | nindent 2 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,20 @@
+# cert-manager (upstream chart), common values for every environment where it is on (plan §6).
+# Off on local (no TLS there).
+
+# The chart installs and upgrades its CRDs; they stay if the app is removed (certificates
+# and their Secrets are not deleted with it).
+crds:
+  enabled: true
+  keep: true
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }
+webhook:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+cainjector:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }

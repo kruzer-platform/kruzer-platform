@@ -1,0 +1,20 @@
+# Tailscale operator (upstream chart), common values for every environment where it is on
+# (plan §6). Off on local. Its OAuth client is the Secret operator-oauth, from an
+# ExternalSecret (platform/tailscale/resources); oauth.* stays empty so the chart never holds it.
+
+operatorConfig:
+  # The tags the OAuth client was created with (S3; docs/operations.md has the ACL).
+  defaultTags: ["tag:k8s-operator"]
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+proxyConfig:
+  # Proxies the operator creates (Traefik's tailnet Service): owned by tag:k8s-operator.
+  defaultTags: "tag:k8s"
+
+# Not used: the UIs are published by Traefik, and the API server stays behind its DNS endpoint.
+ingressClass:
+  enabled: false
+apiServerProxyConfig:
+  mode: "false"

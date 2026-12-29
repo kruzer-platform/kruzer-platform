@@ -1,0 +1,24 @@
+{{- /*
+The runtime's exceptions to the services' network policy (platform/services, service-default;
+ADR 0028): results from the sandboxes, and the Kubernetes API to launch their Jobs. Its
+namespace is created by the services ApplicationSet, maybe after this app syncs, so the policy
+is cluster-wide: a namespaced one would fail until then.
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: agent-runtime
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}
+      {{- range $k, $v := .Values.runtime.podLabels }}
+      k8s:{{ $k }}: {{ $v | quote }}
+      {{- end }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: agent-runs }
+      toPorts: [{ ports: [{ port: {{ .Values.runtime.port | int64 | quote }}, protocol: TCP }] }]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]

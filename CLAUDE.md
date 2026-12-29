@@ -61,6 +61,10 @@ What we decided and what we learned lives in the repo, so humans and agents shar
 - **Pinned versions** (charts, images, binaries). Never `latest`.
 - **Configuration in one place**: repo owner, domain, registry and VM resources live in a configuration file or Makefile variables, never repeated or hardcoded.
 - **Open source and self-hosted first.**
+- **Portability** (ADR 0031; it covers state, not the secrets backend):
+  - State lives only in CloudNativePG Postgres or S3-compatible object storage, never in a cloud's managed database or cache.
+  - A new stateful component adds its row to `docs/operations/data-inventory.md` in the same PR.
+  - A provider is only an infra layer (`infra/<provider>/`) that fulfils the contract.
 - **Language: everything in English** — code, names, comments, commits, PRs, docs and specs.
 
 ## Security rules (mandatory, no exceptions)

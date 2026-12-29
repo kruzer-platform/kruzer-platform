@@ -3,19 +3,44 @@
 # settings ← clusters/<env>/overrides/secret-stores.yaml
 
 # The only store names ExternalSecrets ever reference. Changing backend never changes them.
-#   platform-secrets → platform/<namespace>/<name>, for namespaces WITHOUT the service label
-#   service-secrets  → services/<service>/<name>,  for namespaces WITH the service label
+#   platform-secrets → platform_<namespace>_<name>, for namespaces WITHOUT the service label
+#   service-secrets  → services_<service>_<name>,  for namespaces WITH the service label
+#   shared-secrets   → services_shared_<name>, nothing else, for the same namespaces (ADR 0027)
 stores:
   platform-secrets:
     scope: platform
   service-secrets:
     scope: services
+  shared-secrets:
+    scope: services
 
 # Set on every service namespace by the services ApplicationSet (plan §6).
 serviceLabel: kruzer.io/service
 
-# openbao | aws-secrets-manager (only openbao is implemented so far).
+# openbao (local) | gcpsm (staging) | aws-secrets-manager (prod, not implemented yet).
 backend: ""
+
+# The account ESO authenticates with, per store, on every backend. Without a namespace, ESO
+# uses the namespace of the ExternalSecret (phase 2 plan D13: each service reads only its own).
+# The two readers: identities no pod runs as; ESO requests their tokens (ADR 0027, 0029). This
+# chart creates them on gcpsm; infra/gke/cluster/main.tf binds each to its secrets
+# (infra/gke/verify.sh checks that both name the same accounts). ESO's own account reads
+# nothing: a SecretStore without credentials, in any namespace, reads as it.
+serviceAccounts:
+  platform-secrets:
+    name: platform-secrets-reader
+    namespace: external-secrets
+  service-secrets:
+    name: default
+  shared-secrets:
+    name: shared-secrets-reader
+    namespace: external-secrets
+
+# GCP Secret Manager: filled from the infra contract by the secret-stores Application.
+gcpsm:
+  projectID: ""
+  clusterLocation: ""
+  clusterName: ""
 
 openbao:
   server: ""
@@ -23,11 +48,3 @@ openbao:
   authMountPath: kubernetes
   # One role per store: each role carries only the policy of its paths.
   roles: {}
-  # The account ESO authenticates with, per store. Without a namespace, ESO uses the
-  # namespace of the ExternalSecret (phase 2 plan D13: each service reads only its own).
-  serviceAccounts:
-    platform-secrets:
-      name: external-secrets
-      namespace: external-secrets
-    service-secrets:
-      name: default

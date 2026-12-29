@@ -6,18 +6,25 @@
 #   2. Argo CD     → first install only (helm template | kubectl apply); then it manages itself
 #   3. repo secret → Argo CD reads this private repo with the deploy key
 #   4. root app    → app of apps, with the infra contract values injected
-#   5. OpenBao     → init, unseal, config and seed (only if enabled in the env)
+#   0. secrets     → generate the missing values on the Mac (scripts/secrets-generate.sh)
+#   5. secrets     → load them from the Mac into the backend: OpenBao (init, unseal, config,
+#                    load) or Secret Manager (infra/gke/secrets-load.sh)
 #   6. wait        → every Application Synced and Healthy
 #   7. secrets     → every ExternalSecret synced (ESO backs off while the backend is sealed)
 # Never prints private keys, tokens or passwords.
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/../scripts/lib.sh"
 require_tools ssh-keygen git yq helm kubectl jq
+require_private_secrets
 
 export KUBECONFIG="$KUBECONFIG_FILE"
 [ -f "$KUBECONFIG" ] || die "no kubeconfig at $KUBECONFIG: run 'make infra-up ENV=$ENV' first"
 DOMAIN="$(cluster_cfg '.domain')"
 INGRESS_IP="$(cluster_cfg '.ingressIP // ""')"
+PUBLIC_IP="$(cluster_cfg '.publicIP // ""')"   # only on providers with a public entrypoint (gke)
+SCHEME="$(platform_scheme)"   # https where the contract's tls is true
+TLS=false; [ "$SCHEME" = http ] || TLS=true
+[ -z "$PUBLIC_IP" ] || [[ "$PUBLIC_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "publicIP in $CLUSTER_FILE is not an IPv4 address"
 REVISION="$(values_cfg '.repo.revision')"
 
 REPO_URL="$(platform_repo_url)"     # derived from github.owner + repo.name
@@ -103,12 +110,17 @@ step_repo_secret() {
 step_root_app() {
   log "Applying root app (env=$ENV, domain=$DOMAIN, revision=$REVISION)"
   REPO_URL="$REPO_URL" REVISION="$REVISION" VALUES_FILE="../clusters/$ENV/values.yaml" \
-  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" \
+  DOMAIN="$DOMAIN" INGRESS_IP="$INGRESS_IP" PUBLIC_IP="$PUBLIC_IP" TLS="$TLS" GCP="$(yq -o=json -I=0 '.gcp // {}' "$CLUSTER_FILE")" \
+  BACKUP="$(yq -o=json -I=0 '.backup // {}' "$CLUSTER_FILE")" \
     yq '.spec.source.repoURL = strenv(REPO_URL)
         | .spec.source.targetRevision = strenv(REVISION)
         | .spec.source.helm.valueFiles = [strenv(VALUES_FILE)]
         | .spec.source.helm.valuesObject.cluster.domain = strenv(DOMAIN)
-        | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)' \
+        | .spec.source.helm.valuesObject.cluster.ingressIP = strenv(INGRESS_IP)
+        | .spec.source.helm.valuesObject.cluster.publicIP = strenv(PUBLIC_IP)
+        | .spec.source.helm.valuesObject.cluster.tls = (strenv(TLS) == "true")
+        | .spec.source.helm.valuesObject.cluster.gcp = (strenv(GCP) | from_json)
+        | .spec.source.helm.valuesObject.cluster.backup = (strenv(BACKUP) | from_json)' \
       "$REPO_ROOT/bootstrap/root-app.yaml" \
     | kubectl apply --server-side --force-conflicts --field-manager=kruzer-bootstrap -f - >/dev/null
 }
@@ -120,7 +132,7 @@ step_root_app() {
 step_oauth_callback() {
   [ -n "$(values_cfg '.github.oauthClientId // ""')" ] || return 0
   local callback last="$ENV_HOME/oauth-callback"
-  callback="http://portal.$DOMAIN/api/auth/github/handler/frame"
+  callback="$SCHEME://portal.$DOMAIN/api/auth/github/handler/frame"
   [ -f "$last" ] && [ "$(cat "$last")" = "$callback" ] && return 0
   warn "GitHub sign-in: the domain changed. Set the OAuth App's 'Authorization callback URL' to:"
   warn "  $callback"
@@ -128,19 +140,27 @@ step_oauth_callback() {
   printf '%s\n' "$callback" > "$last"
 }
 
+# --- 0. Secrets generated on the Mac (plan §7, D14), before anything reads them ------------
+"$REPO_ROOT/scripts/secrets-generate.sh"
+
 step_deploy_key
 step_argocd
 step_repo_secret
 step_root_app
 step_oauth_callback
 
-# --- 5. OpenBao (only where it is the secrets backend) ---------------------------------
-# Argo CD deploys it; init/unseal/config are not Kubernetes resources (plan D5).
-if [ "$(values_cfg '.components.openbao.enabled')" = true ]; then
-  log "Waiting for Argo CD to create OpenBao"
-  for _ in $(seq 90); do kubectl -n openbao get pod openbao-0 >/dev/null 2>&1 && break; sleep 10; done
-  "$REPO_ROOT/scripts/openbao-init.sh"
-fi
+# --- 5. Secrets: from the Mac into the backend (plan §7, D15) ---------------------------
+backend="$(secrets_backend)"   # captured first (lesson 0039)
+case "$backend" in
+  openbao)
+    # Argo CD deploys it; init/unseal/config are not Kubernetes resources (plan D5).
+    log "Waiting for Argo CD to create OpenBao"
+    for _ in $(seq 90); do kubectl -n openbao get pod openbao-0 >/dev/null 2>&1 && break; sleep 10; done
+    "$REPO_ROOT/scripts/openbao-init.sh" ;;
+  gcpsm)
+    # shellcheck disable=SC2119  # no argument: every key of the catalog
+    secrets_load_keys ;;
+esac
 
 # --- 5b. Portal's read-only Argo CD token (phase 1) -------------------------------------
 # Before waiting for the apps: the backstage app's ExternalSecret needs it.
@@ -153,14 +173,20 @@ fi
 # --- 7. ExternalSecrets ready ------------------------------------------------------------
 # After a restart ESO may have failed while the backend was sealed and backs off before
 # retrying. The environment is only "up" once every ExternalSecret has synced again.
-if kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1; then
+es_crd="$(kubectl get crd externalsecrets.external-secrets.io --ignore-not-found -o name)" || die "could not ask the cluster for the ExternalSecrets: run make up ENV=$ENV again"
+if [ -n "$es_crd" ]; then
   log "Waiting for every ExternalSecret to be synced"
   es_pending() {
     kubectl get externalsecrets -A -o json | jq -r '.items[]
       | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
       | "\(.metadata.namespace)/\(.metadata.name)"'
   }
-  for _ in $(seq 60); do [ -z "$(es_pending)" ] && break; sleep 5; done
-  [ -z "$(es_pending)" ] || die "ExternalSecrets not synced after 5 min: $(es_pending | tr '\n' ' ')"
+  # A failed read is not "nothing pending" (lesson 0052).
+  left="(could not read them)"
+  for _ in $(seq 60); do
+    if left="$(es_pending)"; then [ -n "$left" ] || break; else left="(could not read them)"; fi
+    sleep 5
+  done
+  [ -z "$left" ] || die "ExternalSecrets not synced after 5 min: $(tr '\n' ' ' <<<"$left")"
   log "All ExternalSecrets synced"
 fi

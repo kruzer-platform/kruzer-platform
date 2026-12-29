@@ -1,6 +1,6 @@
 {{- with .Values.components.registryPull }}
 {{- if .enabled }}
-# Consumes both stores (wave 0), so it goes after them (plan D6, D7).
+# Consumes platform-secrets and shared-secrets (wave 0), so it goes after them (plan D6, D7).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

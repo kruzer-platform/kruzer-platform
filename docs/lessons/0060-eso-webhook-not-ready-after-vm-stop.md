@@ -5,7 +5,7 @@ area: secrets
 tags: [external-secrets, webhook, openbao, unseal, vm-restart]
 ---
 
-# 0038. make up failed after a VM stop: the External Secrets webhook did not answer yet
+# 0060. make up failed after a VM stop: the External Secrets webhook did not answer yet
 
 ## Symptom
 

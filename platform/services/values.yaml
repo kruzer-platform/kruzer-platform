@@ -2,15 +2,22 @@
 owner: ""     # github.owner
 env: ""       # env: each cluster deploys deploy/overlays/<env> (D12)
 domain: ""    # cluster.domain: Ingress host <repo>.<domain>
+# false: only the rules and the network policy, no service is deployed. Never set it to false
+# with services running: Argo CD would delete them.
+applicationSets: true
+platformRepo:   # this repo, where service-projects reads platform/service-project
+  url: ""
+  revision: ""
 
 # Repos with this GitHub topic are services (set by the template's publish:github step).
 topic: kruzer-service
 # repo-creds secret of the GitHub App (platform/argocd-github).
 appSecretName: github-app-repo-creds
-# How often the generator lists the organization's repos.
-requeueAfterSeconds: 120
+# How often each generator lists the organization's repos. A new service waits up to two passes;
+# a pass costs GitHub API calls for every repo and service (GKE plan §10).
+requeueAfterSeconds: 300
 
-# Labels of every service namespace: service-secrets only (D7) and ghcr-pull (D6).
+# Labels of every service namespace: service-secrets and shared-secrets (D7, ADR 0027) and ghcr-pull (D6).
 serviceLabel: kruzer.io/service
 registryPullLabel: kruzer.io/registry-pull
 
@@ -22,21 +29,147 @@ platformComponentTopic: kruzer-platform-component
 platformComponents:
   - kruzer-agent-runtime
 
-# Platform namespaces a service may never deploy into, whatever its repo is called.
+# Platform namespaces a service may never deploy into, whatever its repo is called. Globs
+# work ('*' only). make lint checks that every namespace a
+# platform app uses is here or in platformComponents; make verify, that every namespace on
+# the cluster without the service label is (GKE plan §7).
+#   shared: no service may be called that, because services_shared_* are the keys every
+#   service namespace can be given (ADR 0027).
+#   alertmanager, bao, grafana, hooks, portal, prometheus: hosts of the platform. A service's
+#   host is <name>.<domain>, so its name would take one (make lint compares them).
+#   kruzer-verify-*: the namespaces make verify creates for its tests (one has no service
+#   label, and a run can leave it Terminating).
 reservedNamespaces:
+  - agent-runs
+  - alertmanager
   - argocd
   - backstage
+  - bao
+  - cert-manager
   - cilium-secrets
   - cnpg-system
   - default
+  - external-dns
   - external-secrets
+  - grafana
+  - hooks
   - kruzer-demo
-  - kube-node-lease
-  - kube-public
-  - kube-system
-  - agent-runs
+  - kube-*
+  - kruzer-verify-*
   - litellm
   - local-path-storage
   - monitoring
   - openbao
+  - portal
+  - prometheus
+  - shared
+  - tailscale
   - traefik
+
+# Names of the platform's own Applications, and of the root app. An ApplicationSet adopts an
+# Application that already has the name it generates, so a repo called "traefik" would take
+# over the platform's, and delete it when archived: both ApplicationSets skip these names.
+# make lint checks that every Application of apps/ is here, disabled components included.
+# Before adding one, check that no service has that name.
+platformApplications:
+  - agents
+  - argocd
+  - argocd-github
+  - backstage
+  - cert-manager
+  - cloudnative-pg
+  - cnpg-barman-plugin
+  - external-dns
+  - external-secrets
+  - litellm
+  - local-path
+  - monitoring
+  - openbao
+  - registry-pull
+  - root
+  - secret-stores
+  - secrets-demo
+  - services
+  - tailscale
+  - traefik
+
+# Kinds no service nor platform component may bring in its repo (every AppProject of this
+# ApplicationSet; the services' projects get this list through service-projects).
+refusedKinds:
+  # RBAC: a generated service needs none, and a RoleBinding could grant a cluster role (the
+  # runtime's Role is created by the platform, platform/agents).
+  - group: rbac.authorization.k8s.io
+    kind: Role
+  - group: rbac.authorization.k8s.io
+    kind: RoleBinding
+  - group: ""
+    kind: ResourceQuota
+  - group: ""
+    kind: LimitRange
+  # Certificates and Traefik's own routes are platform business (GKE T4): a service could
+  # otherwise get a valid certificate for a platform host from the cluster's issuer, or
+  # attach a route to an entrypoint it should not use. Services use plain Ingresses.
+  - group: cert-manager.io
+    kind: "*"
+  - group: acme.cert-manager.io
+    kind: "*"
+  - group: traefik.io
+    kind: "*"
+  - group: traefik.containo.us
+    kind: "*"
+  # The network is the platform's (ADR 0028): policies add up, so one from a repo would
+  # widen service-default, and a Gateway would be another way in.
+  - group: networking.k8s.io
+    kind: NetworkPolicy
+  - group: cilium.io
+    kind: "*"
+  - group: gateway.networking.k8s.io
+    kind: "*"
+  # They would point a service's Service, and so Prometheus or Traefik, at any address. Argo CD
+  # skips them by default (resource.exclusions); this does not depend on that default.
+  - group: ""
+    kind: Endpoints
+  - group: discovery.k8s.io
+    kind: EndpointSlice
+  # Objects an operator acts on with its own identity (ADR 0029). Admission refuses them too
+  # (templates/admission.yaml), and reads the ExternalSecrets and ServiceMonitors.
+  - group: external-secrets.io
+    kind: SecretStore
+  - group: external-secrets.io
+    kind: PushSecret
+  - group: generators.external-secrets.io
+    kind: "*"
+  - group: barmancloud.cnpg.io
+    kind: "*"
+  - group: monitoring.coreos.com
+    kind: Alertmanager
+  - group: monitoring.coreos.com
+    kind: AlertmanagerConfig
+  - group: monitoring.coreos.com
+    kind: PodMonitor
+  - group: monitoring.coreos.com
+    kind: Probe
+  - group: monitoring.coreos.com
+    kind: Prometheus
+  - group: monitoring.coreos.com
+    kind: PrometheusAgent
+  - group: monitoring.coreos.com
+    kind: ScrapeConfig
+  - group: monitoring.coreos.com
+    kind: ThanosRuler
+
+# The provider's own namespaces (clusters/<env>/values.yaml, systemNamespaces): injected by
+# the services Application.
+systemNamespaces: []
+
+# IPv4 ranges a service never reaches (templates/network-policy.yaml): the cluster and its
+# network, carrier-grade NAT (the tailnet) and link-local (the cloud's metadata server).
+privateRanges:
+  - 10.0.0.0/8
+  - 100.64.0.0/10
+  - 169.254.0.0/16
+  - 172.16.0.0/12
+  - 192.168.0.0/16
+
+# The ServiceAccount Argo CD applies and deletes with (namespace:name).
+argocdController: argocd:argocd-application-controller

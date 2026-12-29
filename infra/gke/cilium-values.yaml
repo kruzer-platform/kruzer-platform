@@ -1,0 +1,16 @@
+# Values for our own Cilium on GKE Standard without Dataplane V2 (plan §2), as tested in the
+# T1 spike (plan §17, a). infra/gke/up.sh adds ipv4NativeRoutingCIDR from
+# clusters/<env>/infra.yaml (cluster.network.podsCidr).
+nodeinit:
+  enabled: true
+  reconfigureKubelet: true
+  removeCbrBridge: true
+cni:
+  binPath: /home/kubernetes/bin
+gke:
+  enabled: true
+ipam:
+  mode: kubernetes
+# Two nodes: the default two operator replicas, one per node (lesson 0013).
+operator:
+  replicas: 2

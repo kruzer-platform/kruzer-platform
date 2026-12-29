@@ -21,7 +21,7 @@ kubeconfig*
 # Local sensitive bootstrap material (normally lives in ~/.kruzer, outside the repo)
 .kruzer/
 
-# Terraform / OpenTofu state (future infra/eks)
+# Terraform state (infra/gke, future infra/eks)
 *.tfstate
 *.tfstate.*
 .terraform/

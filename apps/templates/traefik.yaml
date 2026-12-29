@@ -16,13 +16,24 @@ spec:
       helm:
         releaseName: traefik
         {{- include "apps.valueFiles" (dict "root" $ "dir" "traefik") | nindent 8 }}
-        {{- with $.Values.cluster.ingressIP }}
-        # Environments without a load balancer publish the node IP in Ingress status.
+        {{- if or $.Values.cluster.ingressIP $.Values.cluster.publicIP }}
         valuesObject:
+          {{- with $.Values.cluster.ingressIP }}
+          # Environments without a load balancer publish the node IP in Ingress status.
           providers:
             kubernetesIngress:
               ingressEndpoint:
                 ip: {{ . | quote }}
+          {{- end }}
+          {{- with $.Values.cluster.publicIP }}
+          # The only public entrypoint (plan §6): the main Service is the load balancer on the
+          # reserved IP, and its DNS name is the webhook host (external-dns).
+          service:
+            annotations:
+              external-dns.kubernetes.io/hostname: hooks.{{ include "apps.domain" $ }}
+            spec:
+              loadBalancerIP: {{ . | quote }}
+          {{- end }}
         {{- end }}
     {{- include "apps.valuesSource" $ | nindent 4 }}
   {{- include "apps.common" (dict "namespace" "traefik") | nindent 2 }}

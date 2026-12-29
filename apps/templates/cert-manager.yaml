@@ -1,0 +1,32 @@
+{{- with .Values.components.certManager }}
+{{- if .enabled }}
+# TLS (plan §6): Let's Encrypt over DNS-01 through Cloudflare, one wildcard certificate for
+# Traefik's default TLSStore. After the stores (wave 0): its Cloudflare token is an ExternalSecret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: platform
+  sources:
+    - repoURL: {{ .repo }}
+      chart: {{ .chart }}
+      targetRevision: {{ .version }}
+      helm:
+        releaseName: cert-manager
+        {{- include "apps.valueFiles" (dict "root" $ "dir" "cert-manager") | nindent 8 }}
+    {{- include "apps.valuesSource" $ | nindent 4 }}
+    # Our own resources: the Cloudflare token, the ClusterIssuer and the wildcard Certificate.
+    - repoURL: {{ include "apps.repoURL" $ }}
+      targetRevision: {{ $.Values.repo.revision }}
+      path: platform/cert-manager/resources
+      helm:
+        releaseName: cert-manager-resources
+        valuesObject:
+          domain: {{ include "apps.domain" $ }}
+  {{- include "apps.common" (dict "namespace" "cert-manager") | nindent 2 }}
+{{- end }}
+{{- end }}

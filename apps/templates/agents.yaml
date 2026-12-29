@@ -2,14 +2,14 @@
 {{- if .enabled }}
 # Where the agents' sandboxes run (phase 2, T7): namespace agent-runs with Pod Security
 # "restricted", the runtime's Role, the agents' LiteLLM keys and the Cilium egress policies.
-# After LiteLLM (wave 2), like the services.
+# After LiteLLM (wave 3), like the services.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: agents
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   project: platform
   sources:

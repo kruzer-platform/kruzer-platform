@@ -3,13 +3,23 @@
 # is decided here, in Git; how it behaves is in the runtime's agents/<name>.yaml.
 
 # Must match platform/litellm/values.yaml (make lint checks it): each gets its LiteLLM key
-# in agent-runs, from services/agent-runs/litellm-<name>.
+# in agent-runs, from services_agent-runs_litellm-<name>.
 agents:
   - name: create-pr
     egress: []          # extra FQDNs this agent may reach, beyond the base policy
   - name: review-pr
     egress: []
   # create-service has no sandbox: it runs inside the runtime (plan Q5).
+
+# The sandboxes' own ServiceAccount (ADR 0025): the runtime's Job spec sets it (pending in
+# kruzer-agent-runtime), templates/admission.yaml refuses any other in agent-runs, and make verify
+# checks both, with the name written there too (a rename changes scripts/verify.sh). No RBAC, no
+# OpenBao role, no Secret Manager binding (services_shared_* is bound to a dedicated reader,
+# ADR 0027). `default` stays for ESO's service-secrets.
+# A run gets only what the runtime hands it: its LiteLLM key, the agents' MCP token, its
+# result token and, for a private repo, a read-only GitHub token.
+sandbox:
+  serviceAccount: agent-sandbox
 
 # The runtime's ServiceAccount, the only identity allowed to launch Jobs here (plan D10).
 runtime:

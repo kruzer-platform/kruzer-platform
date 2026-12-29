@@ -1,0 +1,66 @@
+# Staging (GKE, plan §6): two ways in.
+#   - web and websecure: only on the tailnet, through the Service traefik/traefik-tailnet that
+#     the tailscale app creates (platform/tailscale/resources). websecure is every Ingress's
+#     default entrypoint; web only redirects to it.
+#   - webhooks: the only public entrypoint, on this chart's main Service: the GCP load
+#     balancer on the reserved IP (cluster.publicIP, set by apps/templates/traefik.yaml),
+#     port 443 only, from GitHub's hook ranges only. Only an Ingress that names it
+#     (traefik.ingress.kubernetes.io/router.entrypoints: webhooks) is reachable there.
+ports:
+  web:
+    expose:
+      default: false
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    asDefault: true
+    expose:
+      default: false
+    http:
+      middlewares:
+        - traefik-hsts@kubernetescrd
+  webhooks:
+    port: 9443   # websecure already listens on 8443 in the pod
+    exposedPort: 443
+    protocol: TCP
+    expose:
+      default: true
+    http:
+      tls:
+        enabled: true
+
+service:
+  spec:
+    type: LoadBalancer
+    # GitHub's IPv4 "hooks" ranges (https://api.github.com/meta; the cluster is IPv4 only).
+    # make verify (infra/gke/verify.sh, T7) checks they still match.
+    loadBalancerSourceRanges:
+      - 192.30.252.0/22
+      - 185.199.108.0/22
+      - 140.82.112.0/20
+      - 143.55.64.0/20
+      - 9.234.98.160/28
+      - 9.234.98.176/28
+      - 9.234.106.48/28
+
+# The wildcard certificate from cert-manager (platform/cert-manager/resources) for every
+# host, so Ingresses need no tls section.
+tlsStore:
+  default:
+    defaultCertificate:
+      secretName: wildcard-tls
+
+extraObjects:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: hsts
+      namespace: traefik
+    spec:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true

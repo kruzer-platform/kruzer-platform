@@ -1,0 +1,23 @@
+{{- $domain := required "domain is required" .Values.domain }}
+# Let's Encrypt over DNS-01: works for hosts that are not reachable from the internet (the
+# tailnet-only UIs, plan §6). Only for this environment's subdomain.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+  annotations:
+    # Its CRD comes from the chart in the same sync.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  acme:
+    server: {{ .Values.acmeServer }}
+    privateKeySecretRef:
+      name: letsencrypt-account
+    solvers:
+      - selector:
+          dnsZones: [{{ $domain }}]
+        dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token
+              key: api-token

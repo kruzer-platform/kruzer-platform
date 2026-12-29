@@ -33,10 +33,13 @@ Build our own AI software factory on top of an internal developer platform (IDP)
   - Existing base: a K8s cluster, Argo CD, Grafana and CI/CD. Backstage connects to them with plugins (Kubernetes, Argo CD, Grafana, GitHub Actions); it does not replace them.
   - What is our own (the differentiator) goes into the **platform MCP** (as a Backstage plugin or a separate service that reads the catalog) and the **agent runtime**.
   - Our own templates to write: for example, a Go service and a frontend.
-- **Cluster: RKE2** ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)) (in a local VM to start, close to production). Likely production target: EKS. Differences between environments (storage, load balancer, IAM) are kept in per-environment overlays.
-- **Ingress: upstream Traefik (official chart, through Argo CD) in every environment** ([ADR 0002](decisions/0002-upstream-traefik.md)). On RKE2 the bundled ingress is disabled (`ingress-controller: none`), because it is configured with RKE2-specific resources that do not exist on EKS. Locally it uses hostPort; on EKS, a LoadBalancer Service behind an NLB. Only the values change.
-- **CNI: Cilium** ([ADR 0003](decisions/0003-cilium-cni.md)), locally (`rke2-cilium`) and on EKS. It supports per-domain (FQDN) network policies natively, which is what agent isolation needs, and ships Hubble.
-- **Storage**: local-path-provisioner locally (per-environment toggle); EBS CSI as an addon on EKS.
+- **Cluster: GKE on `staging`, the main dev environment** ([ADR 0031](decisions/0031-dev-environment-on-gke.md)), and **RKE2 on `local`**, in a VM on the Mac, frozen ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)). Likely production target: EKS. Differences between environments (storage, load balancer, IAM) are kept in per-environment overlays.
+- **Ingress: upstream Traefik (official chart, through Argo CD) in every environment** ([ADR 0002](decisions/0002-upstream-traefik.md)). On RKE2 the bundled ingress is disabled (`ingress-controller: none`), because it is configured with RKE2-specific resources that do not exist on EKS. Locally it uses hostPort; on `staging`, one Service on the tailnet and another behind the cloud's load balancer; on EKS, a LoadBalancer Service behind an NLB. Only the values change.
+- **Exposure on `staging`** ([ADR 0032](decisions/0032-uis-on-the-tailnet.md)): every UI and the portal's MCP answer only on the tailnet (Tailscale). The only public host is `hooks.<domain>`, on 443 and from GitHub's webhook ranges.
+- **TLS and DNS on `staging`** ([ADR 0033](decisions/0033-tls-and-dns-with-cloudflare.md)): the domain is on Cloudflare; external-dns writes its records from the cluster, and cert-manager gets one Let's Encrypt wildcard certificate over DNS-01. `local` uses nip.io over HTTP.
+- **CNI: Cilium** ([ADR 0003](decisions/0003-cilium-cni.md)), locally (`rke2-cilium`), on `staging` (our own, not GKE's Dataplane V2) and on EKS. It supports per-domain (FQDN) network policies natively, which is what agent isolation needs, and ships Hubble.
+- **Storage**: local-path-provisioner locally (per-environment toggle); GKE's default Persistent Disk class on `staging`; EBS CSI as an addon on EKS.
+- **State** lives only in CloudNativePG Postgres or S3-compatible object storage, so a move carries little ([ADR 0031](decisions/0031-dev-environment-on-gke.md)). What there is: [data inventory](operations/data-inventory.md). How it moves: [cloud migration](operations/cloud-migration.md).
 - **Kubernetes version aligned with EKS** (1.36) and **arm64 locally** (Apple Silicon), **amd64 on `staging`** (GKE E2 nodes, ADR 0022), Graviton planned on EKS. Our own images are built multi-arch.
 
 - **Harness for the background agents: agnostic, with Claude Code by default.**
@@ -65,7 +68,8 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 
 - **Secrets: External Secrets Operator (ESO) as the agnostic layer.**
   - Services only read normal K8s Secrets (env or file); they never call the backend. ESO reads from the backend and keeps the Secret up to date.
-  - Backend: **OpenBao** locally (the open source fork of Vault, under the Linux Foundation); **AWS Secrets Manager** in production (with rotation). Migrating changes a single resource (the SecretStore) and copies the values. The same names and paths must be used in both backends.
+  - **The Mac is the source of truth** for every environment's secrets ([ADR 0024](decisions/0024-secrets-source-on-the-mac-backend-per-environment.md)): one file per value in `~/.kruzer/shared/secrets/` or `~/.kruzer/<env>/secrets/`, listed in `platform/secret-stores/catalog.yaml`. Generated values are generated on the Mac; clusters only hold copies, loaded by `make up` and `make secret-load`. `~/.kruzer/` has an encrypted `age` backup with a tested restore ([Secrets](secrets.md)).
+  - Backend per environment: **OpenBao** on `local` (the open source fork of Vault, under the Linux Foundation); **GCP Secret Manager** on `staging`, read through Workload Identity; **AWS Secrets Manager** in production (with rotation). Migrating changes the stores and reloads the values from the Mac. The keys are the same on every backend (`platform_<namespace>_<name>`, `services_<namespace>_<name>`: `_` between parts, because Secret Manager allows no `/`), so an `ExternalSecret` is the same file everywhere.
   - **GitHub Secrets only for CI** (the cluster cannot read them).
   - **Self-service from Backstage**: a form where the dev picks the service, the name and the value. The platform writes it to the backend, in that service's path, and generates the `ExternalSecret` in the GitOps repo.
   - Rules: the value never goes through Git or a chat. Agents can ask for a secret to exist, but never see or load the value.
@@ -82,16 +86,17 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 |---|---|---|
 | 0. Base | **Done (2026-12-01)** | 20 tasks, 12 criteria met. `make up` from scratch in ~9 min, no manual steps and idempotent; `make verify` with 55 checks; gitleaks clean across the whole history. Details in `kruzer-platform/specs/phase-0/plan.md` §14 |
 | 1. Minimal platform | **Done (2026-12-09)** | Backstage with GitHub sign-in, agent-ready Go template, platform MCP v1, services deployed by an ApplicationSet. 18 criteria checked after a rebuild from scratch; `make verify` 92 checks; `make verify-e2e` creates a service through the MCP and follows it to production in ~8-12 min. Results in `kruzer-platform/specs/phase-1/tasks.md` (T24); decisions in "Architecture decisions taken in phase 1" and in `plan.md` §2 |
-| 2. First agents (MVP) | **In progress** (plan approved 2026-12-09) | create-service, create-pr and review-pr through LiteLLM, on `kruzer-agent-runtime`. Scope in `kruzer-platform/specs/phase-2/spec.md`, design in `plan.md` |
+| GKE migration (out of phase) | **In progress** (cutover 2026-12-28) | `staging` on GKE is the environment in use. Left: acceptance and retro (T12). Results in `kruzer-platform/specs/gke-migration/plan.md` §17 |
+| 2. First agents (MVP) | **In progress** (plan approved 2026-12-09) | create-service, create-pr and review-pr through LiteLLM, on `kruzer-agent-runtime`. **Next: T10**, on `staging`. Scope in `kruzer-platform/specs/phase-2/spec.md`, design in `plan.md` |
 
 ### Architecture decisions taken in phase 0
 Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
-- **Two layers with a contract** ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)). The **infra** layer creates the cluster (today `infra/rke2-local/`; in the future `infra/eks/` with Terraform/OpenTofu) and leaves in `~/.kruzer/<env>/` a `kubeconfig` and a `cluster.yaml` (domain and ingress IP). The **platform** layer (bootstrap + Argo CD) only reads that contract and does not know whether the cluster is RKE2 or EKS. Adding EKS means writing a new infra layer that fulfils the contract, plus `clusters/eks/`.
+- **Two layers with a contract** ([ADR 0001](decisions/0001-two-layers-with-a-contract.md)). The **infra** layer creates the cluster (`infra/rke2-local/` for `local`, `infra/gke/` with Terraform for `staging`; later `infra/eks/`) and leaves in `~/.kruzer/<env>/` a `kubeconfig` and a `cluster.yaml` (domain, ingress IP and, on `staging`, `tls: true`; `publicIP`, the webhooks' address; `gcp`: the project, zone and cluster the Secret Manager store authenticates against; and `backup`: the bucket and the cluster's ID). Each provider also owns its `sleep`, `wake`, `tools` and optional `verify.sh`. The **platform** layer (bootstrap + Argo CD) only reads that contract and does not know which provider created the cluster (RKE2, GKE or, later, EKS). Adding EKS means writing a new infra layer that fulfils the contract, plus `clusters/eks/`.
 - **Per-environment configuration**: `clusters/<env>/infra.yaml` (VM, RKE2, CNI), `clusters/<env>/values.yaml` (repo, versions, enabled components) and `clusters/<env>/overrides/<component>.yaml`. Common values live in `platform/<component>/values.yaml`.
 - **App of apps** (`apps/`, [ADR 0004](decisions/0004-argocd-app-of-apps.md)): one Argo CD Application per component, with an `enabled` toggle. Argo CD manages itself and waits for the health of the child apps (real sync waves).
-- **Secrets** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)): a single neutral `ClusterSecretStore`, **`platform-secrets`**. No `ExternalSecret` names the backend. Paths: `platform/<namespace>/<name>` for the platform and `services/<service>/<name>` for the services (the same paths in OpenBao and in AWS Secrets Manager).
+- **Secrets** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)): a single neutral `ClusterSecretStore`, **`platform-secrets`**. No `ExternalSecret` names the backend. Keys: `platform_<namespace>_<name>` for the platform and `services_<service>_<name>` for the services, the same on every backend (`_` since GKE T5, [ADR 0024](decisions/0024-secrets-source-on-the-mac-backend-per-environment.md): Secret Manager allows no `/`).
 - **OpenBao** (local only): standalone with **pebbledb**, 1 key share, init and unseal automated by a script. The keys and the root token stay in `~/.kruzer/local/`.
-- **Portability lint**: `make lint` fails if anything RKE2- or Multipass-specific appears outside `infra/`, and if an image or chart has no pinned version.
+- **Portability lint**: `make lint` fails if anything RKE2- or Multipass-specific appears outside `infra/`, if anything GKE-specific appears outside `infra/gke/` and the overlays of the GKE environments, and if an image or chart has no pinned version.
 - **Topic documentation in `docs/`** (getting-started, operations, configuration, secrets, troubleshooting), ready for TechDocs.
 
 ### Architecture decisions taken in phase 1
@@ -100,12 +105,14 @@ Approved with the phase 1 plan on 2026-12-01. Detail in `kruzer-platform/specs/p
 - **`main` protected with rulesets** in both platform repos (free on public repos), applied by `scripts/protect-main.sh`. PR + CI green required, squash merge, Juank merges.
 - **Who merges, by kind of repo** ([ADR 0018](decisions/0018-merge-rules-by-kind-of-repo.md), phase 2): **services** (topic `kruzer-service`) need a PR, green CI and Juank's review as code owner, with no bypass; their CI opens a bump PR instead of pushing the tag, so every deploy waits for his approval (until a `kruzer-deployments` config repo makes bumps automatic). **Platform components** (topic `kruzer-platform-component`) keep the platform rule: risk tiers and `human-approved` for high ([ADR 0017](decisions/0017-risk-based-pr-approval.md)); the bump PRs of one created from the template (`kruzer-agent-runtime`) deploy when Juank adds `human-approved`.
 - **Service repos: public by default, private allowed** (a template parameter). On the Free plan, private repos cannot protect `main` and have a limited quota of Actions minutes. **Moving to the Team plan** is the path if private repos ever need `main` protection.
-- **`kruzer` GitHub App** ([ADR 0008](decisions/0008-github-app.md)), owned by and installed on the org: Backstage (catalog, TechDocs, scaffolder, including **creating the service repos**) and Argo CD (credentials for the service repos). No personal tokens for repo creation. The private key lives in OpenBao.
-- **Portal sign-in callback**: GitHub does not accept `<IP>.nip.io` hostnames as subdomains of a fixed callback, so locally the OAuth App's callback contains the VM IP. `make up` prints the URL to update when the IP changes (only when the VM is recreated). EKS has a stable domain.
+- **`kruzer` GitHub App** ([ADR 0008](decisions/0008-github-app.md)), owned by and installed on the org: Backstage (catalog, TechDocs, scaffolder, including **creating the service repos**) and Argo CD (credentials for the service repos). No personal tokens for repo creation. The private key's source is the Mac, with a copy in each environment's secrets backend.
+- **Portal sign-in callback**: GitHub does not accept `<IP>.nip.io` hostnames as subdomains of a fixed callback, so locally the OAuth App's callback contains the VM IP. `make up` prints the URL to update when the IP changes (only when the VM is recreated). `staging` has a stable domain and its own OAuth App.
 - **The deploy key stays** as Argo CD's credential for `kruzer-platform` (Argo CD has to read it before External Secrets and OpenBao exist).
 - **GHCR** ([ADR 0009](decisions/0009-ghcr-pull-secret-everywhere.md)): GHCR creates every org package as private, and a GitHub App token cannot pull it (checked in phase 1, T1). Every namespace that runs our images (the portal and every service) gets a `ghcr-pull` secret, managed by External Secrets from a read-only `read:packages` token.
-- **Two secret stores on the same backend** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md)), with separate roles and policies: `platform-secrets` (`platform/*`, platform namespaces only) and `service-secrets` (`services/*`, service namespaces only). A service can never read a platform secret. **Since phase 2, each service reads only its own secrets** (`services/<its namespace>/*` plus `services/shared/*`): `service-secrets` authenticates with the requesting namespace's own ServiceAccount and OpenBao's policy is templated by that namespace. Platform components deployed like services (topic `kruzer-platform-component`, such as `kruzer-agent-runtime`) have their own AppProject, and their namespaces are reserved for services, so no service can deploy into them ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md), update of 2026-12-10).
-- **Deploying services** ([ADR 0012](decisions/0012-service-deploy-applicationset.md)): an ApplicationSet per cluster (SCM Provider generator over the org, repos with the `kruzer-service` topic). Manifests live in each service repo (`deploy/base` + `deploy/overlays/<env>`); a cluster deploys a service only if its overlay exists. The service's CI builds `:<sha>` and opens a bump PR for the tag in the `local` overlay, which merges on Juank's approval ([ADR 0018](decisions/0018-merge-rules-by-kind-of-repo.md)): a service is deployed ~3 min after the approval.
+- **Three secret stores on the same backend** ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md), [ADR 0027](decisions/0027-shared-secrets-store.md)), with separate permissions in the backend: `platform-secrets` (`platform_*`, platform namespaces only), `service-secrets` (`services_<namespace>_*`, service namespaces only) and `shared-secrets` (`services_shared_*`, service namespaces only). A service can never read a platform secret. **Since phase 2, each service reads only its own secrets** (`services_<its namespace>_*`) and the shared ones: `service-secrets` authenticates with the requesting namespace's own ServiceAccount; OpenBao's policy is templated by that namespace, and on Secret Manager each secret has one IAM binding, for that namespace's ServiceAccount. On Secret Manager, `platform-secrets` and `shared-secrets` read as `external-secrets/platform-secrets-reader` and `external-secrets/shared-secrets-reader`, identities no pod runs as, so no pod, ESO's own included, reads those secrets as itself. A service cannot bring a store of its own ([ADR 0029](decisions/0029-operators-identities.md)). On `local` (frozen), `shared-secrets` logs in like `service-secrets`, and `platform-secrets` as ESO's own account. Platform components deployed like services (topic `kruzer-platform-component`, such as `kruzer-agent-runtime`) have their own AppProject, and their namespaces are reserved for services, so no service can deploy into them ([ADR 0006](decisions/0006-secrets-eso-neutral-stores.md), update of 2026-12-10).
+- **Deploying services** ([ADR 0012](decisions/0012-service-deploy-applicationset.md)): an ApplicationSet per cluster (SCM Provider generator over the org, repos with the `kruzer-service` topic). **Each service has its own AppProject** (a second ApplicationSet, `service-projects`, renders it from `platform/service-project`): its only destination is the namespace with its name and its only source is its repo, so a sync that names another service's object is refused before it touches it. A repo named like a platform Application or a reserved namespace is never deployed. **A service's identity is its name**: renaming a repo archives one service and creates another, and the old namespace and `services_<repo>_*` secrets have to be removed by hand before the name is used again. Manifests live in each service repo (`deploy/base` + `deploy/overlays/<env>`); a cluster deploys a service only if its overlay exists. The service's CI builds `:<sha>` and opens a bump PR for the tag in the dev overlays (`local` and `staging`), which merges on Juank's approval ([ADR 0018](decisions/0018-merge-rules-by-kind-of-repo.md)): a service is deployed ~3 min after the approval.
+- **Network of the services** ([ADR 0028](decisions/0028-service-network-policy.md), GKE plan T5e, in `platform/services`; applied on `staging`, where services run since T7): one cluster-wide Cilium policy, owned by the platform, for every service namespace. Ingress only from Traefik and Prometheus; egress only to DNS and public addresses on 443. Admission rules and each service's AppProject keep a repo from getting around it (no policy of its own, no `hostNetwork`, no namespace but its own, only `ClusterIP` Services and Traefik Ingresses). Nor can it make itself public or take a platform host (approved on 2026-12-25): its Ingresses only answer at `<name>.<domain>`, never on the public `webhooks` entrypoint and with no `tls` section, it has no external-dns or Tailscale annotations, and the names of the platform's hosts are reserved. Nor can it use an operator's identity ([ADR 0029](decisions/0029-operators-identities.md)): of External Secrets and Prometheus it only brings `ExternalSecret`s through the services' stores, plain `ServiceMonitor`s and `PrometheusRule`s. Prometheus itself only reaches what it scrapes, so a redirect from a service does not take it elsewhere. `agent-runs` keeps its own, stricter policy. Exceptions live in this repo.
+- **Backups of the databases** ([ADR 0030](decisions/0030-postgres-backups.md), GKE plan T9; on `staging`, off on `local`, which has no object storage): CloudNativePG's Barman Cloud plugin (`platform/cnpg-barman-plugin`) sends a daily base backup and the WAL of `litellm-db` and `portal-db` to the bucket, kept 7 days. Each cluster archives under its own ID, from the infra contract, so a rebuilt one never meets an older one's backups. The plugin holds no right on Secrets, and only the databases' pods reach the bucket. Procedure: [`docs/operations/postgres-backups.md`](operations/postgres-backups.md).
 - **Platform MCP authentication** ([ADR 0011](decisions/0011-platform-mcp-in-backstage.md), amended in phase 2): three static tokens generated by the platform (OpenBao), each revocable alone: `mcp-static` for Claude Code (read through a `headersHelper`, never stored on disk), `mcp-agents` for the agents' sandboxes (it does not stop `create_service`: per-caller limits come with the MCP gateway, phase 2 plan D8), and `mcp-runtime` for the agent runtime. **CIMD/OAuth (per-user identity) in phase 4**, with Keycloak.
 - **Portal images** reach the cluster through a version bump PR in `kruzer-platform`, like any other pinned version.
 - **`make verify`** stays fast; the create-a-service end-to-end test is `make verify-e2e`.
@@ -121,30 +128,79 @@ Each learning that can bite again is a lesson in [`docs/lessons/`](lessons/READM
 - **Capacity (phase 1, measured in T13)**: with the portal (Backstage, its Postgres and the CloudNativePG operator) the VM uses 4.9 GB of 10 GB; phase 1 adds ≈ 440 Mi so far. Docker Desktop, used for local image builds, has its own VM (up to 7.7 GB): keep it closed when not building. **CPU (2026-12-09)**: with 4 vCPUs the VM was CPU-starved (pressure 83-95%) and RKE2 restarted in a loop; with **6 vCPUs** pressure is 3-8% (lesson [0029](lessons/0029-vm-cpu-starved.md)). The capacity check before phase 2 measures CPU pressure too, not only memory. **At the end of phase 1** (rebuilt from scratch): 4.9 GB of 10 GB, CPU pressure 5-8% with 6 vCPUs. **Phase 2 (2026-12-11)**: with LiteLLM the restart loop came back (etcd at 230-280 ms, CPU pressure 15-20%); until the move to a cloud host (decided 2026-12-15, before T10), the local VM runs with longer leader-election leases, no snapshot-controller and 60 s scraping (lesson 0029, phase 2 plan §12).
 - **Capacity (phase 0)**: the Mac has 16 GB, the VM 10 GB and phase 0 uses ~5.5 GB. Backstage + Postgres (phase 1) fit; LiteLLM and the agent pods (phase 2) barely fit; Temporal, Langfuse (with ClickHouse), Loki and Tempo (phase 3) **do not fit**. Pending decision **before phase 2**: a lightweight profile, or a development environment in the cloud. **Moved to phase 3** by the phase 2 re-plan: phase 2 measures CPU and memory with 2 concurrent runs, and may raise the VM to 12 GB.
 - **OpenBao root token**: today it stays in `~/.kruzer/`. Good practice: revoke it after the bootstrap and regenerate it only when needed. Review in phase 4.
-- Still out of scope: TLS, metrics persistence and backups.
+- Out of scope on `local`: TLS, metrics persistence and backups. `staging` has the three.
 
 ## Environments
-Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)), changed on 2026-12-15 by [ADR 0022](decisions/0022-environments-local-staging-prod.md): `staging` on GKE, planned in [`specs/gke-migration/`](../specs/gke-migration/plan.md) and not created yet. **Only the `env`/`cluster` labels are implemented so far**; the rest is decided and recorded here so no phase closes the door to it.
+Decided in phase 1 (spec "Environments"; [ADR 0013](decisions/0013-environments-and-labels.md)), changed on 2026-12-15 by [ADR 0022](decisions/0022-environments-local-staging-prod.md): `staging` on GKE, built in [`specs/gke-migration/`](../specs/gke-migration/plan.md). **`local` and `staging` exist**, and since the cutover (2026-12-28) `staging` is the one in use; `prod` is decided and recorded here so no phase closes the door to it.
+
+### `staging` today
+
+Dotted lines are not in use yet.
+
+```mermaid
+flowchart LR
+  subgraph Mac["Juank's Mac (on the tailnet)"]
+    CC["Claude Code + make"]
+    KH[("~/.kruzer/: source of truth for every secret<br/>(shared/ and per environment), kubeconfig, deploy key")]
+  end
+  subgraph Ext["Outside any cloud"]
+    GH["GitHub: repos, Apps, OAuth"]
+    GHCR[("GHCR: every image")]
+    CF["Cloudflare DNS: staging.&lt;domain&gt;"]
+    TS["Tailscale control plane"]
+    LLM["Anthropic API"]
+    SL["Slack"]
+  end
+  subgraph GCP["GCP project (infra/gke)"]
+    LB["Public LB, static IP:<br/>443, GitHub hook ranges only"]
+    SM[("Secret Manager: copies of staging's secrets")]
+    GCS[("GCS: CNPG backups")]
+    TF[("GCS: Terraform state")]
+    subgraph GKE["GKE zonal: kruzer-staging (2 Spot E2 nodes, our own Cilium)"]
+      TR["Traefik: websecure (tailnet), webhooks (public)"]
+      ARGO["Argo CD"]
+      ESO["External Secrets"]
+      PORTAL["Backstage + MCP"]
+      LITE["LiteLLM"]
+      RT["Agent runtime + sandboxes"]
+      MON["Prometheus + Grafana"]
+      CM["cert-manager + external-dns"]
+      TSO["Tailscale operator"]
+      PG[("Postgres (CNPG), on Persistent Disk")]
+    end
+  end
+  CC -- "tailnet: UIs, MCP" --> TSO --> TR
+  CC -- "kubectl (DNS endpoint, IAM)" --> GKE
+  GH -. "webhooks, from phase 2 T14" .-> LB --> TR -.-> RT
+  ARGO -- "pulls Git" --> GH
+  GKE -- "pulls images" --> GHCR
+  ESO -- "Workload Identity" --> SM
+  CC -- "make up / secret-load" --> SM
+  PG -- "Workload Identity" --> GCS
+  CM -- "DNS-01, records" --> CF
+  LITE --> LLM
+  RT -. "phase 2" .-> SL
+```
 
 ### Platform environments
 Each environment is its own cluster with its own Argo CD.
 
 | Environment | Where | What for | When |
 |---|---|---|---|
-| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local` | Phase 0 |
+| **`local`** | RKE2 in a VM with Multipass (on the Mac) | The development environment of the platform itself. The name stays `local`. **Frozen** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): new work goes to `staging` first. Its VM was deleted after the cutover (2026-12-28); `make up ENV=local` creates a new one | Phase 0 |
 | **`prod`** | EKS | Real services | Next environment, when there is something productive to run |
-| **`staging`** | GKE (`infra/gke/`, `cluster=kruzer-gke`), amd64 Spot nodes | Until `local` gets a lightweight profile, also the **main dev environment**: it may run unfinished work and is not a stable version. Later, the step before `prod` | The GKE migration (out of phase, before phase 2's T10) |
+| **`staging`** | GKE (`infra/gke/`, `cluster=kruzer-staging`), amd64 Spot nodes | Until `local` gets a lightweight profile, also the **main dev environment**: it may run unfinished work and is not a stable version. Later, the step before `prod`. **New work is designed and checked here first; `local` is frozen until it gets that profile** ([ADR 0026](decisions/0026-local-frozen-staging-first.md)) | The GKE migration (out of phase, before phase 2's T10) |
 
 - **The repo is designed for several environments from phase 0**: a common base and per-environment overlays or values (`clusters/<env>/`). What changes between environments is isolated there and the base assumes nothing about RKE2.
-- **Expected differences between local and EKS**, which every phase has to take into account:
-  - **Secrets**: OpenBao locally; AWS Secrets Manager on EKS (the same External Secrets and the same paths).
-  - **Cloud identity**: does not exist locally; EKS Pod Identity on EKS.
-  - **Ingress and DNS**: upstream Traefik with hostPort and nip.io locally; Traefik behind an NLB, with a real domain and cert-manager (or ACM), on EKS.
-  - **Storage**: local-path-provisioner locally; EBS CSI on EKS.
-  - **Databases** (from phase 1): Postgres in the cluster locally; RDS or Postgres with an operator on EKS (to be decided).
-  - **Object storage** (Loki, Langfuse, agent conversations): to be decided locally; S3 on EKS.
+- **Expected differences between `local`, `staging` (GKE) and EKS**, which every phase has to take into account:
+  - **Secrets**: OpenBao locally; GCP Secret Manager on `staging` (ADR 0024); AWS Secrets Manager on EKS (the same External Secrets and the same keys).
+  - **Cloud identity**: does not exist locally; Workload Identity on `staging`; EKS Pod Identity on EKS.
+  - **Ingress and DNS**: upstream Traefik with hostPort and nip.io locally; on `staging`, Traefik with the UIs on the tailnet ([ADR 0032](decisions/0032-uis-on-the-tailnet.md)), only webhooks on a public load balancer, and a real domain on Cloudflare with cert-manager ([ADR 0033](decisions/0033-tls-and-dns-with-cloudflare.md)); Traefik behind an NLB, with a real domain and cert-manager (or ACM), on EKS.
+  - **Storage**: local-path-provisioner locally; Persistent Disk (`standard-rwo`, zonal) on `staging`; EBS CSI on EKS.
+  - **Databases** (from phase 1): Postgres with CloudNativePG everywhere, EKS included; no managed database ([ADR 0031](decisions/0031-dev-environment-on-gke.md)). Backups only where there is object storage (`staging` today).
+  - **Object storage** (Loki, Langfuse, agent conversations): to be decided locally; GCS on `staging` (today only the Postgres backups); S3 on EKS.
   - **Agent isolation** (phases 2 and 4): gVisor needs node configuration (on EKS, with AMIs or dedicated node groups), and network policies are handled by Cilium, chosen as the CNI in both environments (it includes per-domain policies). Kata with Firecracker on AWS requires bare metal instances.
-- **Risk**: local and EKS are never identical, and neither are GKE and EKS. `staging` lives on GKE (ADR 0022); the differences above are listed for EKS and get their GKE column with the migration's cutover.
+- **Risk**: local and EKS are never identical, and neither are GKE and EKS. `staging` lives on GKE (ADR 0022), so a green `staging` does not prove `prod`.
 - **Cost**: EKS charges for the control plane per cluster plus the nodes; each extra environment adds that cost. Environments are created only when needed.
 
 ### One Argo CD per cluster (pull-based)
@@ -165,7 +221,7 @@ Each environment is its own cluster with its own Argo CD.
 - **Logs and traces** get the same labels when Loki and Tempo arrive (phase 3). They are the common convention to filter and correlate any signal by environment and cluster.
 
 ### Services across environments
-- Services are multi-environment from day one: the Go template generates `deploy/base` plus one overlay per environment under `deploy/overlays/<env>`. Only `local` exists in phase 1.
+- Services are multi-environment from day one: the Go template generates `deploy/base` plus one overlay per environment under `deploy/overlays/<env>`: `local` and `staging` today.
 - Each cluster's ApplicationSet deploys `deploy/overlays/<its env>`, and only for repos that have that overlay: adding `deploy/overlays/prod` is how a service opts into `prod`.
 - **Promotion `local` → `prod`** (documented, not implemented yet; details in `kruzer-platform/specs/phase-1/plan.md` §6.1): a PR in the service repo sets the image tag in `deploy/overlays/prod` to a SHA already running in `local`. The same image is promoted, never rebuilt. Merging to `prod` needs a human, as the autonomy policy says. Rollback is a PR (or a revert) back to the previous SHA.
 
@@ -342,7 +398,7 @@ Underlying rule: zero static credentials, everything with short-lived credential
   - Local (RKE2): **OpenBao trusts the service account** (Kubernetes auth) and hands it only that service's secrets.
   - AWS (EKS): **EKS Pod Identity**, one IAM role per service with least privilege and automatic temporary credentials. IRSA is the previous alternative.
 - **Whom can I call?**: **Keycloak tokens between services** (client credentials). Each service requests a token with its permissions and the receiver validates it.
-- **Network**: **network policies that block everything by default**; only what is needed is opened.
+- **Network**: **network policies that block everything by default**; only what is needed is opened. Applied to the sandboxes, to every service namespace ([ADR 0028](decisions/0028-service-network-policy.md)), and to LiteLLM and the portal with their databases ([ADR 0034](decisions/0034-closed-network-for-the-platforms-keys.md)), which hold the platform's most valuable keys: LiteLLM reaches only its provider's API, the portal only GitHub. CloudNativePG's operator, which can read every Secret, reaches only the API server and the databases' status port.
 - **Service mesh: planned, not now.** At first there will be about 3–5 productive services plus the platform ones. It is added (Linkerd, simpler, or Istio, more complete) when any of these signals shows up:
   - more than 15–20 services calling each other;
   - a requirement to encrypt all internal traffic (audit or compliance);
@@ -358,6 +414,7 @@ Agents run code they generate themselves and dependencies downloaded from the in
   - LiteLLM controls the model calls. The network policies are the walls that force going through that door (the agent cannot call a provider's API directly).
   - K8s network policies work with IPs, not domains. To allow "only github.com", **Cilium**'s FQDN policies are used, and Cilium is already the chosen CNI.
 - **Short-lived GitHub token per run.**
+- **Their own identity, with no access to secrets** ([ADR 0025](decisions/0025-sandbox-service-account.md)): the sandboxes run as `agent-runs/agent-sandbox`, a ServiceAccount whose token is not mounted and to which nothing is bound (no RBAC, no OpenBao role, no Secret Manager binding of its own). The runtime's Job spec sets it (pending: the runtime does not build Jobs yet). A run gets only what the runtime hands it: its own LiteLLM key, the agents' shared MCP token (`mcp-agents`, phase 2 plan D8), its per-run result token (D3) and, for a private repo, a short-lived read-only GitHub token (Q2). `make verify` checks that the account reads no Secret through Kubernetes RBAC, OpenBao or Secret Manager (no binding names it, nor any set of accounts: [ADR 0027](decisions/0027-shared-secrets-store.md)), and that every pod in `agent-runs` uses it with no token. Two admission policies (`platform/agents/templates/admission.yaml`) prevent it, not only detect it: Kubernetes refuses a pod in `agent-runs` that runs as another account or gets a token, and any ServiceAccount token Secret there. Volumes are an allowlist: `emptyDir`, `secret`, `configMap`, `downwardAPI` and `projected`, the last only with `secret`, `configMap` and `downwardAPI` sources. The policies do not limit which Secret of `agent-runs` a pod mounts: that depends on the runtime's Job spec. The metadata-server block (GKE T7) is defense in depth.
 - **gVisor**: a user-space kernel between the container and the node, so malicious code cannot escape through a kernel bug. It is installed on the nodes and enabled with a RuntimeClass.
   - **It is a per-agent flag in its definition. It starts off by default, and later it becomes on by default.**
   - Cost: somewhat slower disk and network, and some tools are not compatible. If an agent fails with gVisor, it can go to a separate VM.
@@ -511,8 +568,8 @@ Dependencies: the runtime consumes the harness, the image, the gateways and the 
 11. **Evals as a gate of the agents repo**: a set of reference tasks in `kruzer-agents` CI.
 
 **Minor**
-12. DNS and TLS (cert-manager and a domain).
-13. Postgres backups (Velero or the operator's backups).
+12. ~~DNS and TLS~~: done on `staging` ([ADR 0033](decisions/0033-tls-and-dns-with-cloudflare.md)).
+13. ~~Postgres backups~~: done on `staging` with the operator's plugin ([ADR 0030](decisions/0030-postgres-backups.md)).
 14. Costs: a limit on concurrent runs and pods, in addition to LiteLLM's budgets.
 15. Agent learning: agents update `AGENTS.md` or the docs with what they learn (it feeds the RAG). **Started**: lessons and ADRs in the repo, and an agent that fixes a problem ends its PR with a lesson (see "Context layer").
 

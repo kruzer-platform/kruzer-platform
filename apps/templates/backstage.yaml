@@ -2,15 +2,18 @@
 {{- if .enabled }}
 # The portal (phase 1, T12): Backstage from the official chart, plus its own resources
 # (ExternalSecrets, the CloudNativePG Cluster, RBAC of the Kubernetes plugin).
-# After CloudNativePG (wave -1), both stores (wave 0) and ghcr-pull (wave 1).
+# After CloudNativePG (wave -1), platform-secrets (wave 0), ghcr-pull (wave 1) and the backup
+# plugin (wave 2).
 {{- $domain := include "apps.domain" $ }}
+{{- /* The browser's links follow the contract's tls (local: none, so http). */}}
+{{- $scheme := ternary "https" "http" (eq (toString $.Values.cluster.tls) "true") }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: backstage
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "3"
 spec:
   project: platform
   sources:
@@ -31,7 +34,7 @@ spec:
             # Environment of this cluster; secrets come from backstage-secrets (ESO).
             extraEnvVars:
               - name: PORTAL_BASE_URL
-                value: http://portal.{{ $domain }}
+                value: {{ $scheme }}://portal.{{ $domain }}
               - name: KRUZER_GITHUB_ORG
                 value: {{ $.Values.github.owner | quote }}
               - name: GITHUB_APP_ID
@@ -45,15 +48,18 @@ spec:
               - name: AUTH_GITHUB_CLIENT_ID
                 value: {{ $.Values.github.oauthClientId | quote }}
               - name: ARGOCD_URL
-                value: http://argocd.{{ $domain }}
+                value: {{ $scheme }}://argocd.{{ $domain }}
               # The portal's backend talks to Argo CD inside the cluster; ARGOCD_URL is
               # what the browser opens.
               - name: ARGOCD_API_URL
                 value: http://argocd-server.argocd.svc
               - name: GRAFANA_URL
-                value: http://grafana.{{ $domain }}
+                value: {{ $scheme }}://grafana.{{ $domain }}
+              {{- if dig "openbao" "enabled" false $.Values.components }}
+              # Only where OpenBao runs (local; staging uses Secret Manager, ADR 0024).
               - name: OPENBAO_URL
-                value: http://bao.{{ $domain }}/ui/
+                value: {{ $scheme }}://bao.{{ $domain }}/ui/
+              {{- end }}
               - name: POSTGRES_HOST
                 value: portal-db-rw
               - name: POSTGRES_PORT
@@ -71,6 +77,13 @@ spec:
         releaseName: backstage-resources
         valuesObject:
           postgresImage: {{ required "components.backstage.postgresImage is required" .postgresImage }}
+          {{- with $.Values.components.cloudnativePg }}
+          {{- if hasKey . "enablePDB" }}
+          postgres:
+            enablePDB: {{ .enablePDB }}
+          {{- end }}
+          {{- end }}
+          {{- include "apps.backup" (dict "root" $ "component" . "namespace" "backstage" "database" "portal-db") | nindent 10 }}
     {{- include "apps.valuesSource" $ | nindent 4 }}
   {{- include "apps.common" (dict "namespace" "backstage" "nsLabels" (dict "kruzer.io/registry-pull" "true")) | nindent 2 }}
 {{- end }}
