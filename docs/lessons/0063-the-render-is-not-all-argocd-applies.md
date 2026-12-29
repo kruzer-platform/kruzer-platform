@@ -24,7 +24,7 @@ The first version of the lint check "only `platform/agents` decides the network 
 
 - Those stops in `render.sh`, and the check in `lint.sh`, each seen failing with a planted case.
 - A check that trusts an object by its name must also check what defines it.
-- Not covered: a template that renders something else in the cluster (`.Capabilities`, or a comparison with lint's fake domain). Only a check in the cluster sees it.
+- Not covered: a template that renders something else in the cluster (`.Capabilities`, or a comparison with lint's fake domain). Only a check in the cluster sees it: for network policies, the admission rules `agent-runs-network-policies` and `cluster-network-policies` (`platform/agents`). A hidden object that replaces those rules is seen only by `make verify`: Kubernetes exempts them from admission.
 
 ## References
 
