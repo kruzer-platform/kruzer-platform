@@ -40,12 +40,13 @@ Read before writing it: `docs/architecture.md` ("Agent runtime", "Agent isolatio
 | 4 | kruzer-portal | `phase-2/agents-support` | T8 `search_knowledge`, the agents' MCP token, template `AGENTS.md` | high (app-config) |
 | 5 | kruzer-agent-runtime (new) | created in T9 | T9 create the repo through the MCP | — |
 | 6a | kruzer-portal, then kruzer-platform | `phase-2/runtime-platform` | T10a the agents' MCP server, the sandboxes' and the runtime's network | high |
-| 6b | kruzer-agent-runtime (and the data inventory's row in kruzer-platform) | `phase-2/runtime-core` | T10b contract, run record, queue, definitions, metrics | Juank merges (see §11) |
+| 6b-1 | kruzer-agent-runtime | `phase-2/contract` | T10b's first part: the contract (D22) | Juank merges (see §11) |
+| 6b-2 | kruzer-agent-runtime (and the data inventory's row in kruzer-platform) | `phase-2/runtime-core` | T10b run record, queue, definitions, metrics | Juank merges |
 | 6c | kruzer-agent-runtime | `phase-2/launcher` | T10c Jobs, results, the relaunch | Juank merges |
 | 6d | kruzer-agent-runtime | `phase-2/github` | T10d tokens, branch and PR writer, CI watcher | Juank merges |
 | 6e | kruzer-agent-runtime | `phase-2/slack` | T10e Slack bot | Juank merges |
 | 6f | kruzer-platform, then kruzer-agent-runtime | `phase-2/transcripts` | T10f bucket and upload | high; Juank merges |
-| 6g | kruzer-agent-runtime | `phase-2/sandbox-image` | T11, in parallel with 6c–6f | Juank merges |
+| 6g | kruzer-agent-runtime | `phase-2/sandbox-image` | T11, in parallel with the rest of T10, after the contract | Juank merges |
 | 7 | kruzer-agent-runtime | `phase-2/create-service` | T12 | Juank merges |
 | 8 | kruzer-agent-runtime | `phase-2/create-pr` | T13 | Juank merges |
 | 9 | kruzer-agent-runtime | `phase-2/review-pr` | T14 webhook + review-pr (its Ingress and admission exception in a kruzer-platform PR first) | Juank merges |
@@ -130,7 +131,7 @@ It is recorded in ADRs [0020](../../docs/decisions/0020-agent-runtime-design.md)
   - The entrypoint stops Claude Code at 25 minutes, before the Job's limit (30), so that it still has time to send both. No result by the end of the Job is `failed`, or a lost node (D19).
   - The runtime trusts nothing in it. It checks the schema, and applies the patch with Git's hooks off. It refuses one that does not apply, or whose **resulting tree** changes `.github/workflows/` (a rename or a symlink counts).
   - **Everything it publishes goes through the same filter as the transcript** (D20): patch, PR text, review, question and summary. If it finds a secret, or fails, nothing is published and the run is `failed`: the repos are public, and an injected agent could put its keys in a diff.
-  - **Results have their own port**, the only one open to `agent-runs`. The API that starts runs, the webhook and `/metrics` are not reachable from a sandbox, and a result token is not valid there.
+  - **Results have their own port** (8081; the rest stays on 8080), the only one open to `agent-runs`. The API that starts runs, the webhook and `/metrics` are not reachable from a sandbox, and a result token is not valid there.
   - The webhook, the result and the transcript have a hard limit in bytes, applied while reading: a large body must not take down the pod that holds the queue.
 - **The runtime's network** (found while writing this amendment): the services' policy (ADR 0028) came after Q1, and it does not let the runtime reach **its own Postgres**. T10a opens it as LiteLLM's is, by pod labels: the runtime to the database on 5432, the CloudNativePG operator to it on 8000, the database to the API server. The database has **no backup** in phase 2: services may not have one (ADR 0030), and it only holds the queue and the history of runs; the cost of each run is also in LiteLLM.
 - **Run metrics**, from T10b: runs by agent and final status, duration, fix rounds, relaunches, queue length and running executions. No run id in a label.
@@ -231,7 +232,7 @@ Today 4.9 GB of 10 GB, CPU pressure 5–8% (6 vCPUs). Estimate added: LiteLLM ~5
 - kruzer-platform and kruzer-portal: risk tiers (ADR 0017) — `reviewer` + `verifier` before every PR, auto-merge for low/medium, Juank for high. Most PRs of this phase are high (secrets, `clusters/`, `app-config`).
 - Every new check (in `make verify`, `make verify-agents`, CI) is **seen failing once** before it is trusted (lesson 0017); each task's Verify line says how.
 - **Separate fix to the merged dev workflow** (its own PR, before PR 1): `risk-tier` counts `human-approved` only from Juank's user, and the `startup_failure` of its first run is fixed and tested.
-- **At most two sessions in parallel** (Juank, 2026-12-28; an exception to "one task at a time" in `CLAUDE.md`, for this phase only): T10a and T10b first, alone, because T10b fixes the contract (D22). Then T11 next to T10c–T10f, T13 next to T12, and T14 after T13. Each session has its own worktree and branch. **`staging` is shared**: only one session deploys or tests there at a time. T15 and T16 go alone.
+- **At most two sessions in parallel** (Juank, 2026-12-28; an exception to "one task at a time" in `CLAUDE.md`, for this phase only): T10a next to the contract (D22), which is T10b's first PR, on its own (changed on 2026-12-29: they touch different repos, and T11 only needs the contract). Once the contract is merged, T11 next to the rest of T10, in order: T10a, T10b, then T10c–T10f. T10b does not close without T10a, which opens the way to its database. **T11 starts with only the contract, but no real sandbox runs before T10a is verified on `staging`** (its box ticked, not only its PRs merged): until then T11 tests its image outside the cluster, against a fake runtime and without the agents' MCP token. Then T13 next to T12, and T14 after T13. Each session has its own worktree and branch. **`staging` is shared**: only one session deploys or tests there at a time. T15 and T16 go alone.
 - kruzer-agent-runtime: Juank merges every PR (D12). The `qa` subagent checks each task's Verify line before it is marked done.
 
 ## 12. Implementation results: deviations and findings
