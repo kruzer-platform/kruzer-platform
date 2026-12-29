@@ -173,6 +173,14 @@ secrets:
     targets:
       - { key: platform_backstage_mcp-runtime-token, property: token }
       - { key: services_kruzer-agent-runtime_mcp-token, property: token }
+  - name: runtime-api-token
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: token
+    description: Token of the agent runtime's internal API, which starts runs
+    targets:
+      - { key: services_kruzer-agent-runtime_api-token, property: token }
   - name: litellm-postgres-password
     scope: env
     environments: [local, staging]

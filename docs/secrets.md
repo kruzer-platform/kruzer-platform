@@ -95,7 +95,7 @@ make secret-load ENV=<env> NAME=<name> [FILE=<path>]
 - For a **generated** or **issued** value it takes no input: it loads the Mac's file again (to bring a backend back to the Mac's value).
 - On `staging` the loader compares by hash and adds a Secret Manager version only when the value changed, keeps one active version per secret, and resyncs the `ExternalSecret`s that read it.
 
-To rotate a generated value: delete its file on the Mac, run `make up ENV=<env>`. Grafana only reads the admin password on its first start; after changing it, restart the Grafana pod.
+To rotate a generated value: delete its file on the Mac, run `make up ENV=<env>`. Grafana only reads the admin password on its first start; after changing it, restart the Grafana pod. The agent runtime reads `runtime-api-token` only when it starts: after changing it, restart its Deployment, or the old token keeps working.
 
 ## Provided values
 
