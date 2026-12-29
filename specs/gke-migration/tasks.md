@@ -429,12 +429,12 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - Add the Mermaid diagram (plan §12) to `docs/architecture.md`, and update its "Environments", "Expected differences" and "Phase status" sections.
     - Update `docs/getting-started.md` (which environment to use, `ENV=staging`).
   - Verify:
-    - After the node deletion, `make verify ENV=staging` passes with no manual step, within 15 min, and a row written to Postgres before the deletion is still there (criterion 7).
+    - After the node deletion, every app is healthy within 15 min with no manual step, `make verify ENV=staging` then passes, and a row written to Postgres before the deletion is still there (criterion 7). *(Amended 2026-12-28, Juank: the 15 min are the recovery's, without the time `make verify` itself takes.)*
     - After `make sleep` + `make wake`, `make verify` passes (criterion 11).
     - `multipass list` shows `kruzer` `Stopped`.
     - The Mermaid block renders: `mkdocs build --strict` passes, or GitHub's preview if mkdocs has no Mermaid plugin.
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
-  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. 👤 Juank decides whether the 15 min are the recovery's (then the line is amended and this task ticked), and looks at the diagram on GitHub. Results in plan §17.
+  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Still open: Juank looks at the diagram on GitHub, then this task is ticked. Results in plan §17.
 
 - [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
