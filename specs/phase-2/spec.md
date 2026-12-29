@@ -1,5 +1,7 @@
 # Phase 2 — First agents (MVP)
 
+> **Amended on 2026-12-28** (Juank, after the GKE migration): what is left of the phase (T10–T16) is built and checked on **`staging`**. Webhooks arrive through its public load balancer, with no relay. Agents leave the platform components alone. A run whose node is lost is launched again once, and every run's transcript is kept. The changed lines are marked *(amended 2026-12-28)*; the design is in [`plan.md`](plan.md), D16–D22.
+
 ## Goal
 
 Kruzer's first platform agents, end to end, on the platform built in phases 0 and 1:
@@ -33,7 +35,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 
 | Repo | What changes |
 |---|---|
-| `kruzer-platform` | LiteLLM (+ its Postgres), the agents' GitHub App secrets, webhook relay, Cilium policies for agent pods, Grafana dashboards, `make verify` checks, docs |
+| `kruzer-platform` | LiteLLM (+ its Postgres), the agents' GitHub App secrets, ~~webhook relay~~ the webhook's Ingress *(amended 2026-12-28)*, Cilium policies for agent pods, Grafana dashboards, `make verify` checks, docs |
 | `kruzer-portal` | `search_knowledge` MCP tool; Go template: anything the agents need (e.g. `AGENTS.md` sections) |
 | `kruzer-agent-runtime` (new) | The runtime and the sandbox image. **Created from the Kruzer Go template through the portal or the MCP** (dogfooding), deployed by the `services` ApplicationSet |
 
@@ -62,7 +64,8 @@ Task 0 records this re-plan in `docs/architecture.md`.
 - **Agent definitions** as YAML in this repo (prompt, model alias, triggers, allowed MCP tools, egress allowlist, budget key). They move to `kruzer-agents` later without changing format.
 - **Run record** (minimal): id, agent, requester, repo, status, PR link, cost. Where it lives is an open question for the plan.
 - **Notifications**: progress and result in the Slack thread (PR link, status, cost).
-- **Failure handling**: if the PR's CI fails, at most 2 fix rounds, then report in the thread.
+- **Failure handling**: if the PR's CI fails, at most 2 fix rounds, then report in the thread. *(amended 2026-12-28)* A run whose node is lost is launched again once; one that fails, or stops at a limit, is not. A run that did not finish is reported as such and opens no PR.
+- **Transcripts** *(amended 2026-12-28)*: what the agent did, step by step, is kept in object storage without secrets, and expires on its own.
 
 ### 4. Sandbox image
 - Headless Claude Code (pinned version), git, gh, Go toolchain, make; built in CI, pushed to GHCR.
@@ -78,11 +81,13 @@ Task 0 records this re-plan in `docs/architecture.md`.
 ### 6. The three agents
 - **create-service** (Slack): resolves the request, calls `create_service` with **dry run first**, posts the plan in the thread, and creates the service only after Juank confirms in the thread. Replies with the repo, catalog and deploy links.
 - **create-pr** (Slack): resolves the service with `find_service`, clones the repo, follows its `AGENTS.md`, runs its verification command, opens a PR (description: request, summary, run id, cost). If the request is ambiguous, it asks in the thread before starting.
-- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
+- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. *(amended 2026-12-28)* Only a PR from a branch of the same repo is reviewed, never a fork's. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
+- *(amended 2026-12-28)* **No agent works on a platform component** (topic `kruzer-platform-component`), the runtime's own repo included.
 - PR content is untrusted input: nothing read from a PR, issue or Slack message can make an agent act outside its definition.
 
-### 7. Trigger for review-pr (local cluster)
-- GitHub cannot reach the local cluster. Locally, the `kruzer-agents` App's webhooks reach the runtime through a **webhook relay with no inbound port** (assumption: smee.io), and the runtime **verifies the webhook signature**. On EKS this becomes a normal ingress.
+### 7. Trigger for review-pr
+- *(amended 2026-12-28)* On `staging`, GitHub posts the `kruzer-agents` App's webhooks to `hooks.<domain>`, the only public host. The runtime **verifies the webhook signature**, and a loop finds what a lost webhook missed. Without a relay, `local` has only the loop. The original text:
+- ~~GitHub cannot reach the local cluster. Locally, the `kruzer-agents` App's webhooks reach the runtime through a **webhook relay with no inbound port** (assumption: smee.io), and the runtime **verifies the webhook signature**. On EKS this becomes a normal ingress.~~
 
 ### 8. `search_knowledge` MCP tool (context layer level 4)
 - In `kruzer-portal`'s MCP plugin: plain text search over the ADRs, lessons and TechDocs of the platform repos; returns titles, paths and matching snippets. Same interface later for the RAG.
@@ -100,7 +105,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 - Agents approving or merging PRs; risk classifier (phase 5).
 - Observability agent, ticket-triggered agents, spec agent (later phases).
 - Resuming an agent's work after a pod dies (retry from scratch).
-- Cloud environment (EKS or EC2).
+- Cloud environment (EKS or EC2). *(amended 2026-12-28: `staging` on GKE exists since the GKE migration; EKS stays out)*
 
 ## Assumptions (confirm before approving the plan)
 
@@ -111,18 +116,18 @@ Task 0 records this re-plan in `docs/architecture.md`.
 | Budgets | Per-agent daily budget plus a global monthly cap (initial values proposed in the plan, set by Juank) |
 | Slack | A workspace owned by Juank; one Slack app "Kruzer" in Socket Mode |
 | Agents' GitHub identity | New App `kruzer-agents`, no `administration` |
-| review-pr trigger | GitHub App webhook through smee.io locally (no domain needed). If Juank gets a domain on Cloudflare, a tunnel can replace it |
+| review-pr trigger | ~~GitHub App webhook through smee.io locally~~ *(amended 2026-12-28)* GitHub App webhook to `hooks.<domain>` on `staging` |
 | Runtime language | Go, from the Kruzer Go template |
 | Concurrency | Max 2 concurrent runs |
 
 ## Acceptance criteria
 
-1. LiteLLM is deployed by Argo CD, `Synced`/`Healthy`; the provider key exists only in OpenBao (gitleaks clean, not in any rendered manifest or log).
+1. LiteLLM is deployed by Argo CD, `Synced`/`Healthy`; the provider key exists only in the secrets backend *(amended 2026-12-28: Secret Manager on `staging`)* and its source on the Mac (gitleaks clean, not in any rendered manifest or log).
 2. Each agent has its own virtual key; a test with a tiny budget shows calls blocked when exceeded.
 3. Grafana shows, per agent: requests, tokens, latency, errors and cost.
-4. From an agent pod: LiteLLM, GitHub, the platform MCP and the Go proxy are reachable; the Anthropic API and any other host are not.
+4. From an agent pod: LiteLLM, GitHub, the platform MCP and the Go proxy are reachable; the Anthropic API and any other host are not. *(amended 2026-12-28)* DNS refuses any other name, and `create_service` cannot be called.
 5. Agent pods run non-root, with a read-only root filesystem, no service account token and resource limits; finished Jobs are cleaned up.
-6. The `kruzer-agents` App has no `administration` permission; each run's token works only on its repo; an agent cannot merge into `main`.
+6. The `kruzer-agents` App has no `administration` permission; each run's token works only on its repo; an agent cannot merge into `main`. *(amended 2026-12-28)* A run on a platform component is refused.
 7. `kruzer-agent-runtime` was created from the Go template through the portal or the MCP, and is deployed by the `services` ApplicationSet.
 8. Slack → create-service: dry run posted, service created only after confirmation, deployed `Synced`/`Healthy`, links in the thread.
 9. Slack → create-pr on a test service: PR opened by the App, CI green, PR description with run id and cost, link in the thread.
@@ -131,8 +136,9 @@ Task 0 records this re-plan in `docs/architecture.md`.
 12. review-pr comments automatically on the PR from criterion 9 (inline comments + summary); it never approves or pushes.
 13. `search_knowledge "yq -i"` returns lesson 0004; a query about secrets returns ADR 0006.
 14. `make verify` and `make verify-agents` pass; capacity with 2 concurrent runs is recorded.
-15. Docs: architecture updated (re-plan, components, capacity); ADRs for the agents' App, the runtime design and the webhook relay; lessons for every non-obvious problem.
+15. Docs: architecture updated (re-plan, components, capacity); ADRs for the agents' App, the runtime design and the webhooks *(amended 2026-12-28: no relay)*; lessons for every non-obvious problem.
 16. The phase 2 acceptance table is produced by the `qa` subagent; Juank checks only the 👤 items.
+17. *(added 2026-12-28)* A run whose node is deleted is launched again once and ends; the transcript of a finished run is in the bucket, and a planted secret is not in it.
 
 ## Open questions for the plan
 
