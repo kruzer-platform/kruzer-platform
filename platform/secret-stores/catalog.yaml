@@ -228,6 +228,16 @@ secrets:
       - { key: platform_litellm_keys_create-service, property: key }
       - { key: services_agent-runs_litellm-create-service, property: key }
       - { key: services_kruzer-agent-runtime_litellm-create-service, property: key }
+  - name: litellm-key-noop
+    scope: env
+    environments: [local, staging]
+    source: generated
+    generator: litellm-key
+    description: LiteLLM virtual key of the noop agent (it checks the path of a run)
+    targets:
+      - { key: platform_litellm_keys_noop, property: key }
+      - { key: services_agent-runs_litellm-noop, property: key }
+      - { key: services_kruzer-agent-runtime_litellm-noop, property: key }
 
   # --- Issued by a component in the cluster -------------------------------------------
   - name: argocd-backstage-token
