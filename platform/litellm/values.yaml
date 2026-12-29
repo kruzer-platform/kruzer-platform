@@ -13,7 +13,7 @@ models:
     model: anthropic/claude-sonnet-5-5
   - alias: kruzer-review         # review-pr (its own alias, so it can change alone)
     model: anthropic/claude-sonnet-5-5
-  - alias: kruzer-fast           # create-service, routing
+  - alias: kruzer-fast           # create-service, routing, noop
     model: anthropic/claude-haiku-5-5
 
 # One virtual key per agent, with its own budget (plan D2). The key values are generated
@@ -32,6 +32,11 @@ agents:
     models: [kruzer-review]
   - name: create-service
     maxBudget: 1
+    budgetDuration: 1d
+    rpmLimit: 30
+    models: [kruzer-fast]
+  - name: noop                  # diagnostic: it checks the path of a run, and changes no repo
+    maxBudget: 0.5
     budgetDuration: 1d
     rpmLimit: 30
     models: [kruzer-fast]

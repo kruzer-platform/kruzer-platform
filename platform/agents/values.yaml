@@ -9,6 +9,8 @@ agents:
     egress: []          # extra FQDNs this agent may reach, beyond the base policy
   - name: review-pr
     egress: []
+  - name: noop          # diagnostic: it checks the path of a run
+    egress: []
   # create-service has no sandbox: it runs inside the runtime (plan Q5).
 
 # The sandboxes' own ServiceAccount (ADR 0025): the runtime's Job spec sets it (pending in
