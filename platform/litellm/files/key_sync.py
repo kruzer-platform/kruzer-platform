@@ -21,7 +21,11 @@ import urllib.request
 BASE = "http://litellm:4000"
 MASTER = os.environ["LITELLM_MASTER_KEY"]
 AGENTS = json.load(open("/etc/key-sync/agents.json"))
-SETTINGS = ("max_budget", "budget_duration", "rpm_limit", "models")
+# The only API an agent's key may call (its subpaths too: count_tokens). Without it a key also
+# reaches the provider's own API through the proxy, where "models" does not hold (lesson 0064).
+ROUTES = ["/v1/messages"]
+SETTINGS = ("max_budget", "budget_duration", "rpm_limit", "models", "allowed_routes")
+LISTS = ("models", "allowed_routes")  # compared without their order
 
 
 def call(method, path, body=None):
@@ -53,7 +57,8 @@ for agent in AGENTS:
     key = open(f"/etc/agent-keys/{name}").read().strip()
     token = hashlib.sha256(key.encode()).hexdigest()  # what LiteLLM stores
     want = {"max_budget": agent["maxBudget"], "budget_duration": agent["budgetDuration"],
-            "rpm_limit": agent["rpmLimit"], "models": agent["models"]}
+            "rpm_limit": agent["rpmLimit"], "models": agent["models"],
+            "allowed_routes": ROUTES}
 
     code, listing = call("GET", "/key/list?return_full_object=true&size=100&key_alias="
                          + urllib.parse.quote(name))
@@ -78,8 +83,8 @@ for agent in AGENTS:
         action = "created"
     else:
         changed = {f: want[f] for f in SETTINGS
-                   if (sorted(mine.get(f) or []) if f == "models" else mine.get(f)) !=
-                   (sorted(want[f]) if f == "models" else want[f])}
+                   if (sorted(mine.get(f) or []) if f in LISTS else mine.get(f)) !=
+                   (sorted(want[f]) if f in LISTS else want[f])}
         if not changed:
             print(f"{name}: unchanged")
             continue
