@@ -581,6 +581,9 @@ high platform/litellm/values.yaml
 high platform/cloudnative-pg/resources/templates/network-policy.yaml
 high platform/cnpg-barman-plugin/templates/admission.yaml
 high platform/agents/values.yaml
+high platform/agents/templates/admission.yaml
+high platform/agents/templates/a-new-file.yaml
+high apps/templates/agents.yaml
 high platform/agents/templates/runtime-network-policy.yaml
 high platform/monitoring/manifests/network-policy.yaml
 high apps/templates/services.yaml
