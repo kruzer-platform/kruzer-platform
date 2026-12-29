@@ -12,6 +12,7 @@ One row per volume of `staging` (`kubectl get pvc -A`), and one for the Mac.
 |---|---|---|---|---|---|
 | `litellm/litellm-db-1` (Postgres, 2 Gi) | LiteLLM's spend history, budgets used, and the agents' virtual keys | **High** for the spend history: nothing else has it. The keys are created again from the secrets backend by the key sync | Daily base backup and continuous WAL to the backup bucket, kept 7 days ([Postgres backups](postgres-backups.md)) | Into a scratch namespace: tested (2026-12-28). In place of a lost database: written, **not tried yet** | About 5 min of writes (the WAL not sent yet) |
 | `backstage/portal-db-1` (Postgres, 1 Gi) | The portal's databases: the catalog, and the scaffolder's history | **Low**: the catalog is read again from GitHub. Only the scaffolder's history would be lost | The same | The same | The same. In a migration it starts empty |
+| `kruzer-agent-runtime/runtime-db-1` (Postgres, 1 Gi) | The agents' runs: the queue and the history (who asked, for which repo, the text of the request, how it ended) | **Medium**: the queue is short, but nothing else has the history. The cost of each run is also in LiteLLM | None in phase 2 ([ADR 0030](../decisions/0030-postgres-backups.md)) | None: it starts empty, and the runtime creates its tables | All of it |
 | `monitoring/prometheus-monitoring-kube-prometheus-prometheus-db-prometheus-monitoring-kube-prometheus-prometheus-0` (10 Gi) | Metrics of the last 7 days (or 8 GB) | **Low**: useful to investigate, rebuilt with time | None, on purpose | None: it starts empty | All of it |
 | `~/.kruzer/` on the Mac | The **source of truth of every secret** of every environment (`shared/secrets/`, `<env>/secrets/`), the deploy key, the billing account ID, each cluster's kubeconfig and contract, and `local`'s OpenBao keys | **Critical**: the clusters only hold copies (OpenBao on `local`, Secret Manager on `staging`) | By hand: `make home-backup FILE=<path>`, encrypted with `age`, kept outside the Mac ([Operations](../operations.md#backup-of-kruzer)) | `make home-restore FILE=<path>` on a new Mac. `make home-restore-test FILE=<path>` checks a backup against the current files | Everything saved since the last backup. `make up` and `make secret-load` warn when a secret is newer than it |
 
@@ -41,11 +42,11 @@ Not lost with a cluster, but part of a move to another provider.
 - **Alertmanager**: no volume. Its silences are lost when its pod restarts.
 - **The TLS certificate**: issued again by cert-manager on a new cluster.
 - **Tailscale's devices**: their identity is in Secrets of the cluster; a new cluster registers new ones.
-- **`kruzer-agent-runtime` and the services**: none has a volume today.
+- **The services**: none has a volume today.
 
 ## Not here yet
 
-They add their row in the PR that brings them: the runtime's Postgres (phase 2), Loki, Tempo and Langfuse (phase 3), and the agents' conversations.
+They add their row in the PR that brings them: the agents' transcripts (phase 2), Loki, Tempo and Langfuse (phase 3), and the agents' conversations.
 
 `local` was deleted on 2026-12-28 ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)) and had no backups. Nothing was taken from it: LiteLLM's spend history there is not migrated (Juank, 2026-12-28) and was lost with the VM.
 
