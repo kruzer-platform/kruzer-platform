@@ -1365,7 +1365,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   # repo from getting around it. Real traffic was checked when GKE's T5e closed.
   # The whole spec, written here and not read from the chart: a change to the policy must
   # change this check too. agent-runs is left out of it: selecting it would open the sandboxes.
-  # `specs` is a second place for rules.
+  # `specs` is a second place for rules, and Argo CD does not show it (lesson 0061).
   ccnp_is() { kubectl get ciliumclusterwidenetworkpolicy "$1" -o json | jq -e --argjson want "$2" '.spec == $want and .specs == null'; }
   svc_policy() {
     ccnp_is service-default '{
@@ -1615,6 +1615,8 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     local out
     out="$(ag_post /api/mcp-actions/v1/agents "$(ag_call find_service '{"query":"kruzer-portal"}')")" || return 1
     grep -F "https://github.com/$(values_cfg '.github.owner')/kruzer-portal" <<<"$out" >/dev/null || return 1
+    out="$(ag_post /api/mcp-actions/v1/agents "$(ag_call search_knowledge '{"query":"yq -i"}')")" || return 1
+    grep -F docs/lessons/0004- <<<"$out" >/dev/null || return 1
     out="$(ag_post /api/mcp-actions/v1/agents "$(ag_call create_service "$AG_CREATE")")" || return 1
     grep -E 'Action .*create_service.* not found' <<<"$out" >/dev/null
   }
