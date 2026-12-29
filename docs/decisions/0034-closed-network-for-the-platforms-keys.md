@@ -19,7 +19,7 @@ ADR 0028 closed the services' namespaces, and the sandboxes had their own policy
 
 The third, approved by Juank on 2026-12-26, for `litellm`, `backstage` (both with their databases) and `cnpg-system`.
 
-- **Closed in both directions for every pod of the namespace**, then one rule per known caller and destination, with its port. The list comes from the traffic seen in Hubble, not from memory.
+- **Closed in both directions for every pod of the namespace**, then one rule per known caller and destination, with its port. The list comes from the traffic seen in Hubble, except the agents' callers, which come from the design: the sandboxes' was tried later (T7), the runtime's waits for phase 2's T10.
 - **Outside hosts are named one by one**: Anthropic's API for LiteLLM, GitHub's for the portal, none for CloudNativePG's operator and its backup plugin.
 - **DNS answers only the cluster's names and those hosts**, because a key can leave inside a query.
 - **The databases reach only the API server**, and, where there are backups, the bucket's host and the metadata server ([0030](0030-postgres-backups.md)).

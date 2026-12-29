@@ -21,14 +21,15 @@ Both times they were deleted by hand, found by Argo CD's tracking annotation.
 
 ## Prevention
 
-No automatic check yet: `make verify` would have to read every kind in the cluster, which takes over a minute. When a component is turned off, or `staging` leaves a test branch that had turned one on, list what is left (names only; empty means clean) and look at it before deleting it:
+No automatic check yet: `make verify` would have to read every kind in the cluster, which takes over a minute. When a component is turned off, or `staging` leaves a test branch that had turned one on, list what is left (names only; it is clean when it prints nothing, no `unreadable` line included) and look at it before deleting it:
 
 ```sh
 app=<name>
 kubectl api-resources --verbs=list -o name | while read -r kind; do
-  kubectl get "$kind" -A -o json 2>/dev/null | jq -r --arg a "$app:" '.items[]
+  objects="$(kubectl get "$kind" -A -o json 2>/dev/null)" || { echo "unreadable: $kind"; continue; }
+  jq -r --arg a "$app:" '.items[]
     | select((.metadata.annotations["argocd.argoproj.io/tracking-id"] // "") | startswith($a))
-    | [.kind, .metadata.namespace // "-", .metadata.name] | @tsv'
+    | [.kind, .metadata.namespace // "-", .metadata.name] | @tsv' <<<"$objects"
 done | sort -u
 ```
 

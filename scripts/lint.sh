@@ -52,22 +52,31 @@ else
 fi
 
 # --- 2a. Shell habits shellcheck does not flag (lessons 0001, 0003, 0004) --------
-# Whole-line comments are skipped. The one yq -i allowed writes a generated kubeconfig.
+# Whole-line comments are skipped, and a line that ends in | or \ is joined with the next.
+# The one yq -i allowed writes a generated kubeconfig.
 if [ ${#shell_files[@]} -gt 0 ]; then
-  sh_code="$(awk '!/^[[:space:]]*#/ { print FILENAME ":" FNR ":" $0 }' "${shell_files[@]}")"
+  sh_code="$(awk '
+    FNR == 1 { if (buf != "") print buf; buf = "" }
+    /^[[:space:]]*#/ { next }
+    { buf = (buf == "") ? FILENAME ":" FNR ":" $0 : buf " " $0 }
+    /[|\\]$/ { sub(/\\$/, "", buf); next }
+    { print buf; buf = "" }
+    END { if (buf != "") print buf }' "${shell_files[@]}")"
   sh_ok=1
   sh_refuse() {   # sh_refuse <extended regex> <why>
     local hits
     hits="$(grep -E -- "$1" <<<"$sh_code" | grep -Ev '^infra/gke/gke\.sh:[0-9]+:  KRUZER_CTX=' | cut -d: -f1,2 | tr '\n' ' ')" || true
     [ -z "$hits" ] || { fail "$2: $hits"; sh_ok=0; }
   }
-  sh_refuse '\|[[:space:]]*(LC_ALL=C[[:space:]]+)?grep([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(-[a-zA-Z]*q|--quiet|--silent)' \
+  sh_start='(^[^:]*:[0-9]+:|[[:space:];&|(])'
+  sh_word="('[^']*'|\"[^\"]*\"|[^])|;&'\"[:space:]])+"
+  sh_refuse "[^|]\\|&?[[:space:]]*([A-Z_]+=[^[:space:]]*[[:space:]]+)?grep([[:space:]]+$sh_word)*[[:space:]]+(-[a-zA-Z0-9]*q[a-zA-Z]*|--quiet|--silent)([[:space:];)]|\$)" \
     "grep -q after a pipe fails at random with pipefail; use >/dev/null (lesson 0003)"
-  sh_refuse '(^[^:]*:[0-9]+:|[[:space:];&|(])(mapfile|readarray|(declare|local|typeset)[[:space:]]+-[a-zA-Z]*A)([[:space:]]|$)' \
+  sh_refuse "$sh_start(mapfile|readarray|(declare|local|typeset)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*A[a-zA-Z]*)([[:space:]]|\$)" \
     "bash 4 only, and macOS ships 3.2 (lesson 0001)"
-  sh_refuse '(^[^:]*:[0-9]+:|[[:space:];&|(])yq[[:space:]]+((e|ea|eval|eval-all|-[-a-zA-Z=0-9]+)[[:space:]]+)*(-[a-zA-Z]*i[a-zA-Z]*|--inplace)([[:space:]]|$)' \
+  sh_refuse "${sh_start}yq([[:space:]]+$sh_word)*[[:space:]]+(-[a-zA-Z]*i[a-zA-Z]*|--inplace)([[:space:];)=]|\$)" \
     "yq -i rewrites the whole file (lesson 0004)"
-  [ "$sh_ok" = 1 ] && pass "scripts: no grep -q after a pipe, bash 4 features or yq -i"
+  [ "$sh_ok" = 1 ] && pass "scripts: no grep -q after a pipe, mapfile, associative arrays or yq -i"
 fi
 
 # --- 2b. Terraform: formatted, valid, exact versions (plan §4) ------------------

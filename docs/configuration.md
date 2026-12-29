@@ -91,7 +91,7 @@ For a one-off test, the infra variables can be overridden when creating the VM (
 
 ## Adding an environment (for example, EKS)
 
-`staging` was added this way (`infra/gke/`, `clusters/staging/`). There is no need to touch `apps/`, `bootstrap/` or `platform/`:
+`staging` was added this way (`infra/gke/`, `clusters/staging/`). `apps/`, `bootstrap/` and `platform/` change only if the environment brings a new component or a new key in the contract, as `staging` did:
 
 1. `infra/eks/`: a provider (Terraform) that creates the cluster and writes the same contract (`~/.kruzer/prod/kubeconfig` and `cluster.yaml`).
 2. `clusters/prod/infra.yaml` with `provider: eks`.
