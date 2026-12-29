@@ -3,7 +3,7 @@
 - **Status**: Accepted
 - **Date**: 2026-12-15
 - **Supersedes**: [0013](0013-environments-and-labels.md)
-- **Amended by**: [0026](0026-local-frozen-staging-first.md) (`local` frozen during the GKE migration)
+- **Amended by**: [0026](0026-local-frozen-staging-first.md) (`local` frozen during the GKE migration) and [0031](0031-dev-environment-on-gke.md) (the cluster's name: `kruzer-staging`, not `kruzer-gke`)
 - **Current state**: [`docs/architecture.md`, "Environments"](../architecture.md#environments)
 
 ## Context

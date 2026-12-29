@@ -21,7 +21,7 @@ macOS ships bash 3.2 (GPLv2) as `/bin/bash`. It has no `mapfile`/`readarray`, an
 
 ## Prevention
 
-CI runs the scripts on Linux and every task is closed after running them on the Mac (`make up`, `make verify`). No lint rule for bash-4-only features yet: shellcheck does not flag them, and a small grep for `mapfile`/`readarray`/`declare -A` in `scripts/` would be cheap (proposed).
+CI runs the scripts on Linux and every task is closed after running them on the Mac (`make up`, `make verify`). `make lint` refuses `mapfile`, `readarray` and associative arrays in every script (step 2a, since 2026-12-28): shellcheck does not flag them. It does not see the empty arrays or the braces.
 
 ## References
 

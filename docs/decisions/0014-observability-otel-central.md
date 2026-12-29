@@ -1,6 +1,6 @@
 # 0014. Observability: OpenTelemetry, a full stack locally, a central stack on AWS, Loki for logs
 
-- **Status**: Accepted
+- **Status**: Accepted (location open since [0022](0022-environments-local-staging-prod.md): where the central stack runs is decided when `prod` exists)
 - **Date**: Architecture; topology on 2026-12-01
 - **Current state**: [`docs/architecture.md`, "Observability topology"](../architecture.md#observability-topology)
 

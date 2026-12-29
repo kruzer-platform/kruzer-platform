@@ -68,3 +68,4 @@ What becomes easier or harder; what it commits us to.
 | [0031](0031-dev-environment-on-gke.md) | The dev environment runs on GKE, created with Terraform | Accepted | 2026-12-28 |
 | [0032](0032-uis-on-the-tailnet.md) | Exposure: the UIs on the tailnet, only webhooks public | Accepted | 2026-12-28 |
 | [0033](0033-tls-and-dns-with-cloudflare.md) | TLS and DNS: cert-manager and external-dns on Cloudflare | Accepted | 2026-12-28 |
+| [0034](0034-closed-network-for-the-platforms-keys.md) | The platform components that hold keys run in a closed network | Accepted | 2026-12-28 |

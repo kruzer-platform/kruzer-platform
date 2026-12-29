@@ -2,28 +2,31 @@
 
 Declarative definition of the **Kruzer** platform (AI software factory). This repo creates the cluster, installs Argo CD and, from there, **Argo CD deploys everything else from Git** (GitOps).
 
+## Environments
+
+- **`staging`** (GKE): the environment in use. Every command takes `ENV=staging`.
+- **`local`** (RKE2 in a VM on the Mac): frozen and stopped ([ADR 0026](docs/decisions/0026-local-frozen-staging-first.md)). **It is still the default of `make`**, so do not leave out `ENV`.
+
 ## Requirements
 
-A Mac with Apple Silicon and 16 GB of RAM or more:
-
 ```sh
-brew install --cask multipass
 brew install kubectl helm yq jq gh gitleaks kubeconform shellcheck age
 gh auth login
 ```
 
-For `staging` on GKE (`ENV=staging`), also `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin` (if `make` says it is missing, its folder is not in your `PATH`: add `export PATH="$(gcloud info --format='value(installation.sdk_root)')/bin:$PATH"` to `~/.zshrc`) and `brew install hashicorp/tap/terraform` (the version in `infra/gke/*/versions.tf`). `make check-tools ENV=<env>` lists what an environment needs (`infra/<provider>/tools`).
+For `staging`, also `brew install --cask gcloud-cli`, `gcloud components install gke-gcloud-auth-plugin` (if `make` says it is missing, its folder is not in your `PATH`: add `export PATH="$(gcloud info --format='value(installation.sdk_root)')/bin:$PATH"` to `~/.zshrc`) and `brew install hashicorp/tap/terraform` (the version in `infra/gke/*/versions.tf`). For `local`, a Mac with Apple Silicon and 16 GB of RAM or more, and `brew install --cask multipass`. `make check-tools ENV=<env>` lists what an environment needs (`infra/<provider>/tools`).
 
 Details in [Getting started](docs/getting-started.md).
 
 ## Quick start
 
 ```sh
-make hooks      # once per clone: gitleaks as a pre-commit hook
-make up         # creates or starts everything (idempotent)
-make verify     # acceptance checks (✔/✘)
-make urls       # URLs of the UIs
-make down       # destroys the environment
+make hooks                  # once per clone: gitleaks as a pre-commit hook
+make up ENV=staging         # creates or updates everything (idempotent)
+make verify ENV=staging     # acceptance checks (✔/✘)
+make urls ENV=staging       # URLs of the UIs (they answer only on the tailnet)
+make sleep ENV=staging      # no nodes; the data stays. make wake brings them back
+make down ENV=staging       # destroys the cluster and its volumes
 ```
 
 `make help` lists every command.
@@ -32,10 +35,10 @@ make down       # destroys the environment
 
 | Document | What for |
 |---|---|
-| [Getting started](docs/getting-started.md) | Requirements, first `make up` and how to check that everything works |
-| [Operations](docs/operations.md) | Commands, URLs and credentials, unseal and restarts, local sensitive material |
+| [Getting started](docs/getting-started.md) | Which environment to use, requirements and how to check that everything works |
+| [Operations](docs/operations.md) | Commands, URLs and credentials, sleep and wake, local sensitive material |
 | [Configuration](docs/configuration.md) | How it is built (two layers), where to change each thing, how to add an environment |
-| [Secrets](docs/secrets.md) | OpenBao → External Secrets → Secret flow, path convention |
+| [Secrets](docs/secrets.md) | From the Mac to the backend to a Kubernetes Secret, naming convention |
 | [Troubleshooting](docs/troubleshooting.md) | Known problems and their fix |
 | [Architecture](docs/architecture.md) | Kruzer's vision and decision record |
 | [Phases](specs/) | `spec.md`, `plan.md` and `tasks.md` of each phase |

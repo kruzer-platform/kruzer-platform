@@ -4,16 +4,16 @@ Declarative definition of the **Kruzer** platform (AI software factory). This re
 
 ## How it is built
 
-- **Two layers with a contract**: the infra layer creates the cluster (RKE2 in a local VM today, EKS later) and hands over a kubeconfig and the cluster's data; the platform layer only reads that contract and bootstraps Argo CD.
+- **Two layers with a contract**: the infra layer creates the cluster (GKE for `staging`, the environment in use; RKE2 in a VM on the Mac for `local`, frozen; EKS later for `prod`) and hands over a kubeconfig and the cluster's data; the platform layer only reads that contract and bootstraps Argo CD.
 - **App of apps**: one Argo CD Application per component, each with its common values (`platform/<component>/`) and its per-environment overrides (`clusters/<env>/`).
-- **Secrets** never go through Git: OpenBao locally (AWS Secrets Manager on EKS), brought into Kubernetes by External Secrets.
+- **Secrets** never go through Git: the Mac holds the source of truth, each environment's backend a copy (GCP Secret Manager on `staging`, OpenBao on `local`), and External Secrets brings them into Kubernetes.
 
 ## Documentation
 
 | Page | What for |
 |---|---|
-| [Getting started](getting-started.md) | Requirements, the one-time GitHub setup, first `make up` |
-| [Operations](operations.md) | Commands, URLs and credentials, unseal and restarts, local sensitive material |
+| [Getting started](getting-started.md) | Which environment to use, requirements, the one-time GitHub setup |
+| [Operations](operations.md) | Commands, URLs and credentials, sleep and wake, local sensitive material |
 | [Configuration](configuration.md) | How it is built, where to change each thing, how to add an environment |
 | [Secrets](secrets.md) | The three secret stores, path convention, values loaded by hand |
 | [Troubleshooting](troubleshooting.md) | Known problems and their fix |

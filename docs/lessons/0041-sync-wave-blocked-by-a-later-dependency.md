@@ -1,7 +1,7 @@
 ---
 title: "A Service in an early sync wave whose address needs a later app blocks every wave"
 date: 2026-12-24
-area: argocd
+area: gitops
 tags: [argocd, sync-waves, traefik, tailscale, loadbalancer, health]
 ---
 

@@ -16,6 +16,10 @@ sudo mkdir -p /etc/resolver && echo 'nameserver 1.1.1.1' | sudo tee /etc/resolve
 - **`secrets-demo` or `monitoring` `Degraded` after a restart:** External Secrets has not resynced yet. If OpenBao was sealed, `make unseal` unseals it and forces the resync. If it was already unsealed, External Secrets retries on its own (it can take a few minutes).
 - **Other cases:** `kubectl -n argocd get applications` and the Argo CD UI show the resource and the error.
 
+## Let's Encrypt answers 404 to a new certificate
+
+`Certificate not found` when cert-manager finalizes the order, after the DNS challenge was valid: a known transient problem on their side (seen once, GKE plan §17, T4). cert-manager tries again by itself in an hour; `cmctl renew <certificate> -n <namespace>` does it now. No configuration change. Do not recreate the cluster for it: identical certificates are limited to 5 in 7 days.
+
 ## I changed something in Git and it is not applied
 
 Argo CD polls Git every 2-3 minutes. If the root app does not move to the new commit, check that the push reached `main` and that `make verify` shows "Argo CD reads the repo".

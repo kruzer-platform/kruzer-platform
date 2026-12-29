@@ -51,6 +51,25 @@ else
   fail "shellcheck"
 fi
 
+# --- 2a. Shell habits shellcheck does not flag (lessons 0001, 0003, 0004) --------
+# Whole-line comments are skipped. The one yq -i allowed writes a generated kubeconfig.
+if [ ${#shell_files[@]} -gt 0 ]; then
+  sh_code="$(awk '!/^[[:space:]]*#/ { print FILENAME ":" FNR ":" $0 }' "${shell_files[@]}")"
+  sh_ok=1
+  sh_refuse() {   # sh_refuse <extended regex> <why>
+    local hits
+    hits="$(grep -E -- "$1" <<<"$sh_code" | grep -Ev '^infra/gke/gke\.sh:[0-9]+:  KRUZER_CTX=' | cut -d: -f1,2 | tr '\n' ' ')" || true
+    [ -z "$hits" ] || { fail "$2: $hits"; sh_ok=0; }
+  }
+  sh_refuse '\|[[:space:]]*(LC_ALL=C[[:space:]]+)?grep([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(-[a-zA-Z]*q|--quiet|--silent)' \
+    "grep -q after a pipe fails at random with pipefail; use >/dev/null (lesson 0003)"
+  sh_refuse '(^[^:]*:[0-9]+:|[[:space:];&|(])(mapfile|readarray|(declare|local|typeset)[[:space:]]+-[a-zA-Z]*A)([[:space:]]|$)' \
+    "bash 4 only, and macOS ships 3.2 (lesson 0001)"
+  sh_refuse '(^[^:]*:[0-9]+:|[[:space:];&|(])yq[[:space:]]+((e|ea|eval|eval-all|-[-a-zA-Z=0-9]+)[[:space:]]+)*(-[a-zA-Z]*i[a-zA-Z]*|--inplace)([[:space:]]|$)' \
+    "yq -i rewrites the whole file (lesson 0004)"
+  [ "$sh_ok" = 1 ] && pass "scripts: no grep -q after a pipe, bash 4 features or yq -i"
+fi
+
 # --- 2b. Terraform: formatted, valid, exact versions (plan §4) ------------------
 tf_dirs=""
 while IFS= read -r f; do
@@ -448,6 +467,9 @@ fi
 
 # --- 9. Knowledge base: every lesson and ADR is indexed; lessons have front matter ---
 kb_ok=1
+# The areas a lesson may have: the template's list in the README, the only place they are written.
+kb_areas=" $(sed -n 's/^area: //p' docs/lessons/README.md | tr -d '|' | tr -s ' ') "
+[ -n "${kb_areas// /}" ] || { fail "docs/lessons/README.md: the template has no 'area:' list"; kb_ok=0; }
 for kind in lessons decisions; do
   [ -d "docs/$kind" ] || continue
   for f in docs/"$kind"/[0-9][0-9][0-9][0-9]-*.md; do
@@ -459,6 +481,11 @@ for kind in lessons decisions; do
         awk 'NR==1 && $0!="---"{exit 1} NR>1 && $0=="---"{exit} NR>1{print}' "$f" | grep -E "^$key: " >/dev/null \
           || { fail "$f: front matter has no '$key'"; kb_ok=0; }
       done
+      area="$(awk 'NR>1 && $0=="---"{exit} sub(/^area: /, "")' "$f")"
+      case "$kb_areas" in
+        *" $area "*) ;;
+        *) fail "$f: area '$area' is not in the list of docs/lessons/README.md"; kb_ok=0 ;;
+      esac
       for section in Symptom 'Root cause' Fix Prevention; do
         grep -x "## $section" "$f" >/dev/null || { fail "$f: no '## $section' section"; kb_ok=0; }
       done
@@ -466,6 +493,19 @@ for kind in lessons decisions; do
   done
 done
 [ "$kb_ok" = 1 ] && pass "knowledge base indexed ($(find docs/lessons docs/decisions -name '[0-9]*.md' 2>/dev/null | grep -c .) entries)"
+
+# --- 9a. No tailnet address in the repo, which is public (GKE plan §17, T12) ------------
+# Only here, not in gitleaks: it reads the whole history, where an old one stays. The range itself
+# is configuration. The address is not printed: this also runs in the public CI.
+tailnet_re='(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}(/[0-9]+)?|[fF][dD]7[aA]:115[cC]:[aA]1[eE]0:[0-9a-fA-F:]*[0-9a-fA-F]'
+if tailnet_out="$(git grep -nIoE --untracked "$tailnet_re")"; then rc=0; else rc=$?; fi
+if [ "$rc" -gt 1 ]; then
+  fail "git grep failed looking for tailnet addresses"
+else
+  tailnet_hits="$(grep -vE '[^0-9.]100\.64\.0\.0/10$' <<<"$tailnet_out" | cut -d: -f1,2 | sort -u | tr '\n' ' ')" || true
+  if [ -n "${tailnet_hits// /}" ]; then fail "tailnet addresses (write <tailnet IP> instead): $tailnet_hits"
+  else pass "no tailnet address in the repo"; fi
+fi
 
 # --- 9b. Secrets catalog (GKE plan §7, D16): plain names, valid fields --------------------
 catalog_out="$(catalog_problems)"

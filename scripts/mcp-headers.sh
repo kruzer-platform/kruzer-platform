@@ -5,6 +5,7 @@
 # on disk, never on a command line and never shown in a terminal. Kept small and
 # dependency-light: Claude Code runs it in a shell with a 10 s timeout.
 set -euo pipefail
+[ -n "${KRUZER_HOME-unset}" ] || { echo "mcp-headers: KRUZER_HOME is set but empty (lesson 0057)" >&2; exit 1; }
 KRUZER_HOME="${KRUZER_HOME:-$HOME/.kruzer}"
 ENV="${ENV:-local}"
 kubeconfig="$KRUZER_HOME/$ENV/kubeconfig"
