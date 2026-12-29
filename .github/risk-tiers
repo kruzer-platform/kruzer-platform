@@ -21,6 +21,8 @@ high platform/argocd-github/*
 high platform/backstage/resources/*
 # Who may reach the pods that hold those credentials (GKE T5h).
 high platform/*network-polic*
+# What the agents' sandboxes may reach outside (phase 2 plan, Q3).
+high platform/agents/values.yaml
 high platform/cnpg-barman-plugin/*
 high platform/litellm/*
 # Argo CD itself and who may deploy what; clusters/ holds repo.revision (the branch Argo CD
