@@ -184,6 +184,54 @@ if [ -f scripts/render.sh ]; then
     pass "Prometheus reads no file for a monitor, and Grafana loads only the platform's dashboards"
   fi
 
+  # What the agents' sandboxes may reach is decided only in platform/agents (phase 2 plan, Q3),
+  # which is high tier. Network policies add up, so one from any other component, most of them
+  # medium, would widen it with no human approval. The render does not say which file an object
+  # comes from, so the rules are closed lists:
+  #   - only the Application "agents" deploys to agent-runs, and it and "services" have one source:
+  #     their folder of this repo, at the environment's revision, with their own values and
+  #     destination;
+  #   - no policy names that namespace; the ones of platform/agents must not write it;
+  #   - what can change the network beyond its own namespace is known, by kind and name, and rendered as many times
+  #     as the Application it belongs to: a second one with the same name is another file.
+  # A template can still hide an object from this render and show it in the cluster. make verify
+  # compares the live policies, but only after the deploy and when someone runs it.
+  own_sources="$(for f in clusters/*/values.yaml; do
+      url="$(platform_repo_url "$f")" && rev="$(yq -e -r '.repo.revision' "$f")" && owner="$(yq -e -r '.github.owner' "$f")" &&
+        URL="$url" REV="$rev" OWNER="$owner" jq -nc '[env.URL, env.REV, env.OWNER]' || exit 1
+    done | jq -cs .)" || own_sources=""
+  if [ -z "$own_sources" ] || ! net="$(yq ea -o json -I0 'select((.kind // "") | test("NetworkPolicy$|^Application(Set)?$|^MutatingAdmissionPolicy$|^CiliumNodeConfig$|^CiliumLocalRedirectPolicy$"))' "$rendered" | jq -rs --argjson own "$own_sources" '
+      def apps(n): map(select(.kind == "Application" and .metadata.name == n));
+      def id: "\(.kind) \(.metadata.name)";
+      {"CiliumClusterwideNetworkPolicy agent-runtime": (apps("agents") | length),
+       "CiliumClusterwideNetworkPolicy agent-runtime-db": (apps("agents") | length),
+       "CiliumClusterwideNetworkPolicy service-default": (apps("services") | length),
+       "ApplicationSet services": (apps("services") | length),
+       "ApplicationSet service-projects": (apps("services") | length),
+       "MutatingAdmissionPolicy barman-plugin-roles": (apps("cnpg-barman-plugin") | length)} as $known
+      | (map(select(.kind | IN("Application", "NetworkPolicy", "CiliumNetworkPolicy") | not) | id)
+          | group_by(.) | map({(.[0]): length}) | add // {}) as $got
+      | if (apps("agents") | length) == 0 or (apps("services") | length) == 0 then "no Application agents or services rendered" else empty end,
+        ((($known + $got) | keys[]) as $k | select(($known[$k] // 0) != ($got[$k] // 0))
+          | "\($k) rendered \($got[$k] // 0) times, expected \($known[$k] // 0)"),
+        (.[] | select(.kind == "Application" and .spec.destination.namespace == "agent-runs" and .metadata.name != "agents") | "\(id) deploys to agent-runs"),
+        (.[] | select((.kind | IN("NetworkPolicy", "CiliumNetworkPolicy")) and .metadata.namespace == "agent-runs") | "\(id) in agent-runs"),
+        ((apps("agents") + apps("services"))[] | .metadata.name as $n | .spec.sources as $s
+          | select((($s | length) == 1 and ([$s[0].repoURL, $s[0].targetRevision] as $r | any($own[]; .[:2] == $r)) and $s[0].path == "platform/\($n)"
+              and (($s[0] | keys) - ["helm", "path", "repoURL", "targetRevision"]) == []
+              and (($s[0].helm | keys) - ["releaseName"] - (if $n == "services" then ["valuesObject"] else [] end)) == []
+              and (($s[0].helm.valuesObject // {} | keys) - ["applicationSets", "domain", "env", "owner", "platformRepo", "systemNamespaces"]) == []
+              and .spec.destination.namespace == {agents: "agent-runs", services: "argocd"}[$n]
+              and ($n == "agents" or ($s[0] as $o | $o.helm.valuesObject | .platformRepo == {url: $o.repoURL, revision: $o.targetRevision}
+                and ([$o.repoURL, $o.targetRevision, .owner] | IN($own[]))))) | not)
+          | "Application \($n) has another source, destination or values than its own")')"; then
+    fail "could not read the rendered network policies"
+  elif [ -n "$net" ]; then
+    fail "the network of the agents' sandboxes is decided only in platform/agents: $(sort -u <<<"$net" | tr '\n' ';')"
+  else
+    pass "as rendered, only platform/agents decides the network of the agents' sandboxes"
+  fi
+
   # Helm turns large integers from values.yaml into floats: "6016921" renders as
   # "6.016921e+06" unless the template casts it (| int64). Go consumers reject it
   # (lesson 0031). Upstream charts are not ours to fix, so only our apps are checked.
