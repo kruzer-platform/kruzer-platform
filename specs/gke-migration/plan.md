@@ -1052,4 +1052,4 @@ Every task has a **Verify** line for `qa`, and each new check is seen failing on
   - Nothing was lost, and a lost node does not go through this. **Open, for Juank**: a lower `stopDelay` on `staging` would cap the wait. It is not changed here, because it also cuts the time the last WAL has to reach the bucket.
 - **The diagram** (§12) is in `docs/architecture.md`, with the cluster's real name and dotted lines for what phase 2 has not turned on. It renders with Mermaid's CLI, and `mkdocs build --strict` passes; mkdocs has no Mermaid plugin, so the portal shows its source and GitHub draws it.
 - **Not tried**: the "asleep" message of `make infra-up` on a sleeping cluster (T7's list), because it applies Terraform.
-- **`qa`**: 10 ✅, 1 ❌ (the 15 min, as first written; settled by the amendment above) and 1 for Juank (the diagram on GitHub). T11 stays open until he has looked at it.
+- **`qa`**: 10 ✅, 1 ❌ (the 15 min, as first written; settled by the amendment above) and 1 for Juank (the diagram on GitHub: he looked at it on 2026-12-28 and it renders well). T11 is closed.

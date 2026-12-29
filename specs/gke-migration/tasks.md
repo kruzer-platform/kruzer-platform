@@ -414,7 +414,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
 ## PR 6 — `kruzer-platform` · `infra/gke-cutover`
 
-- [ ] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 11; criterion 9 withdrawn on 2026-12-28)
+- [x] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 11; criterion 9 withdrawn on 2026-12-28)
   - ~~First, a rebuild: `make down ENV=staging` and one `make up` from nothing to the end in a single run.~~ **Withdrawn on 2026-12-28 (Juank)**: `staging` was already rebuilt from nothing twice in T7, each time with a second `make up`, and both causes are fixed. A third rebuild is not worth destroying a healthy cluster. One single run stays **not seen**, until the cluster has to be recreated for a real reason.
   - Follow `cloud-migration.md`, without its steps 2 and 3 (freeze and copy):
     - No data moves: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so `local` is not woken.
@@ -434,7 +434,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - `multipass list` shows `kruzer` `Stopped`.
     - The Mermaid block renders: `mkdocs build --strict` passes, or GitHub's preview if mkdocs has no Mermaid plugin.
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
-  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Still open: Juank looks at the diagram on GitHub, then this task is ticked. Results in plan §17.
+  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Juank looked at the diagram on GitHub (2026-12-28): it renders well. Results in plan §17.
 
 - [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
