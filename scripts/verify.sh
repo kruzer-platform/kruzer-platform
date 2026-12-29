@@ -1062,7 +1062,7 @@ if [ "$(values_cfg '.components.litellm.enabled')" = true ]; then
     [ -z "$ingresses" ] &&
       kubectl -n litellm get deploy litellm -o json | jq -e '.spec.template.spec | .automountServiceAccountToken == false and (.containers[0].securityContext | .readOnlyRootFilesystem == true and .allowPrivilegeEscalation == false)'
   }
-  # Each agent's key is in LiteLLM with its alias, budget and models (asked from the proxy's
+  # Each agent's key is in LiteLLM with its alias, budget, models and routes (asked from the proxy's
   # own pod, with its master key from its environment: nothing secret leaves the pod).
   ll_keys() {
     kubectl -n litellm exec deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
@@ -1074,8 +1074,42 @@ keys = json.load(urllib.request.urlopen(req, timeout=20)).get("keys", [])
 have = {k.get("key_alias"): k for k in keys if isinstance(k, dict)}
 bad = [a["name"] for a in want if a["name"] not in have
        or float(have[a["name"]].get("max_budget") or 0) != float(a["maxBudget"])
-       or sorted(have[a["name"]].get("models") or []) != sorted(a["models"])]
+       or sorted(have[a["name"]].get("models") or []) != sorted(a["models"])
+       or have[a["name"]].get("allowed_routes") != ["/v1/messages"]]
 sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
+  }
+  # An agent key calls only /v1/messages (lesson 0064), and still reads its own spend, which
+  # LiteLLM allows apart from its routes: the cost of a run comes from there (plan §5). Asked with each real key, which goes from
+  # the Secret to the proxy's pod through stdin, never as an argument, and is not printed. Only
+  # reads, so nothing is spent or changed even if a route is open. The refusal must be about the
+  # route: a wrong key gets another error.
+  ll_key_routes() {
+    local keys
+    keys="$(kubectl -n litellm get secret litellm-agent-keys -o json | jq -ce '.data | select(length > 0)')" || return 1
+    printf '%s' "$keys" | kubectl -n litellm exec -i deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
+import base64, datetime, json, sys, urllib.error, urllib.request
+day = datetime.datetime.now(datetime.timezone.utc).date()
+def get(path, key):
+    req = urllib.request.Request("http://127.0.0.1:4000" + path, headers={"Authorization": "Bearer " + key})
+    try:
+        return urllib.request.urlopen(req, timeout=20).status, ""
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")
+bad = []
+for name, value in json.load(sys.stdin).items():
+    key = base64.b64decode(value).decode().strip()
+    for path in ("/anthropic/v1/files", "/anthropic/v1/messages/batches", "/v1/models"):
+        code, body = get(path, key)
+        if code != 403 or "not allowed to call this route" not in body:
+            bad.append(f"{name} {path}: {code}")
+    code, _ = get("/v1/messages/batches", key)  # under the allowed path: the proxy must not have it
+    if code not in (403, 404, 405):
+        bad.append(f"{name} /v1/messages/batches: {code}")
+    code, _ = get(f"/spend/logs?start_date={day}&end_date={day}", key)
+    if code != 200:
+        bad.append(f"{name} /spend/logs: {code}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)'
   }
   # The hash of a key's field "key" in the backend; the value is never shown.
   ll_backend_sha() {
@@ -1116,7 +1150,8 @@ sys.exit(1 if bad else 0)' "$(yq -o=json -I=0 '.agents' "$LL_VALUES")"
   check "Postgres litellm-db healthy (CloudNativePG)" ll_db 24
   check "LiteLLM answers (liveliness)" ll_live 24
   check "LiteLLM has no Ingress and runs hardened (read-only root, no SA token)" ll_closed
-  check "every agent has its key in LiteLLM with its alias, budget and models" ll_keys 12
+  check "every agent has its key in LiteLLM with its alias, budget, models and routes" ll_keys 12
+  check "an agent key calls only /v1/messages, not the provider's own API, and reads its spend" ll_key_routes 12
   check "the copies of each agent key are equal (LiteLLM, sandboxes, runtime)" ll_key_copies
   check "no provider, master or agent key appears in LiteLLM's log" ll_no_key_in_logs
   check "Prometheus scrapes LiteLLM" ll_scraped 24
