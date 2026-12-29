@@ -16,7 +16,7 @@ Names used below: `OLD` is the environment that is left and `NEW` the one that r
 1. Read the [data inventory](data-inventory.md): what moves, what is rebuilt, what starts empty.
 2. Back up the Mac: `make home-backup FILE=<path>` and `make home-restore-test FILE=<path>` ([Operations](../operations.md#backup-of-kruzer)).
 3. `make check-tools ENV=$NEW`, and the provider's login (GKE: `gcloud auth login` and `gcloud auth application-default login`).
-4. If data moves, `OLD` must be running and healthy. **`local` no longer exists** (deleted on 2026-12-28, after T11), and T11 does not need it. Before creating it again, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
+4. If data moves, `OLD` must be running and healthy. **`local` no longer exists** (deleted on 2026-12-28, after T11), and T11 did not need it. Before creating it again, read "Local debt" in [`tasks.md`](../../specs/gke-migration/tasks.md), then `make up ENV=local` and `make verify ENV=local` ([ADR 0026](../decisions/0026-local-frozen-staging-first.md)).
 5. If data moves, write down the totals to compare at the end (step 4).
 
 A new provider also needs its infra layer (`infra/<provider>/`) and its overlay (`clusters/<env>/`) merged first. That is its own project, with its own spec.
@@ -89,7 +89,7 @@ make verify-e2e ENV=$NEW       # waits for Juank's approval of the bump PR
 
 ### 6. Keep the old one stopped, then destroy it
 
-Stopped, not deleted, for a week: it is the way back. ✅ In T11 `local` was already stopped (2026-12-24); `multipass list` shows `kruzer` `Stopped`. Going back is ⬜ **not run**. ✅ Juank destroyed `local` the same day, without waiting the week (`make down ENV=local`, after a backup of `~/.kruzer/`): `staging` was healthy and no data was wanted from it.
+Stopped, not deleted, for a week: it is the way back. ✅ In T11 `local` was already stopped (2026-12-24); `multipass list` showed `kruzer` `Stopped`. Going back is ⬜ **not run**. ✅ Juank destroyed `local` the same day, without waiting the week (`make down ENV=local`, after a backup of `~/.kruzer/`): `staging` was healthy and no data was wanted from it.
 
 ```sh
 make sleep ENV=$OLD

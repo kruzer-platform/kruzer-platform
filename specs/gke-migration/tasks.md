@@ -125,6 +125,8 @@ Work found during the migration and left for later by Juank's decision. It does 
   4. kruzer-platform, once every service's monitor on `staging` has the field: admission requires it, and so does `make verify` (the policy's expressions, the monitor it expects admitted, and the check of existing monitors: admission does not look at what was there before it). ADR 0029 is updated.
   - Verify: a `ServiceMonitor` without the field, or with `true`, is refused, each seen once; one created before the rule, without the field, makes `make verify` fail (seen once); a planted service's redirect to another scraped destination is not followed; `make verify` and `make verify-e2e` pass on `staging`.
 
+- **CI goes red when kubeconform cannot download a schema** (found in T12): `main` was red from T11's merge until T12's `make verify` saw it. The error is `failed downloading schema at …`, after kubeconform's own 3 attempts. By hand: `gh run rerun <run> --failed`. Two things are missing: the schemas kept in CI's cache, and somebody told when `main` is red.
+  - Verify: a second CI run downloads no schema; a red run on `main` reaches Juank.
 - **`make sleep` can take up to 30 min** (T11; left as it is by Juank, 2026-12-28): the databases' pods held the drain for about 14 min after Postgres had closed cleanly, probably because of the backup plugin's sidecar (not proven). A lower `stopDelay` on `staging` would cap the wait, but it also cuts the time the last WAL has to reach the bucket. Before changing it, find out what the pod waits for at the next `make sleep`.
   - Verify: a `make sleep` whose last WAL is in the bucket, with the cause written in plan §17.
 
@@ -423,7 +425,7 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - No data moves: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so `local` is not woken.
     - Switch the portal (the staging OAuth App is already in use) and run `make mcp-setup ENV=staging`.
     - The `kruzer-agents` App's webhook URL stays on smee until phase 2's T14 (plan §6).
-    - The Multipass VM is already stopped (2026-12-24) and stays so: kept for one week after the cutover, deleted by 👤 Juank afterwards.
+    - The Multipass VM is already stopped (2026-12-24) and stays so: kept for one week after the cutover, deleted by 👤 Juank afterwards. *(Deleted by Juank on 2026-12-28, without waiting the week.)*
   - Resilience:
     - Delete one node by hand (simulated Spot reclaim).
     - `make sleep` and `make wake`.

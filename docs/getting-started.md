@@ -5,7 +5,7 @@
 | Environment | Use it for | How |
 |---|---|---|
 | **`staging`** (GKE) | The day-to-day environment since 2026-12-28 | Every `make` command with `ENV=staging` |
-| `local` (a VM on the Mac) | Frozen ([ADR 0026](decisions/0026-local-frozen-staging-first.md)): read "Local debt" in the [GKE tasks](../specs/gke-migration/tasks.md) before starting it | `make` without `ENV`: **`local` is still the default** |
+| `local` (a VM on the Mac) | Frozen ([ADR 0026](decisions/0026-local-frozen-staging-first.md)), and its VM was deleted on 2026-12-28: read "Local debt" in the [GKE tasks](../specs/gke-migration/tasks.md) before creating it again | `make` without `ENV`: **`local` is still the default** |
 
 To use `staging` from a Mac that already has `~/.kruzer/` (a new one restores it first, [Operations](operations.md#backup-of-kruzer)):
 
