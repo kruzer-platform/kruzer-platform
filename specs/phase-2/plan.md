@@ -249,7 +249,7 @@ Today 4.9 GB of 10 GB, CPU pressure 5–8% (6 vCPUs). Estimate added: LiteLLM ~5
   - Compare the record with the Jobs periodically too, not only on start or after a database error: a Job can appear after its launch was given up.
   - The migration that drops the fake launcher's table (`fake_jobs`) also closes the queued runs, or they would become real Jobs.
   - The pod mounts no ServiceAccount token yet, and the launcher needs one.
-  - `noop` has no model, and the contract's task needs one. **Decided 2026-12-29** (Juank): it gets `kruzer-fast` and its own key and budget (D2), and stays after T10c as the agent that checks the path of a run without touching any repo. It has `Bash` only for T10c's tests: closing T10c removes it.
+  - `noop` has no model, and the contract's task needs one. **Decided 2026-12-29** (Juank): it gets `kruzer-fast` and its own key and budget (D2), and stays after T10c as the agent that checks the path of a run without changing any repo. It gets `Bash` only for T10c's tests: closing T10c removes it.
   - Go is 1.27.5 since kruzer-agent-runtime #14, in the sandbox image too: it fixes four vulnerabilities `govulncheck` found in use. Nothing in CI looks for them, and the service template is still on 1.27.4.
   - The API accepts any `owner/name` as the repo: refusing the platform components (D16) is still T10d's.
   - The two points open for Juank in T10a: Hubble keeps the `Authorization` header (before the first real sandbox), and the runtime reaches the whole portal (before T10c uses it).
