@@ -122,7 +122,7 @@ A new service needs it twice: its Application is created only once its project e
 
 ## Use the platform MCP from Claude Code
 
-The portal exposes the platform as MCP tools at `http(s)://portal.<domain>/api/mcp-actions/v1`: `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates` and `create_service` (a **dry run** unless you pass `dryRun: false`).
+The portal exposes the platform as MCP tools at `http(s)://portal.<domain>/api/mcp-actions/v1`: `find_service`, `get_service_docs`, `get_deploy_status`, `list_templates`, `search_knowledge` and `create_service` (a **dry run** unless you pass `dryRun: false`). The agents' sandboxes use a second server, `/api/mcp-actions/v1/agents`, with the same tools except `create_service`, and their network lets them reach nothing else of the portal.
 
 ```sh
 make mcp-setup ENV=staging   # once per Mac; again to change environment, or when local's VM gets a new IP
