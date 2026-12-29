@@ -112,6 +112,7 @@ What `local` misses because it is frozen. Paid when `local` gets its lightweight
 - **T5f has to be merged before `local` is woken**: `services` is on there, and a repo named like a platform Application can take it over (plan §10). Its existing service Applications are invalid until each one's project exists (one or two passes of the ApplicationSets). T5f's projects (one per service) reach `local` through Git, unchecked there: its `make verify` checks and `make verify-e2e` have to pass.
 - T5b's OpenBao checks exist only on `local`. On `staging`, their counterpart is T5d's IAM checks plus T5b's RBAC checks once T7 brings the agents. T5d replaced the KNOWN GAP warning with `infra/gke/verify.sh`.
 - T4 and T6 reach `local` unchecked: the services AppProject's reserved list (`kube-*`, `kruzer-verify-*`, the new platform namespaces, `shared`) and its refusal of `cert-manager.io`/`traefik.io` objects, the capacity dashboard, and the namespace and dashboard checks of `make verify` (backend-neutral, so they run there when it is woken).
+- The resync's retry after an unseal (`scripts/openbao-init.sh`, lesson 0060, PR #57) was only tried with a stubbed `kubectl`: once `local` exists again, stop its VM, run `make up ENV=local`, and see it end with no error.
 - `make verify ENV=local` gets no new checks after `main` 9c8afe4, except those that need no OpenBao-specific code.
 
 ## Technical debt

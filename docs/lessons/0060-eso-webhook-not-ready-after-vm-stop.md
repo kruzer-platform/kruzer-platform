@@ -17,11 +17,12 @@ The forced resync (lesson 0005) annotates every `ExternalSecret`, and each write
 
 ## Fix
 
-`scripts/openbao-init.sh` retries the annotation itself for about 3 minutes. If it still fails, it warns, prints the command that forces the resync, and goes on. `make up` then waits 5 minutes for every `ExternalSecret`, but External Secrets alone may take ~16 (lesson 0005), so it can still end with an error: run the printed command, then `make up` again.
+`scripts/openbao-init.sh` retries the annotation itself for at least 3 minutes ([#57](https://github.com/kruzer-platform/kruzer-platform/pull/57)). If it still fails, it warns, prints the command that forces the resync, and goes on. `make up` then waits for the apps, and 5 minutes for every `ExternalSecret`, but External Secrets alone may take ~16 (lesson 0005), so it can still end with an error: run the printed command, then `make up` again.
 
 ## Prevention
 
 - The retry in `resync_external_secrets` (`scripts/openbao-init.sh`).
+- Only tried with a stubbed `kubectl`: a real VM stop and start is on the "Local debt" list of the [GKE tasks](../../specs/gke-migration/tasks.md).
 - After a restart, retry the real operation instead of trusting a saved Ready status.
 
 ## References
