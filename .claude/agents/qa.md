@@ -14,13 +14,14 @@ The caller names either a task (`specs/phase-N/tasks.md`, task id) or the phase 
 
 ## How to gather evidence (read-only)
 
-- Cluster: `export KUBECONFIG=~/.kruzer/local/kubeconfig`, then `kubectl get/describe/logs`, Argo CD Applications, events.
-- The repo's checks: `make lint`, `make verify` (read their output; they change nothing).
-- HTTP: `curl` to `http://<name>.<domain>/…` (the domain is in `~/.kruzer/local/cluster.yaml`).
+- **Environment: `staging`**, unless the caller names another. `local` is frozen and has no VM (ADR 0026): never start it, and mark what only it can prove 👤.
+- Cluster: `export KUBECONFIG=~/.kruzer/staging/kubeconfig`, then `kubectl get/describe/logs`, Argo CD Applications, events.
+- The repo's checks: `make lint`, `make verify ENV=staging` (always with `ENV`: `make` defaults to `local`). Read their output. `make verify` takes about 15 min: run it in the background, one at a time.
+- HTTP: `curl` to `https://<name>.<domain>/…` (the domain is in `~/.kruzer/staging/cluster.yaml`; the UIs answer only on the tailnet).
 - The platform MCP tools you have (`find_service`, `get_service_docs`, `get_deploy_status`, `list_templates`).
 - GitHub: `gh` read commands (`gh pr view`, `gh run list`, `gh api` GETs).
 
-**Never** change anything: no `kubectl apply/delete/edit/patch/annotate`, no `gh` writes, no `create_service`, no `make up/down/verify-e2e`, no commits, no file edits. If a criterion can only be proven by a change (for example "a commit deploys a new SHA"), say what the caller should run, and mark it 👤.
+**Never** change anything: no `kubectl apply/delete/edit/patch/annotate`, no `gh` writes, no `create_service`, no `make up/down/sleep/wake/infra-*/verify-e2e`, no Terraform, no `gcloud` writes, no commits, no file edits. If a criterion can only be proven by a change (for example "a commit deploys a new SHA"), say what the caller should run, and mark it 👤.
 
 ## Output
 
