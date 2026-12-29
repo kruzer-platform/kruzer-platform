@@ -72,10 +72,23 @@ log "OpenBao unsealed"
 resync_external_secrets() {
   kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1 || return 0
   store_ready() { kubectl get clustersecretstore platform-secrets -o json 2>/dev/null | jq -e '.status.conditions[]? | select(.type == "Ready") | .status == "True"' >/dev/null; }
+  # A second make up does not force it either (OpenBao is no longer sealed): say how.
+  # With this environment's kubeconfig, or it would run on whatever cluster the shell points at.
+  local by_hand="ExternalSecrets may take ~16 min to resync on their own (lesson 0005). To force it: KUBECONFIG='$KUBECONFIG_FILE' kubectl annotate externalsecrets --all -A --overwrite \"force-sync=\$(date +%s)\""
   for _ in $(seq 24); do store_ready && break; sleep 5; done
-  store_ready || { warn "ClusterSecretStore not Ready yet: ExternalSecrets will resync on their own"; return 0; }
+  store_ready || { warn "ClusterSecretStore not Ready yet. $by_hand"; return 0; }
   log "Resyncing ExternalSecrets after the unseal"
-  kubectl annotate externalsecrets --all -A --overwrite "force-sync=$(date +%s)" >/dev/null
+  # After a VM stop, ESO's validating webhook can be down while its Deployment still shows
+  # the old Ready status, so retry the write itself instead of waiting for that (lesson 0060).
+  local err deadline=$((SECONDS + 180))
+  until err="$(kubectl annotate externalsecrets --all -A --overwrite "force-sync=$(date +%s)" 2>&1 >/dev/null)"; do
+    if ((SECONDS >= deadline)); then
+      warn "could not force the resync: $(tail -n 1 <<<"$err")"
+      warn "$by_hand"
+      return 0
+    fi
+    sleep 5
+  done
 }
 [ "$was_sealed" = 1 ] && resync_external_secrets
 [ "$MODE" = unseal ] && exit 0
