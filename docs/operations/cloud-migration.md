@@ -121,7 +121,7 @@ If `make up` stops, read the message and run it again: it is idempotent.
 | `make up`, first rebuild | 14 min 22 s, then 4 min 37 s | Failed at the portal's Argo CD token: the first certificate did not exist yet (lesson [0051](../lessons/0051-first-certificate-after-bootstrap.md), fixed) |
 | `make up`, second rebuild | 6 min, then 11 min 40 s | Stopped after Terraform: GKE gave no node count yet (lesson [0052](../lessons/0052-gke-node-count-lags.md), fixed) |
 | `make up` with nothing to change | 4 min 18 s | |
-| `make sleep` | 6 min 50 s; T11: 18 min | 0 nodes, the volumes stay. In T11 the databases' pods held the drain for 14 min, after Postgres had closed cleanly (GKE plan §17, T11). Each database's pod may take up to 30 min to stop (`stopDelay`): let it finish |
+| `make sleep` | 6 min 50 s; T11: 18 min | 0 nodes, the volumes stay. In T11 the databases' pods held the drain for 14 min, after Postgres had closed cleanly (GKE plan §17, T11). Each database's pod may take up to 30 min to stop (`stopDelay`; `runtime-db`'s, 60 s): let it finish |
 | `make wake` | 3 min 44 s to the nodes, 5 min 43 s to every app healthy; T11: 3 min 59 s and 5 min 31 s | |
 | A lost node (T11, `gcloud compute instances delete`) | 4 min 30 s to every app and pod healthy | No manual step. The Postgres row written before was still there |
 | `make verify` (T11) | 13 min 36 s; 13 min 58 s | 160 checks |
