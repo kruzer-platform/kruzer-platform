@@ -19,7 +19,7 @@ Prometheus is the accepted exception to the rule: its volume is neither Postgres
 
 What the volumes survive on `staging`:
 
-- **A lost node, `make sleep` and `make wake`**: the disk stays and attaches to the new node. T11 checks it with a row written before a node is deleted.
+- **A lost node, `make sleep` and `make wake`**: the disk stays and attaches to the new node. Checked in T11 with a row written before a node was deleted.
 - **`make down`: they do not survive it.** It deletes the volumes with their data. Only what is in the bucket stays, for 30 days at most.
 
 ## What lives outside the cluster

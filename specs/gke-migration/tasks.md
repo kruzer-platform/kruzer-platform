@@ -340,7 +340,7 @@ After PR 3e, PR 3g, PR 3h and PR 3i. PR 3j goes between its third and fourth PRs
   - CloudNativePG clusters set `enablePDB: false` on `staging` (plan §9).
   - `infra/gke/verify.sh` (created by T5d with the IAM checks) gains: the load balancer's source ranges equal GitHub's IPv4 `hooks` ranges, the budget exists, and the project has exactly one GKE cluster (plan §7: Secret Manager bindings hold in every cluster of the project).
   - Verify:
-    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing. **Accepted by Juank on 2026-12-28 with one part not seen**: no single run has gone from nothing to the end. Two rebuilds each needed a second run, for two causes fixed since (plan §17). T11 checks it.
+    - `make up ENV=staging` from an empty cluster finishes with no manual step other than the secret loads, and a second run changes nothing. **Accepted by Juank on 2026-12-28 with one part not seen**: no single run has gone from nothing to the end. Two rebuilds each needed a second run, for two causes fixed since (plan §17). T11 was to check it; withdrawn (Juank, 2026-12-28).
     - `make verify ENV=staging` passes, with every Argo CD app `Synced` and `Healthy`.
     - `make verify ENV=local` still passes, if the VM is up.
     - **A hard gate before `agent-runs` runs on `staging`**: a sandbox pod in `agent-runs` cannot reach the metadata server. The pod needs `agent-runs`, so it is checked while `staging` follows a test branch with the agents on, before their PR is merged (Juank, 2026-12-25) (moved from T5 on 2026-12-23: T5's minimal overlay has no `agent-runs`). Since T5b the sandboxes' account is `agent-runs/agent-sandbox`, which holds no binding of its own (the runtime's Job spec must set it; T5b's pod check fails otherwise). Since T5d no Secret Manager binding covers it either (`infra/gke/verify.sh` checks every secret's binding and the project's policy), so the block is defense in depth against the metadata server's other uses. Every pod started by hand in `agent-runs` (the metadata probe, the FQDN checks, sizing runs) runs as `agent-sandbox` with no token: otherwise it probes the wrong identity, and T5b's pod check fails while it exists.
@@ -414,8 +414,8 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
 
 ## PR 6 — `kruzer-platform` · `infra/gke-cutover`
 
-- [ ] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 11; criterion 9 withdrawn on 2026-12-28)
-  - **First, before any data matters** (left by T7, Juank, 2026-12-28): `make down ENV=staging`, remove the operator's device from the tailnet, and one `make up ENV=staging` that goes from nothing to every app healthy **in a single run**. If it stops, fix the cause and do it again.
+- [x] **T11 — The cutover: the first run of the runbook** (spec §5, §6; criteria 7, 11; criterion 9 withdrawn on 2026-12-28)
+  - ~~First, a rebuild: `make down ENV=staging` and one `make up` from nothing to the end in a single run.~~ **Withdrawn on 2026-12-28 (Juank)**: `staging` was already rebuilt from nothing twice in T7, each time with a second `make up`, and both causes are fixed. A third rebuild is not worth destroying a healthy cluster. One single run stays **not seen**, until the cluster has to be recreated for a real reason.
   - Follow `cloud-migration.md`, without its steps 2 and 3 (freeze and copy):
     - No data moves: LiteLLM starts empty on `staging` (Juank, 2026-12-28), so `local` is not woken.
     - Switch the portal (the staging OAuth App is already in use) and run `make mcp-setup ENV=staging`.
@@ -429,11 +429,12 @@ T9 and T10 go in separate PRs (Juank, 2026-12-28).
     - Add the Mermaid diagram (plan §12) to `docs/architecture.md`, and update its "Environments", "Expected differences" and "Phase status" sections.
     - Update `docs/getting-started.md` (which environment to use, `ENV=staging`).
   - Verify:
-    - After the node deletion, `make verify ENV=staging` passes with no manual step, within 15 min, and a row written to Postgres before the deletion is still there (criterion 7).
+    - After the node deletion, every app is healthy within 15 min with no manual step, `make verify ENV=staging` then passes, and a row written to Postgres before the deletion is still there (criterion 7). *(Amended 2026-12-28, Juank: the 15 min are the recovery's, without the time `make verify` itself takes.)*
     - After `make sleep` + `make wake`, `make verify` passes (criterion 11).
     - `multipass list` shows `kruzer` `Stopped`.
     - The Mermaid block renders: `mkdocs build --strict` passes, or GitHub's preview if mkdocs has no Mermaid plugin.
     - `make mcp-setup` points Claude Code at `https://portal.staging.<domain>`, and `find_service` answers.
+  - qa (2026-12-28): 10 ✅, 1 ❌, 1 👤. The ❌: every app was healthy 4 min 30 s after the node deletion, but `make verify`, which takes about 14 min by itself, ended at 18 min. Juank confirmed the same day that the 15 min are the recovery's, and the line above is amended: met. 👤 Juank looked at the diagram on GitHub (2026-12-28): it renders well. Results in plan §17.
 
 - [ ] **T12 — Acceptance by `qa`, and the retro** (spec criterion 12)
   - `qa` produces the acceptance table for criteria 1–12 with evidence (9 is withdrawn). Retro: review PRs 2–6 and §17, add the missing lessons and ADRs, and turn each cheap prevention into a check.
