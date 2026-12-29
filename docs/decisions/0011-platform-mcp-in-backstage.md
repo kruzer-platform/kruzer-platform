@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-01
-- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`) and 2026-12-11 (the tokens do not limit `create_service`; hidden template parameters refused)
+- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`) and 2026-12-11 (the tokens do not limit `create_service`; hidden template parameters refused), and 2026-12-28 (`create_service` closed for the sandboxes, in T10a)
 
 ## Context
 

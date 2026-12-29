@@ -35,7 +35,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 
 | Repo | What changes |
 |---|---|
-| `kruzer-platform` | LiteLLM (+ its Postgres), the agents' GitHub App secrets, webhook relay, Cilium policies for agent pods, Grafana dashboards, `make verify` checks, docs |
+| `kruzer-platform` | LiteLLM (+ its Postgres), the agents' GitHub App secrets, ~~webhook relay~~ the webhook's Ingress *(amended 2026-12-28)*, Cilium policies for agent pods, Grafana dashboards, `make verify` checks, docs |
 | `kruzer-portal` | `search_knowledge` MCP tool; Go template: anything the agents need (e.g. `AGENTS.md` sections) |
 | `kruzer-agent-runtime` (new) | The runtime and the sandbox image. **Created from the Kruzer Go template through the portal or the MCP** (dogfooding), deployed by the `services` ApplicationSet |
 
@@ -81,7 +81,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 ### 6. The three agents
 - **create-service** (Slack): resolves the request, calls `create_service` with **dry run first**, posts the plan in the thread, and creates the service only after Juank confirms in the thread. Replies with the repo, catalog and deploy links.
 - **create-pr** (Slack): resolves the service with `find_service`, clones the repo, follows its `AGENTS.md`, runs its verification command, opens a PR (description: request, summary, run id, cost). If the request is ambiguous, it asks in the thread before starting.
-- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
+- **review-pr** (webhook): on `pull_request` opened/synchronize in a repo with the `kruzer-service` topic, reviews the diff against the repo's `AGENTS.md`, the platform conventions and `search_knowledge`; posts inline comments with severity and a summary. *(amended 2026-12-28)* Only a PR from a branch of the same repo starts it; for a fork's, Juank asks for it. **Never approves, never pushes.** Uses a different model alias or prompt than create-pr.
 - *(amended 2026-12-28)* **No agent works on a platform component** (topic `kruzer-platform-component`), the runtime's own repo included.
 - PR content is untrusted input: nothing read from a PR, issue or Slack message can make an agent act outside its definition.
 
@@ -136,7 +136,7 @@ Task 0 records this re-plan in `docs/architecture.md`.
 12. review-pr comments automatically on the PR from criterion 9 (inline comments + summary); it never approves or pushes.
 13. `search_knowledge "yq -i"` returns lesson 0004; a query about secrets returns ADR 0006.
 14. `make verify` and `make verify-agents` pass; capacity with 2 concurrent runs is recorded.
-15. Docs: architecture updated (re-plan, components, capacity); ADRs for the agents' App, the runtime design and the webhook relay; lessons for every non-obvious problem.
+15. Docs: architecture updated (re-plan, components, capacity); ADRs for the agents' App, the runtime design and the webhooks *(amended 2026-12-28: no relay)*; lessons for every non-obvious problem.
 16. The phase 2 acceptance table is produced by the `qa` subagent; Juank checks only the 👤 items.
 17. *(added 2026-12-28)* A run whose node is deleted is launched again once and ends; the transcript of a finished run is in the bucket, and a planted secret is not in it.
 
