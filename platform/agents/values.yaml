@@ -27,9 +27,12 @@ runtime:
   serviceAccount: kruzer-agent-runtime
   podLabels:            # the runtime's pods, which receive the sandboxes' results
     app.kubernetes.io/name: kruzer-agent-runtime
-  port: 8080
+  port: 8080            # the API that starts runs, the webhook, /metrics: closed to the sandboxes
+  resultsPort: 8081     # results and transcripts: the only port agent-runs reaches (plan D22)
+  database: runtime-db  # its CloudNativePG cluster, in its own namespace (phase 2, T10b)
 
-# Outside hosts every sandbox may reach (phase 2 plan §12, T2 d). storage.googleapis.com is
+# Outside hosts every sandbox may reach, and the only outside names its DNS answers (phase 2
+# plan §12, T2 d; D17). storage.googleapis.com is
 # required by the Go module proxy (it redirects to signed GCS URLs); it also opens every
 # GCS bucket, an accepted risk for phase 2 (an internal module proxy is the later fix).
 # codeload.github.com is not needed: git clone uses github.com, Go modules the proxy (T2 d).

@@ -1,9 +1,17 @@
 {{- /*
 Egress closed by default for EVERY pod of agent-runs, labelled or not (a Job built without
 the label must not escape the policy), and no ingress at all (plan Q4; checked in T2 d). The DNS rule is required by toFQDNs: without
-it, every FQDN rule denies silently. In-cluster destinations are Services by label, never
+it, every FQDN rule denies silently. It answers only the cluster's names (**.internal: GKE's
+search domains) and the hosts allowed here, so a query cannot carry a key out (D17). In-cluster destinations are Services by label, never
 <name>.<ip>.nip.io, which resolves to the node's IP (every ingress host). The Anthropic API
 is not on the list: model calls go through LiteLLM only.
+
+The portal: only the agents' MCP server, whose tools are read-only (D18). The sandboxes' token
+opens every tool, create_service included, at the default server and at the kruzer plugin's own
+actions API, so this path is what closes them. `path` is a regular expression matched against
+the whole path, query included, after Envoy resolves `..` and %XX. Never add another rule on
+7007: rules add up, and one without `http` opens the whole portal. GET only gets the 405 an MCP
+client expects.
 */}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -17,20 +25,31 @@ spec:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s-app: kube-dns }
       toPorts:
         - ports: [{ port: "53", protocol: ANY }]
-          rules: { dns: [{ matchPattern: "*" }] }
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
+              - matchPattern: "**.internal"
+              {{- range .Values.baseEgressFQDNs }}
+              - matchName: {{ . }}
+              {{- end }}
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: litellm, app.kubernetes.io/name: litellm }
       toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: backstage, app.kubernetes.io/component: backstage }
-      toPorts: [{ ports: [{ port: "7007", protocol: TCP }] }]
+      toPorts:
+        - ports: [{ port: "7007", protocol: TCP }]
+          rules:
+            http:
+              - { method: POST, path: /api/mcp-actions/v1/agents }
+              - { method: GET, path: /api/mcp-actions/v1/agents }
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}
             {{- range $k, $v := .Values.runtime.podLabels }}
             {{ $k }}: {{ $v | quote }}
             {{- end }}
-      toPorts: [{ ports: [{ port: {{ .Values.runtime.port | int64 | quote }}, protocol: TCP }] }]
+      toPorts: [{ ports: [{ port: {{ .Values.runtime.resultsPort | int64 | quote }}, protocol: TCP }] }]
     - toFQDNs:
         {{- range .Values.baseEgressFQDNs }}
         - matchName: {{ . }}
@@ -39,7 +58,7 @@ spec:
 {{- range .Values.agents }}
 {{- if .egress }}
 ---
-# Extra hosts declared for {{ .name }} only.
+# Extra hosts declared for {{ .name }} only, with their names in DNS.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -48,6 +67,15 @@ spec:
   endpointSelector:
     matchLabels: { kruzer.io/agent-run: "true", kruzer.io/agent: {{ .name }} }
   egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules:
+            dns:
+              {{- range .egress }}
+              - matchName: {{ . }}
+              {{- end }}
     - toFQDNs:
         {{- range .egress }}
         - matchName: {{ . }}

@@ -1,8 +1,11 @@
 {{- /*
 The runtime's exceptions to the services' network policy (platform/services, service-default;
-ADR 0028): results from the sandboxes, and the Kubernetes API to launch their Jobs. Its
-namespace is created by the services ApplicationSet, maybe after this app syncs, so the policy
-is cluster-wide: a namespaced one would fail until then.
+ADR 0028): results from the sandboxes, on their own port (plan D22); the Kubernetes API to launch
+their Jobs; LiteLLM and the portal's MCP, which let it in in their own policies; and its
+database. The API that starts runs, the webhook and /metrics stay closed to agent-runs.
+Its namespace is created by the services ApplicationSet, maybe after this app syncs, so the
+policies are cluster-wide: a namespaced one would fail until then. A cluster-wide policy has no
+namespace of its own, so every selector names one.
 */}}
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
@@ -18,7 +21,45 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: agent-runs }
-      toPorts: [{ ports: [{ port: {{ .Values.runtime.port | int64 | quote }}, protocol: TCP }] }]
+      toPorts: [{ ports: [{ port: {{ .Values.runtime.resultsPort | int64 | quote }}, protocol: TCP }] }]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: litellm, k8s:app.kubernetes.io/name: litellm }
+      toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: backstage, k8s:app.kubernetes.io/component: backstage }
+      toPorts: [{ ports: [{ port: "7007", protocol: TCP }] }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}, k8s:cnpg.io/cluster: {{ .Values.runtime.database }} }
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
+---
+{{- /*
+The runtime's database, its initdb Job included, like litellm-db (platform/litellm): one instance
+and no backup, so no replicas and no bucket. It adds to service-default, which already gives its
+pods what any service has (DNS, public addresses on 443).
+*/}}
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: agent-runtime-db
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}
+      k8s:cnpg.io/cluster: {{ .Values.runtime.database }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}
+            {{- range $k, $v := .Values.runtime.podLabels }}
+            k8s:{{ $k }}: {{ $v | quote }}
+            {{- end }}
+      toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: cnpg-system, k8s:app.kubernetes.io/name: cloudnative-pg }
+      toPorts: [{ ports: [{ port: "8000", protocol: TCP }] }]
   egress:
     - toEntities: [kube-apiserver]
       toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }] }]

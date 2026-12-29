@@ -764,6 +764,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   # The platform MCP (plan §8, §12): JSON-RPC over HTTP with a static token, through
   # stdin. Stateless calls: the server answers tools/* without a session. MCP_KEY picks
   # the token (ADR 0011): MCP_TOKEN (Claude Code), MCP_AGENTS_TOKEN, MCP_RUNTIME_TOKEN.
+  # MCP_SERVER picks the server: empty is the default one (every tool), /agents the sandboxes'.
   mcp_rpc() {
     local resolve=()
     [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
@@ -771,7 +772,7 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
       | bearer_config \
       | curl -sf --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
           -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-          -d "$1" "$SCHEME://portal.$DOMAIN/api/mcp-actions/v1" \
+          -d "$1" "$SCHEME://portal.$DOMAIN/api/mcp-actions/v1${MCP_SERVER:-}" \
       | sed 's/^data: //' | grep '^{'
   }
   # A tool's result as JSON (structured content, or the text content).
@@ -788,27 +789,21 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     mcp_tool search_knowledge '{"query":"yq -i"}' | jq -e '.results[0].path | startswith("docs/lessons/0004-")' &&
       mcp_tool search_knowledge '{"query":"secrets","limit":10}' | jq -e '[.results[].path | select(startswith("docs/decisions/0006-"))] | length == 1'
   }
-  # The three tokens (ADR 0011, plan D8): the agents' reads; the runtime's can dry-run a
-  # creation. The agents' token is meant to be refused create_service, but that is
-  # deferred to the MCP gateway (plan D8, amended 2026-12-11): see the known gap below.
   create_dry() { mcp_tool create_service '{"name":"verify-token-check","description":"make verify: token check"}' | jq -e '.dryRun == true'; }
-  mcp_agents_read()     { MCP_KEY=MCP_AGENTS_TOKEN mcp_find; }
-  # The same call as create_dry, without -f: the refusal must be an authorization error,
-  # not any failure (a portal down or bad input would not prove the token's scope).
-  create_denied() {
-    local resolve=() out
-    [ -n "$INGRESS_IP" ] && resolve=(--resolve "portal.$DOMAIN:$PORT:$INGRESS_IP")
-    out="$(kubectl -n "$BS_NS" get secret backstage-secrets -o jsonpath="{.data.${MCP_KEY:-MCP_TOKEN}}" | base64 -d | bearer_config \
-      | curl -s --max-time 120 -K - ${resolve[@]+"${resolve[@]}"} -X POST \
-          -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_service","arguments":{"name":"verify-token-check","description":"make verify: token check"}}}' \
-          "$SCHEME://portal.$DOMAIN/api/mcp-actions/v1")" || return 1
-    grep -qiE 'not ?allowed|unauthori[sz]ed|forbidden|denied|permission' <<<"$out"
+  # The agents' server (phase 2 plan D18): only the read-only tools, for listing and for calling.
+  # The call must fail because the server does not have the tool, not for another reason: the
+  # same token does run it at the default server, which only the sandboxes' network closes
+  # (tried from a sandbox below, "Agents' sandboxes").
+  mcp_agents_tools() {
+    [ "$(MCP_KEY=MCP_AGENTS_TOKEN MCP_SERVER=/agents mcp_rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '[.result.tools[].name] | sort | join(" ")')" \
+      = "find_service get_deploy_status get_service_docs list_templates search_knowledge" ]
   }
-  mcp_agents_no_create() { MCP_KEY=MCP_AGENTS_TOKEN create_denied; }
-  # The limits D8's known gap relies on (kruzer-portal #13): create_service refuses the
-  # template's hidden parameters (org, approver) and line breaks, here with the agents'
-  # token. The error must be that refusal, not any failure. Dry runs: nothing is created.
+  mcp_agents_read() { MCP_KEY=MCP_AGENTS_TOKEN MCP_SERVER=/agents mcp_find; }
+  mcp_agents_no_create() {
+    MCP_SERVER=/agents create_refused '{"name":"verify-token-check","description":"make verify: token check"}' 'Action "create_service" not found'
+  }
+  # For every caller (kruzer-portal #13): create_service refuses the template's hidden
+  # parameters (org, approver) and line breaks, here with the agents' token at the default server. The error must be that refusal, not any failure. Dry runs: nothing is created.
   create_refused() {  # <arguments JSON> <expected error, regex>
     MCP_KEY=MCP_AGENTS_TOKEN mcp_rpc "$(jq -nc --argjson a "$1" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "create_service", arguments: $a}}')" \
       | jq -e --arg re "$2" '(.result.isError == true or .error != null)
@@ -853,18 +848,9 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
   check "MCP find_service finds kruzer-portal's repo" mcp_find 6
   check "MCP get_deploy_status: the portal is Synced and Healthy" mcp_deploy 6
   check "MCP headersHelper for Claude Code (scripts/mcp-headers.sh) produces the header" mcp_helper
-  check "MCP with the agents' token (mcp-agents): find_service works" mcp_agents_read 6
-  # Known gap (plan D8, amended 2026-12-11): deferred to the MCP gateway. A warning, not a
-  # failure, until the gateway refuses it; then this turns into a ✔ on its own.
-  # The warning needs evidence: the dry run must really work with the agents' token. Any
-  # other failure (portal down, a timeout) is a ✘.
-  if mcp_agents_no_create >/dev/null 2>&1; then
-    check "MCP with the agents' token: create_service is refused, even as a dry run (plan D8)" mcp_agents_no_create
-  elif MCP_KEY=MCP_AGENTS_TOKEN create_dry >/dev/null 2>&1; then
-    warn_check "KNOWN GAP (plan D8, deferred to the MCP gateway): the agents' token can call create_service"
-  else
-    check "MCP with the agents' token: create_service answers (refused or the known gap)" false
-  fi
+  check "the agents' MCP server lists exactly its 5 read-only tools (plan D18)" mcp_agents_tools 6
+  check "the agents' MCP server with their token (mcp-agents): find_service works" mcp_agents_read 6
+  check "the agents' MCP server does not run create_service, even as a dry run" mcp_agents_no_create 6
   check "MCP create_service refuses the template's hidden parameters (org, approver) and line breaks" mcp_hidden_refused 6
   check "MCP with the runtime's token (mcp-runtime): create_service dry run works" mcp_runtime_create 6
   [ "$(values_cfg '.components.agents.enabled // false')" != true ] || check "the sandboxes' mcp-agents token is the portal's (agent-runs/mcp-agents, by hash)" mcp_agents_copy 12
@@ -1379,7 +1365,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
   # repo from getting around it. Real traffic was checked when GKE's T5e closed.
   # The whole spec, written here and not read from the chart: a change to the policy must
   # change this check too. agent-runs is left out of it: selecting it would open the sandboxes.
-  ccnp_is() { kubectl get ciliumclusterwidenetworkpolicy "$1" -o json | jq -e --argjson want "$2" '.spec == $want'; }
+  # `specs` is a second place for rules.
+  ccnp_is() { kubectl get ciliumclusterwidenetworkpolicy "$1" -o json | jq -e --argjson want "$2" '.spec == $want and .specs == null'; }
   svc_policy() {
     ccnp_is service-default '{
       "endpointSelector": {"matchExpressions": [
@@ -1397,19 +1384,37 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         {"toCIDRSet": [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]}],
          "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}]}'
   }
-  # The runtime's exception: its pods only, its port from agent-runs, and the Kubernetes API.
+  # The runtime's exceptions (phase 2 T10a): its pods only; in, the results' port from agent-runs;
+  # out, the Kubernetes API, LiteLLM, the portal and its database. The database: the runtime, the
+  # operator's status port and the API server.
   svc_runtime_policy() {
     ccnp_is agent-runtime '{
       "endpointSelector": {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:app.kubernetes.io/name": "kruzer-agent-runtime"}},
       "ingress": [{"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "agent-runs"}}],
-                   "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}],
+                   "toPorts": [{"ports": [{"port": "8081", "protocol": "TCP"}]}]}],
+      "egress": [
+        {"toEntities": ["kube-apiserver"],
+         "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}, {"port": "6443", "protocol": "TCP"}]}]},
+        {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "litellm", "k8s:app.kubernetes.io/name": "litellm"}}],
+         "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]},
+        {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "backstage", "k8s:app.kubernetes.io/component": "backstage"}}],
+         "toPorts": [{"ports": [{"port": "7007", "protocol": "TCP"}]}]},
+        {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:cnpg.io/cluster": "runtime-db"}}],
+         "toPorts": [{"ports": [{"port": "5432", "protocol": "TCP"}]}]}]}' &&
+      ccnp_is agent-runtime-db '{
+      "endpointSelector": {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:cnpg.io/cluster": "runtime-db"}},
+      "ingress": [
+        {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:app.kubernetes.io/name": "kruzer-agent-runtime"}}],
+         "toPorts": [{"ports": [{"port": "5432", "protocol": "TCP"}]}]},
+        {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "cnpg-system", "k8s:app.kubernetes.io/name": "cloudnative-pg"}}],
+         "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}],
       "egress": [{"toEntities": ["kube-apiserver"],
                   "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}, {"port": "6443", "protocol": "TCP"}]}]}]}'
   }
   # Policies add up: one more cluster-wide policy, or one in a service namespace, could widen it.
   svc_only_policies() {
     local want=service-default got ns
-    [ "$(values_cfg '.components.agents.enabled')" != true ] || want="agent-runtime $want"
+    [ "$(values_cfg '.components.agents.enabled')" != true ] || want="agent-runtime agent-runtime-db $want"
     got="$(kubectl get ciliumclusterwidenetworkpolicies -o json | jq -r '[.items[].metadata.name] | sort | join(" ")')" || return 1
     [ "$got" = "$want" ] || return 1
     ns="$(kubectl get namespaces -l kruzer.io/service -o json | jq -c '[.items[].metadata.name] - ["agent-runs"]')" || return 1
@@ -1534,7 +1539,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       .labels["kruzer.io/service"] == .name and .labels["pod-security.kubernetes.io/enforce"] == "restricted")'
   }
   check "services' network closed by default, open to HTTPS on public addresses only" svc_policy
-  [ "$(values_cfg '.components.agents.enabled')" != true ] || check "the runtime's network exception is only its port and the Kubernetes API" svc_runtime_policy
+  [ "$(values_cfg '.components.agents.enabled')" != true ] || check "the runtime's network exceptions are only the results' port, the Kubernetes API, LiteLLM, the portal and its database" svc_runtime_policy
   check "no other network policy widens it" svc_only_policies
   check "admission rules for service namespaces bound and failing closed" svc_admission_bound
   check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
@@ -1557,9 +1562,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   # The namespace's only network policy, compared whole with this literal (not read from the
   # chart), like the services': a rule with only ports, or an empty selector, opens everything
   # and looks harmless. A new host, or a policy for one agent, fails until added here, on
-  # purpose. Real traffic (an allowed and a denied host from a sandbox) was checked by hand
-  # when phase 2's T7 closed, and on staging in GKE's T7: make verify starts no pod in
-  # agent-runs (ag_sandbox_pods checks the ones there).
+  # purpose. The probe below tries what matters most from a real pod.
   ag_policy() {
     local others
     others="$(kubectl -n agent-runs get networkpolicies.networking.k8s.io -o name)" || return 1
@@ -1567,13 +1570,82 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     kubectl -n agent-runs get ciliumnetworkpolicies -o json | jq -e '
       def pods($ns; $labels): [{matchLabels: ({"k8s:io.kubernetes.pod.namespace": $ns} + $labels)}];
       def tcp($port): [{ports: [{port: $port, protocol: "TCP"}]}];
+      def hosts: ["github.com", "api.github.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"] | map({matchName: .});
       [.items[] | {name: .metadata.name, spec, specs}] == [{name: "agent-run-base", specs: null, spec: {
         endpointSelector: {}, enableDefaultDeny: {egress: true, ingress: true}, egress: [
-          {toEndpoints: pods("kube-system"; {"k8s-app": "kube-dns"}), toPorts: [{ports: [{port: "53", protocol: "ANY"}], rules: {dns: [{matchPattern: "*"}]}}]},
+          {toEndpoints: pods("kube-system"; {"k8s-app": "kube-dns"}), toPorts: [{ports: [{port: "53", protocol: "ANY"}],
+             rules: {dns: ([{matchPattern: "**.cluster.local"}, {matchPattern: "**.internal"}] + hosts)}}]},
           {toEndpoints: pods("litellm"; {"app.kubernetes.io/name": "litellm"}), toPorts: tcp("4000")},
-          {toEndpoints: pods("backstage"; {"app.kubernetes.io/component": "backstage"}), toPorts: tcp("7007")},
-          {toEndpoints: pods("kruzer-agent-runtime"; {"app.kubernetes.io/name": "kruzer-agent-runtime"}), toPorts: tcp("8080")},
-          {toFQDNs: (["github.com", "api.github.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"] | map({matchName: .})), toPorts: tcp("443")}]}}]'
+          {toEndpoints: pods("backstage"; {"app.kubernetes.io/component": "backstage"}), toPorts: [{ports: [{port: "7007", protocol: "TCP"}],
+             rules: {http: [{method: "POST", path: "/api/mcp-actions/v1/agents"}, {method: "GET", path: "/api/mcp-actions/v1/agents"}]}}]},
+          {toEndpoints: pods("kruzer-agent-runtime"; {"app.kubernetes.io/name": "kruzer-agent-runtime"}), toPorts: tcp("8081")},
+          {toFQDNs: hosts, toPorts: tcp("443")}]}}]'
+  }
+  # What a run could do, tried from a pod like a sandbox (hardened, as agent-sandbox) with the
+  # agents' token, which stays inside it. This closes D8's known gap: the token opens
+  # create_service at the default MCP server and at the kruzer plugin's own actions API, and
+  # only the network keeps a sandbox from them.
+  AG_PROBE=kruzer-verify-sandbox
+  ag_probe_setup() {
+    kubectl -n agent-runs delete pod "$AG_PROBE" --ignore-not-found >/dev/null || return 1
+    jq -n --arg image "$PN_IMAGE" --arg name "$AG_PROBE" '{apiVersion: "v1", kind: "Pod", metadata: {name: $name}, spec: {
+        serviceAccountName: "agent-sandbox", automountServiceAccountToken: false, enableServiceLinks: false,
+        restartPolicy: "Never", terminationGracePeriodSeconds: 1, activeDeadlineSeconds: 600,
+        securityContext: {runAsNonRoot: true, runAsUser: 26, seccompProfile: {type: "RuntimeDefault"}},
+        volumes: [{name: "mcp", secret: {secretName: "mcp-agents"}}],
+        containers: [{name: "probe", image: $image, command: ["sleep", "600"],
+          volumeMounts: [{name: "mcp", mountPath: "/mcp", readOnly: true}],
+          resources: {requests: {cpu: "10m", memory: "16Mi"}, limits: {memory: "64Mi"}},
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}}]}}' \
+      | kubectl -n agent-runs apply -f - >/dev/null || return 1
+    kubectl -n agent-runs wait --for=condition=Ready "pod/$AG_PROBE" --timeout=90s
+  }
+  # ag_post <path> <body>: the portal's answer, headers included. A raw request: the path goes
+  # as written. printf is a builtin, so the token is on no command line.
+  # shellcheck disable=SC2016  # expanded in the pod
+  ag_post() {
+    kubectl -n agent-runs exec "$AG_PROBE" -- timeout 30 bash -c 'exec 3<>/dev/tcp/backstage.backstage.svc/7007 || exit 1
+      printf "POST %s HTTP/1.1\r\nHost: backstage\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" \
+        "$1" "$(</mcp/token)" "${#2}" "$2" >&3; cat <&3' _ "$1" "$2"
+  }
+  ag_call() { jq -nc --arg n "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $n, arguments: $a}}'; }
+  AG_CREATE='{"name":"verify-token-check","description":"make verify: token check"}'
+  # The positive control of ag_probe_closed too: the portal answers this pod and this token.
+  ag_probe_mcp() {
+    local out
+    out="$(ag_post /api/mcp-actions/v1/agents "$(ag_call find_service '{"query":"kruzer-portal"}')")" || return 1
+    grep -F "https://github.com/$(values_cfg '.github.owner')/kruzer-portal" <<<"$out" >/dev/null || return 1
+    out="$(ag_post /api/mcp-actions/v1/agents "$(ag_call create_service "$AG_CREATE")")" || return 1
+    grep -E 'Action .*create_service.* not found' <<<"$out" >/dev/null
+  }
+  # Refused by the network's proxy ("Access denied"), not by the portal: a 403 of its own
+  # would mean the request got there.
+  ag_probe_closed() {
+    local path out call
+    call="$(ag_call create_service "$AG_CREATE")"
+    for path in /api/mcp-actions/v1 /api/mcp-actions/v1/ /api/mcp-actions/v1/agents/ /api/mcp-actions/v1/agents/.. \
+        /api/mcp-actions/v1/agents/%2e%2e /api/mcp-actions/v%31 '/api/mcp-actions/v1?/api/mcp-actions/v1/agents' \
+        /api/kruzer/.backstage/actions/ /api/kruzer/.backstage/actions/v1/actions; do
+      out="$(ag_post "$path" "$call")" || return 1
+      [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]] || return 1
+    done
+  }
+  # The runtime's Service sends 80 to its API on 8080, where it listens: a timeout is the policy, not
+  # a missing server.
+  ag_probe_net() {
+    local h
+    for h in github.com proxy.golang.org; do [ "$(pn_try agent-runs "$AG_PROBE" "$h" 443)" = open ] || return 1; done
+    [ "$(pn_try agent-runs "$AG_PROBE" litellm.litellm.svc 4000)" = open ] &&
+      [ "$(pn_try agent-runs "$AG_PROBE" kruzer-agent-runtime.kruzer-agent-runtime.svc 80)" = closed ] &&
+      [ "$(pn_try agent-runs "$AG_PROBE" 1.1.1.1 443)" = closed ]
+  }
+  # Refused by the DNS proxy: exit 2 is "no such name", and the control above resolves others.
+  ag_probe_dns() {
+    local h rc
+    for h in example.com api.anthropic.com kruzer-verify.github.com; do
+      rc=0; kubectl -n agent-runs exec "$AG_PROBE" -- getent ahostsv4 "$h" >/dev/null 2>&1 || rc=$?
+      [ "$rc" = 2 ] || return 1
+    done
   }
   # Only the runtime's ServiceAccount launches Jobs, and only in agent-runs.
   ag_rbac() {
@@ -1733,6 +1805,17 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   check "agent-runs enforces Pod Security restricted and is a service namespace (service-secrets, ghcr-pull)" ag_ns
   check "the sandboxes' LiteLLM keys are synced (one per agent)" ag_keys 12
   check "every pod in agent-runs: egress and ingress closed by default, only the listed outside hosts" ag_policy
+  if pn_on litellm && pn_on backstage; then
+    if ag_probe_setup >/dev/null 2>&1; then
+      check "from a sandbox: the agents' MCP server answers, and does not run create_service" ag_probe_mcp 6
+      check "from a sandbox: nothing else of the portal, by any path (closes D8's gap: create_service)" ag_probe_closed 2
+      check "from a sandbox: LiteLLM and GitHub answer; the runtime's API and other addresses do not" ag_probe_net 2
+      check "from a sandbox: DNS refuses a name outside the list" ag_probe_dns 2
+    else
+      fail "the sandbox probe's pod did not start in agent-runs"
+    fi
+    kubectl -n agent-runs delete pod "$AG_PROBE" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  fi
   check "only the runtime launches Jobs, and only in agent-runs" ag_rbac
   check "the sandboxes' ServiceAccount reads no Secret (Kubernetes RBAC$([ "$(secrets_backend)" = openbao ] && echo ', OpenBao'))" ag_sandbox_sa
   check "every pod in agent-runs runs as the sandboxes' account, with no token and only the allowed volumes" ag_sandbox_pods
