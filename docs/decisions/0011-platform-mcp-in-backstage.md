@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-01
-- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`) and 2026-12-11 (the tokens do not limit `create_service`; hidden template parameters refused), and 2026-12-28 (`create_service` closed for the sandboxes, in T10a)
+- **Current state**: [`docs/architecture.md`, "Where the MCPs live"](../architecture.md#where-the-mcps-live); amended on 2026-12-10 (phase 2: three tokens, `search_knowledge`), 2026-12-11 (the tokens do not limit `create_service`; hidden template parameters refused), 2026-12-28 (`create_service` closed for the sandboxes, in T10a) and 2026-12-29 (tried on GKE: it holds)
 
 ## Context
 
@@ -44,4 +44,11 @@ Approved by Juank: **`create_service` is closed for the sandboxes without waitin
 - The portal serves a second MCP server, `/api/mcp-actions/v1/agents`, with an allowlist of the read-only tools (`mcpActions.servers`, in the plugin's pinned version 0.2.4). The filter applies to the calls too.
 - The default server keeps every tool and accepts any of the tokens, so the sandboxes' network policy only allows the new server's path.
 
-Not tried yet: if the network rule does not hold on GKE, the decision goes back to Juank. The gateway is still what gives each agent different tools. Until T10a is merged, the amendment above describes what happens, and no real sandbox runs.
+The gateway is still what gives each agent different tools.
+
+**Confirmed on GKE** (2026-12-29, phase 2's T10a, from a hardened pod in `agent-runs` with the agents' token; plan §12):
+
+- Only the exact path passes. Cilium's proxy answers 403 to everything else on the portal, before the portal sees it: the default server, a trailing slash, `..`, `%2e%2e`, an encoded letter, a query string. An encoded slash gets a redirect to the decoded path, which is refused too.
+- Rules add up, as expected: with a plain rule on 7007 planted beside it, `create_service` answered again.
+- **A third way in, closed by the same rule**: the `kruzer` plugin's own actions API (`/api/kruzer/.backstage/actions/`), which no MCP filter covers. The amendment of 2026-12-11 describes MCP only. There the action receives the token's own restrictions, so the portal already refused `create_service` for lack of `scaffolder`; every other action ran.
+- **The agents' token needs `plugin: kruzer`**: to reach an action, `mcp-actions` asks for a token for `kruzer` in the caller's name, and Backstage refuses it when the caller's token does not list that plugin. Without it the `agents` server would have no tools.

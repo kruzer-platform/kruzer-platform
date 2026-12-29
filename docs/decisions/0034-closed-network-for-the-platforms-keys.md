@@ -27,7 +27,7 @@ The third, approved by Juank on 2026-12-26, for `litellm`, `backstage` (both wit
 
 ## Consequences
 
-- A new caller needs a rule on both sides: its own egress and the ingress here. The agents' runtime is waiting for its egress (phase 2, T10).
+- A new caller needs a rule on both sides: its own egress and the ingress here. The agents' runtime got its egress in phase 2's T10a (2026-12-29).
 - A new model provider, or any outside host, is a change to a policy. A name that DNS refuses answers "temporary failure in name resolution".
 - `make verify` tries the connections, allowed and refused.
 - **Not covered**: GitHub's hosts are also the way to any repository the portal's App can write, and the bucket's host serves every bucket of the provider. The policy cannot tell them apart.
