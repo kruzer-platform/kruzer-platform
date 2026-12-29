@@ -56,7 +56,7 @@ Plan: [`plan.md`](plan.md). One task at a time, or two in parallel as plan §11 
 
 **T10 — Runtime core** (spec §3, plan Q1, Q2, Q5, D3, D4, D10, D16–D22, [ADR 0020](../../docs/decisions/0020-agent-runtime-design.md)). Split on 2026-12-28 (Juank). The two decisions it was waiting for are taken: no agent works on platform components (D16), and the sandboxes' DNS and `create_service` are closed (D17, D18). **No real sandbox runs before T10a is verified on `staging`** (its box ticked): its merge does not prove that the restrictions hold.
 
-- [ ] **T10a — The agents' MCP server and the network** (kruzer-portal, then kruzer-platform; plan D17, D18)
+- [x] **T10a — The agents' MCP server and the network** (kruzer-portal, then kruzer-platform; plan D17, D18)
   - kruzer-portal: the MCP server `agents` with its allowlist; then `make portal-bump ENV=staging`.
   - `platform/agents`: the sandboxes' DNS limited to their hosts; the portal only at `/api/mcp-actions/v1/agents`. The runtime's exceptions (and their copy in `scripts/verify.sh`): LiteLLM on 4000, the portal on 7007, and its Postgres (LiteLLM's and the portal's own policies already let it in, GKE plan T5h). `agent-runs` reaches the runtime only on the results' port (8081, D22), a new value next to `runtime.port`. ADR 0011's amendment is confirmed or corrected with what was seen.
   - `make verify`: D8's known gap becomes a check; the policies are compared whole.
