@@ -803,7 +803,8 @@ if [ "$(values_cfg '.components.backstage.enabled // false')" = true ]; then
     MCP_SERVER=/agents create_refused '{"name":"verify-token-check","description":"make verify: token check"}' 'Action "create_service" not found'
   }
   # For every caller (kruzer-portal #13): create_service refuses the template's hidden
-  # parameters (org, approver) and line breaks, here with the agents' token at the default server. The error must be that refusal, not any failure. Dry runs: nothing is created.
+  # parameters (org, approver) and line breaks, here with the agents' token at the default
+  # server. The error must be that refusal, not any failure. Dry runs: nothing is created.
   create_refused() {  # <arguments JSON> <expected error, regex>
     MCP_KEY=MCP_AGENTS_TOKEN mcp_rpc "$(jq -nc --argjson a "$1" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "create_service", arguments: $a}}')" \
       | jq -e --arg re "$2" '(.result.isError == true or .error != null)
@@ -1583,8 +1584,8 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   }
   # What a run could do, tried from a pod like a sandbox (hardened, as agent-sandbox) with the
   # agents' token, which stays inside it. This closes D8's known gap: the token opens
-  # create_service at the default MCP server and at the kruzer plugin's own actions API, and
-  # only the network keeps a sandbox from them.
+  # create_service at the default MCP server, and the other actions, unfiltered, at the kruzer
+  # plugin's own API. Only the network keeps a sandbox from them.
   AG_PROBE=kruzer-verify-sandbox
   ag_probe_setup() {
     kubectl -n agent-runs delete pod "$AG_PROBE" --ignore-not-found >/dev/null || return 1
@@ -1593,7 +1594,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
         restartPolicy: "Never", terminationGracePeriodSeconds: 1, activeDeadlineSeconds: 600,
         securityContext: {runAsNonRoot: true, runAsUser: 26, seccompProfile: {type: "RuntimeDefault"}},
         volumes: [{name: "mcp", secret: {secretName: "mcp-agents"}}],
-        containers: [{name: "probe", image: $image, command: ["sleep", "600"],
+        containers: [{name: "probe", image: $image, command: ["sleep", "540"],   # ends before the deadline: Succeeded, not Failed
           volumeMounts: [{name: "mcp", mountPath: "/mcp", readOnly: true}],
           resources: {requests: {cpu: "10m", memory: "16Mi"}, limits: {memory: "64Mi"}},
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}}]}}' \
@@ -1641,10 +1642,11 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [ "$(pn_try agent-runs "$AG_PROBE" kruzer-agent-runtime.kruzer-agent-runtime.svc 80)" = closed ] &&
       [ "$(pn_try agent-runs "$AG_PROBE" 1.1.1.1 443)" = closed ]
   }
-  # Refused by the DNS proxy: exit 2 is "no such name", and the control above resolves others.
+  # Refused by the DNS proxy: exit 2 is "no such name", so the names must exist (the last one
+  # under an allowed domain), and the check above resolves others.
   ag_probe_dns() {
     local h rc
-    for h in example.com api.anthropic.com kruzer-verify.github.com; do
+    for h in example.com api.anthropic.com codeload.github.com; do
       rc=0; kubectl -n agent-runs exec "$AG_PROBE" -- getent ahostsv4 "$h" >/dev/null 2>&1 || rc=$?
       [ "$rc" = 2 ] || return 1
     done
