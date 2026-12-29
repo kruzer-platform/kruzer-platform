@@ -27,7 +27,7 @@ runtime:
   serviceAccount: kruzer-agent-runtime
   podLabels:            # the runtime's pods, which receive the sandboxes' results
     app.kubernetes.io/name: kruzer-agent-runtime
-  port: 8080            # the API that starts runs, the webhook, /metrics: closed to the sandboxes
+  port: 8080            # for reference, no rule opens it: the API that starts runs, the webhook, /metrics
   resultsPort: 8081     # results and transcripts: the only port agent-runs reaches (plan D22)
   database: runtime-db  # its CloudNativePG cluster, in its own namespace (phase 2, T10b)
 

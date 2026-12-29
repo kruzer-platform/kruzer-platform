@@ -51,4 +51,5 @@ The gateway is still what gives each agent different tools.
 - Only the exact path passes. Cilium's proxy answers 403 to everything else on the portal, before the portal sees it: the default server, a trailing slash, `..`, `%2e%2e`, an encoded letter, a query string. An encoded slash gets a redirect to the decoded path, which is refused too.
 - Rules add up, as expected: with a plain rule on 7007 planted beside it, `create_service` answered again.
 - **A third way in, closed by the same rule**: the `kruzer` plugin's own actions API (`/api/kruzer/.backstage/actions/`), which no MCP filter covers. The amendment of 2026-12-11 describes MCP only. There the action receives the token's own restrictions, so the portal already refused `create_service` for lack of `scaffolder`; every other action ran.
-- **The agents' token needs `plugin: kruzer`**: to reach an action, `mcp-actions` asks for a token for `kruzer` in the caller's name, and Backstage refuses it when the caller's token does not list that plugin. Without it the `agents` server would have no tools.
+
+**The agents' token needs `plugin: kruzer`** (read in Backstage's code, not tried): to reach an action, `mcp-actions` asks for a token for `kruzer` in the caller's name, and Backstage refuses it when the caller's token does not list that plugin. Without it the `agents` server would have no tools.

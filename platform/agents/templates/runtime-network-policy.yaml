@@ -1,7 +1,7 @@
 {{- /*
 The runtime's exceptions to the services' network policy (platform/services, service-default;
 ADR 0028): results from the sandboxes, on their own port (plan D22); the Kubernetes API to launch
-their Jobs; LiteLLM and the portal's MCP, which let it in in their own policies; and its
+their Jobs; LiteLLM and the portal (its MCP), which let it in in their own policies; and its
 database. The API that starts runs, the webhook and /metrics stay closed to agent-runs.
 Its namespace is created by the services ApplicationSet, maybe after this app syncs, so the
 policies are cluster-wide: a namespaced one would fail until then. A cluster-wide policy has no

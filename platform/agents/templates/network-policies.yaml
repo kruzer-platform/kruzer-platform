@@ -1,17 +1,18 @@
 {{- /*
-Egress closed by default for EVERY pod of agent-runs, labelled or not (a Job built without
-the label must not escape the policy), and no ingress at all (plan Q4; checked in T2 d). The DNS rule is required by toFQDNs: without
-it, every FQDN rule denies silently. It answers only the cluster's names (**.internal: GKE's
-search domains) and the hosts allowed here, so a query cannot carry a key out (D17). In-cluster destinations are Services by label, never
-<name>.<ip>.nip.io, which resolves to the node's IP (every ingress host). The Anthropic API
-is not on the list: model calls go through LiteLLM only.
+Egress closed by default for EVERY pod of agent-runs, labelled or not (a Job built without the
+label must not escape the policy), and no ingress at all (plan Q4; checked in T2 d). The DNS
+rule is required by toFQDNs: without it, every FQDN rule denies silently. It answers only the
+cluster's names (**.internal: GKE's search domains) and the hosts allowed here, so a query
+cannot carry a key out (D17). In-cluster destinations are Services by label, never
+<name>.<ip>.nip.io, which resolves to the node's IP (every ingress host). The Anthropic API is
+not on the list: model calls go through LiteLLM only.
 
 The portal: only the agents' MCP server, whose tools are read-only (D18). The sandboxes' token
-opens every tool, create_service included, at the default server and at the kruzer plugin's own
-actions API, so this path is what closes them. `path` is a regular expression matched against
-the whole path, query included, after Envoy resolves `..` and %XX. Never add another rule on
-7007: rules add up, and one without `http` opens the whole portal. GET only gets the 405 an MCP
-client expects.
+opens every tool at the default server, create_service included, and the other actions at the
+kruzer plugin's own API, so this path is what closes them. `path` is a regular expression
+matched against the whole path, query included, after Envoy resolves `..` and %XX. Never add
+another rule on 7007: rules add up, and one without `http` opens the whole portal. GET only gets
+the 405 an MCP client expects.
 */}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
