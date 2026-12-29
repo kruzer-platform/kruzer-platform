@@ -23,6 +23,7 @@ MASTER = os.environ["LITELLM_MASTER_KEY"]
 AGENTS = json.load(open("/etc/key-sync/agents.json"))
 # The only API an agent's key may call (its subpaths too: count_tokens). Without it a key also
 # reaches the provider's own API through the proxy, where "models" does not hold (lesson 0064).
+# LiteLLM always lets a key read its own rows of /spend/logs too (the cost of a run, plan §5).
 ROUTES = ["/v1/messages"]
 SETTINGS = ("max_budget", "budget_duration", "rpm_limit", "models", "allowed_routes")
 LISTS = ("models", "allowed_routes")  # compared without their order

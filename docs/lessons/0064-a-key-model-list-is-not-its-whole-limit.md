@@ -17,11 +17,11 @@ A virtual key's `models` is compared with the model LiteLLM finds in the request
 
 ## Fix
 
-`platform/litellm/files/key_sync.py` gives every agent's key `allowed_routes: ["/v1/messages"]`, the only API Claude Code needs (`count_tokens` is under it). It is the same for all and not in `values.yaml`, so a new agent cannot be added without it.
+`platform/litellm/files/key_sync.py` gives every agent's key `allowed_routes: ["/v1/messages"]`, the only API Claude Code needs (`count_tokens` is under it). It is the same for all and not in `values.yaml`, so a new agent cannot be added without it. LiteLLM still lets a key read its own rows of `/spend/logs`, which the cost of a run needs.
 
 ## Prevention
 
-- `make verify` calls other routes with each agent's real key and expects the refusal of the route.
+- `make verify` calls other routes with each agent's real key and expects the refusal of the route. It was seen failing for a key without the limit and for a wrong key.
 - For any gateway credential: limit what it may call, not only which model and how much, and test it with a request that must be refused.
 
 ## References

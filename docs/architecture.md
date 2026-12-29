@@ -62,7 +62,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 - **AI proxy: LiteLLM, as one more platform service** ([ADR 0015](decisions/0015-litellm-gateway.md)).
   - It is the only door for every model call, from devs and agents. Nobody uses direct provider keys.
   - Deployed with Argo CD on the cluster, with its own Postgres for the keys and the spend log.
-  - Each team and each agent has a virtual key with a monthly budget and rate limits.
+  - Each team and each agent has a virtual key with a monthly budget and rate limits; an agent's key calls only `/v1/messages`.
   - It allows changing model or provider without touching the clients.
   - Tokens, costs and traces go through OpenTelemetry to Grafana, like everything else.
 
