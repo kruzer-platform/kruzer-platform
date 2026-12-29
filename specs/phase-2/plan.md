@@ -40,12 +40,13 @@ Read before writing it: `docs/architecture.md` ("Agent runtime", "Agent isolatio
 | 4 | kruzer-portal | `phase-2/agents-support` | T8 `search_knowledge`, the agents' MCP token, template `AGENTS.md` | high (app-config) |
 | 5 | kruzer-agent-runtime (new) | created in T9 | T9 create the repo through the MCP | — |
 | 6a | kruzer-portal, then kruzer-platform | `phase-2/runtime-platform` | T10a the agents' MCP server, the sandboxes' and the runtime's network | high |
-| 6b | kruzer-agent-runtime (and the data inventory's row in kruzer-platform) | `phase-2/runtime-core` | T10b contract, run record, queue, definitions, metrics | Juank merges (see §11) |
+| 6b | kruzer-agent-runtime | `phase-2/contract` | T10b's first part: the contract (D22) | Juank merges (see §11) |
+| 6b | kruzer-agent-runtime (and the data inventory's row in kruzer-platform) | `phase-2/runtime-core` | T10b run record, queue, definitions, metrics | Juank merges |
 | 6c | kruzer-agent-runtime | `phase-2/launcher` | T10c Jobs, results, the relaunch | Juank merges |
 | 6d | kruzer-agent-runtime | `phase-2/github` | T10d tokens, branch and PR writer, CI watcher | Juank merges |
 | 6e | kruzer-agent-runtime | `phase-2/slack` | T10e Slack bot | Juank merges |
 | 6f | kruzer-platform, then kruzer-agent-runtime | `phase-2/transcripts` | T10f bucket and upload | high; Juank merges |
-| 6g | kruzer-agent-runtime | `phase-2/sandbox-image` | T11, in parallel with 6c–6f | Juank merges |
+| 6g | kruzer-agent-runtime | `phase-2/sandbox-image` | T11, in parallel with the rest of T10, after the contract | Juank merges |
 | 7 | kruzer-agent-runtime | `phase-2/create-service` | T12 | Juank merges |
 | 8 | kruzer-agent-runtime | `phase-2/create-pr` | T13 | Juank merges |
 | 9 | kruzer-agent-runtime | `phase-2/review-pr` | T14 webhook + review-pr (its Ingress and admission exception in a kruzer-platform PR first) | Juank merges |
@@ -231,7 +232,7 @@ Today 4.9 GB of 10 GB, CPU pressure 5–8% (6 vCPUs). Estimate added: LiteLLM ~5
 - kruzer-platform and kruzer-portal: risk tiers (ADR 0017) — `reviewer` + `verifier` before every PR, auto-merge for low/medium, Juank for high. Most PRs of this phase are high (secrets, `clusters/`, `app-config`).
 - Every new check (in `make verify`, `make verify-agents`, CI) is **seen failing once** before it is trusted (lesson 0017); each task's Verify line says how.
 - **Separate fix to the merged dev workflow** (its own PR, before PR 1): `risk-tier` counts `human-approved` only from Juank's user, and the `startup_failure` of its first run is fixed and tested.
-- **At most two sessions in parallel** (Juank, 2026-12-28; an exception to "one task at a time" in `CLAUDE.md`, for this phase only): T10a and T10b first, alone, because T10b fixes the contract (D22). Then T11 next to T10c–T10f, T13 next to T12, and T14 after T13. Each session has its own worktree and branch. **`staging` is shared**: only one session deploys or tests there at a time. T15 and T16 go alone.
+- **At most two sessions in parallel** (Juank, 2026-12-28; an exception to "one task at a time" in `CLAUDE.md`, for this phase only): T10a next to the contract (D22), which is T10b's first PR, on its own (changed on 2026-12-29: they touch different repos, and T11 only needs the contract). Once the contract is merged, T11 next to the rest of T10, in order: T10a, T10b, then T10c–T10f. T10b does not close without T10a, which opens the way to its database. Then T13 next to T12, and T14 after T13. Each session has its own worktree and branch. **`staging` is shared**: only one session deploys or tests there at a time. T15 and T16 go alone.
 - kruzer-agent-runtime: Juank merges every PR (D12). The `qa` subagent checks each task's Verify line before it is marked done.
 
 ## 12. Implementation results: deviations and findings
