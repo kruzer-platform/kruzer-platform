@@ -70,16 +70,30 @@ cd "$tree"
 # Fail closed: an empty copy would render nothing and every check would pass on it.
 ls clusters/*/values.yaml >/dev/null 2>&1 || die "no environment found in the copied tree"
 root_dir="$(pwd -P)"
+# Argo CD would apply these over an Application's source, the root's included; nothing here reads them.
+odd="$(find . -name '.argocd-source*' -print)"
+[ -z "$odd" ] || die "files that override an Application's source are not supported: $odd"
+# Helm keeps one template per name, the last one it reads. apps/ is medium tier, so another file
+# (or a subchart) could redefine what every Application uses: its source, its destination. Only
+# _helpers.tpl (high) defines any. Newlines count as spaces inside {{ }}.
+[ ! -e apps/charts ] && [ "$(yq '.dependencies // [] | length' apps/Chart.yaml)" = 0 ] || die "apps/ may not have subcharts"
+odd="$(find apps -type f ! -path apps/templates/_helpers.tpl | while IFS= read -r f; do
+  if tr '\n\r\t' '   ' < "$f" | grep -E '\{\{-? *(define|block)([^a-zA-Z0-9_]|$)' >/dev/null; then echo "$f"; fi; done)"
+[ -z "$odd" ] || die "only apps/templates/_helpers.tpl may define templates: $odd"
 
 # Render a local Helm chart or a plain manifests directory.
 render_path() {
-  local dir=$1 name=$2 ns=$3; shift 3
+  local dir=$1 name=$2 ns=$3 odd; shift 3
+  # What Argo CD would read and this would not: a file that overrides the source's parameters,
+  # and kustomize, under any of its names (they can load bases outside the repo; none is used).
+  odd="$(find "$dir/" -maxdepth 1 \( -iname 'kustomization*' -o -name '.argocd-source*' \) -print)"
+  [ -z "$odd" ] || die "not supported in a source path: $odd"
   if [ -f "$dir/Chart.yaml" ]; then
     helm template "$name" "$dir" --namespace "$ns" --skip-schema-validation "$@"
-  elif [ -f "$dir/kustomization.yaml" ]; then
-    # kustomize loads directory bases outside the dir, and remote ones; none is used today.
-    die "kustomize sources are not supported (they can load bases outside the repo): $dir"
   else
+    # Argo CD also applies .yml, .json, .jsonnet and hidden files: here, only what is rendered.
+    odd="$(find "$dir/" -mindepth 1 -maxdepth 1 \( ! -type f -o ! -name '*.yaml' -o -name '.*' \) -print)"
+    [ -z "$odd" ] || die "a folder of manifests holds only *.yaml files: $odd"
     for f in "$dir"/*.yaml; do [ -f "$f" ] && { cat "$f"; echo "---"; }; done
   fi
 }
@@ -151,13 +165,13 @@ for env_dir in clusters/*/; do
       [[ "$release" =~ $plain_name ]] || die "release name of $app is not plain: $release"
 
       echo "# ---- env=$env app=$app source=$i ${chart:-$path}@$rev" >&2
+      out="$work/out-$env-$app-$i.yaml"
       if [ -n "$chart" ]; then
         # helm loads a local path before it tries --repo: a plain name that is not a path here.
         [[ "$chart" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "chart of $app is not a plain name: $chart"
         [ ! -e "$chart" ] || die "chart of $app names a local path: $chart"
         [[ "$repo" =~ ^https:// ]] || die "chart repo of $app must be https://: $repo"
         # Retries: chart downloads hit transient network/CDN errors (seen in CI).
-        out="$work/out-$env-$app-$i.yaml"
         for attempt in 1 2 3; do
           helm template "$release" "$chart" --repo "$repo" --version "$rev" --namespace "$ns" \
             --skip-schema-validation "${args[@]}" > "$out" && break
@@ -165,12 +179,11 @@ for env_dir in clusters/*/; do
           echo "# retrying $chart@$rev (attempt $((attempt + 1))/3)" >&2
           sleep $((attempt * 5))
         done
-        cat "$out"
       elif [ "$repo" = "$repo_url" ]; then
         [ -n "$path" ] || die "the source of $app has no path"
         [[ "$path" != -* ]] || die "the source path of $app starts with -: $path"
         must_be_inside "$path" "$root_dir" "the source path of $app"
-        render_path "$path" "$release" "$ns" "${args[@]}"
+        render_path "$path" "$release" "$ns" "${args[@]}" > "$out"
       else
         # Chart in another Git repo, pinned to a tag.
         clone="$work/git-$app-$i"
@@ -180,8 +193,14 @@ for env_dir in clusters/*/; do
         [ -n "$path" ] || die "the source of $app has no path"
         [[ "$path" != -* ]] || die "the source path of $app starts with -: $path"
         must_be_inside "$clone/$path" "$(cd "$clone" && pwd -P)" "the source path of $app"
-        render_path "$clone/$path" "$release" "$ns" "${args[@]}"
+        render_path "$clone/$path" "$release" "$ns" "${args[@]}" > "$out"
       fi
+      # Only the root chart's Applications are resolved here: what another one deploys would not
+      # be rendered, so no check would see it. "services" (high tier) has the two ApplicationSets.
+      nested="$(yq ea -o json -I0 'select((.kind // "") | test("^Application(Set)?$"))' "$out" \
+        | jq -r --arg app "$app" 'select(.kind == "Application" or $app != "services") | "\(.kind) \(.metadata.name)"')"
+      [ -z "$nested" ] || die "$app deploys an Application of its own, which is not rendered: $nested"
+      cat "$out"
       echo "---"
     done
   done
