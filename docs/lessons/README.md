@@ -104,3 +104,4 @@ PRs, plan sections, docs.
 | [0059](0059-can-i-all-namespaces-is-cluster-wide-only.md) | kubectl auth can-i --all-namespaces does not see what a RoleBinding grants | scripts | 2026-12-28 |
 | [0060](0060-eso-webhook-not-ready-after-vm-stop.md) | make up failed after a VM stop: the External Secrets webhook did not answer yet | secrets | 2026-12-21 |
 | [0061](0061-argocd-synced-with-extra-fields.md) | Argo CD says Synced while a live policy has rules Git does not | gitops | 2026-12-29 |
+| [0062](0062-new-catalog-value-needs-make-up.md) | A new value in the secrets' catalog reaches the cluster only with make up | secrets | 2026-12-29 |

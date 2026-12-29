@@ -87,7 +87,7 @@ Build our own AI software factory on top of an internal developer platform (IDP)
 | 0. Base | **Done (2026-12-01)** | 20 tasks, 12 criteria met. `make up` from scratch in ~9 min, no manual steps and idempotent; `make verify` with 55 checks; gitleaks clean across the whole history. Details in `kruzer-platform/specs/phase-0/plan.md` §14 |
 | 1. Minimal platform | **Done (2026-12-09)** | Backstage with GitHub sign-in, agent-ready Go template, platform MCP v1, services deployed by an ApplicationSet. 18 criteria checked after a rebuild from scratch; `make verify` 92 checks; `make verify-e2e` creates a service through the MCP and follows it to production in ~8-12 min. Results in `kruzer-platform/specs/phase-1/tasks.md` (T24); decisions in "Architecture decisions taken in phase 1" and in `plan.md` §2 |
 | GKE migration (out of phase) | **In progress** (cutover 2026-12-28) | `staging` on GKE is the environment in use. Left: acceptance and retro (T12). Results in `kruzer-platform/specs/gke-migration/plan.md` §17 |
-| 2. First agents (MVP) | **In progress** (plan approved 2026-12-09) | create-service, create-pr and review-pr through LiteLLM, on `kruzer-agent-runtime`. **Next: T10**, on `staging`. Scope in `kruzer-platform/specs/phase-2/spec.md`, design in `plan.md` |
+| 2. First agents (MVP) | **In progress** (plan approved 2026-12-09) | create-service, create-pr and review-pr through LiteLLM, on `kruzer-agent-runtime`. **Next: T10c** (the launcher), on `staging`. Scope in `kruzer-platform/specs/phase-2/spec.md`, design in `plan.md` |
 
 ### Architecture decisions taken in phase 0
 Details in `kruzer-platform/specs/phase-0/plan.md` and `kruzer-platform/docs/`.
@@ -391,7 +391,7 @@ Flow of a run:
 7. **Notify** in Slack with the link to the PR and the status.
 8. **Clean up**: destroy the pod and revoke the token. The run's logs, traces and cost stay recorded.
 
-**In phase 2** ([ADR 0020](decisions/0020-agent-runtime-design.md), to be built from T10 on): the sandbox returns a patch and holds no credential that can write; no agent works on a platform component; each execution's transcript is stored without secrets for 30 days; GitHub's webhooks arrive at `hooks.<domain>`, with a loop for the lost ones ([ADR 0021](decisions/0021-agents-webhooks-no-relay.md)).
+**In phase 2** ([ADR 0020](decisions/0020-agent-runtime-design.md), being built: the runtime queues runs and keeps their record, and starts no sandbox yet; the rest is the design): the sandbox returns a patch and holds no credential that can write; no agent works on a platform component; each execution's transcript is filtered for secrets and stored for 30 days; GitHub's webhooks arrive at `hooks.<domain>`, with a loop for the lost ones ([ADR 0021](decisions/0021-agents-webhooks-no-relay.md)).
 
 ## Identity and permissions of services (decided)
 Underlying rule: zero static credentials, everything with short-lived credentials that rotate on their own, and least privilege. Details and sources in `identidad-servicios.md`.

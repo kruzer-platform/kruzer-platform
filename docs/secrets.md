@@ -83,7 +83,7 @@ spec:
         property: message
 ```
 
-3. On `staging`, `make infra-up ENV=staging` creates the Secret Manager secret and its binding; `make up` (or `make secret-load`) writes the value.
+3. On `staging`, `make infra-up ENV=staging` creates the Secret Manager secret and its binding; `make up` (or `make secret-load`) writes the value. Do it before merging the service that uses it: Argo CD never writes values, and the service would not deploy (lesson [0062](lessons/0062-new-catalog-value-needs-make-up.md)).
 
 ## Loading or changing a value
 
