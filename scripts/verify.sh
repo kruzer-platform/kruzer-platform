@@ -1113,17 +1113,19 @@ sys.exit(1 if bad else 0)'
   }
   # A request to the model carries only what files/messages_only.py lists. Asked with a real key
   # (through stdin, like above) and made-up values: the list refuses what it does not know. The
-  # first request is a plain one, which must get past the list. Nothing is generated or spent:
-  # max_tokens is 0, also if the list were gone.
+  # first request is like the harness's, with its headers (the proxy turns them into fields), and must
+  # get past the list. Nothing is generated: max_tokens is 0, also if the list were gone.
   ll_messages_only() {
     kubectl -n litellm get secret litellm-agent-keys -o json | jq -ce '.data."create-service" // empty' |
       kubectl -n litellm exec -i deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
 import base64, json, sys, urllib.error, urllib.request
 key = base64.b64decode(json.load(sys.stdin)).decode().strip()
-def refused(**fields):
+harness = {"anthropic-version": "2023-06-01", "anthropic-beta": "claude-code-20250219",
+    "User-Agent": "claude-cli/2.1.352 (external, sdk-cli)", "X-Claude-Code-Session-Id": "00000000-0000-0000-0000-000000000000"}
+def refused(headers=harness, **fields):
     body = {"model": "kruzer-fast", "max_tokens": 0, "messages": [{"role": "user", "content": "x"}], **fields}
     req = urllib.request.Request("http://127.0.0.1:4000/v1/messages", data=json.dumps(body).encode(),
-        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", **headers})
     try:
         urllib.request.urlopen(req, timeout=30).read()
         return False
@@ -1137,6 +1139,7 @@ tool = {"name": "x", "input_schema": {"type": "object"}}
 ok = (not refused(tools=[tool])
     and refused(tools=[tool, {**tool, "type": "made_up"}])
     and refused(made_up=[])
+    and refused(headers={}, provider_specific_header={"custom_llm_provider": "anthropic", "extra_headers": {"made-up": "x"}})
     and refused(messages=[{"role": "user", "content": [{"type": "made_up"}]}])
     and refused(messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "made_up"}}]}]))
 sys.exit(0 if ok else 1)'

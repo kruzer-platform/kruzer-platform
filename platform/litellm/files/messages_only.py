@@ -6,8 +6,8 @@ network of the platform. The agents need none of that, only messages and the too
 own harness runs. Everything else is refused here, also what the provider adds later. When the
 harness needs a new field or kind of block, it is added here on purpose.
 
-A callback and not a guardrail, because a request can ask to skip a guardrail. It refuses and
-never edits, and its answer names the field, never its value.
+A callback, so that it always runs. It refuses and never edits. Its answer names the field, never
+a value: that is how a new version of the harness is diagnosed.
 """
 from fastapi import HTTPException
 
@@ -19,12 +19,28 @@ FIELDS = {
     "thinking", "output_config", "context_management", "temperature", "top_p", "top_k",
     "stop_sequences",
 }
-# What the proxy itself adds to the request before this runs. It writes them all, so a value
-# from the caller does not survive.
-PROXY_FIELDS = {"proxy_server_request", "litellm_metadata", "litellm_call_id", "litellm_logging_obj", "secret_fields"}
+# What the proxy adds before this runs, some of it from the request's headers. None of it goes to
+# the provider, except provider_specific_header, which is looked into.
+PROXY_FIELDS = {
+    "proxy_server_request", "litellm_metadata", "litellm_call_id", "litellm_logging_obj", "secret_fields",
+    "litellm_session_id", "litellm_trace_id", "drop_params", "provider_specific_header",
+}
+PROVIDER_HEADER = {"custom_llm_provider", "extra_headers", "native_anthropic_messages_only"}
+HEADERS = {"anthropic-version", "anthropic-beta"}  # any other would replace the platform's
+# The options that are objects, with the fields and the types each may have.
+OPTIONS = {
+    "thinking": ({"type", "display", "budget_tokens"}, {"adaptive", "enabled", "disabled"}),
+    "tool_choice": ({"type", "name", "disable_parallel_tool_use"}, {"auto", "any", "tool", "none"}),
+    "output_config": ({"effort", "format"}, None),
+    "cache_control": ({"type", "ttl", "scope"}, {"ephemeral"}),
+    "citations": ({"enabled"}, None),
+    "caller": ({"type"}, {"direct"}),
+}
+EDIT = {"type", "keep", "trigger", "clear_at_least", "exclude_tools", "clear_tool_inputs"}
+EDITS = {"clear_thinking_20251015", "clear_tool_uses_20250919"}
 # Kinds of content, with the fields each may have. `source` and `content` are looked into.
 BLOCKS = {
-    "text": {"text", "citations"},
+    "text": {"text"},
     "image": {"source"},
     "document": {"source", "title", "context", "citations"},
     "thinking": {"thinking", "signature"},
@@ -44,8 +60,24 @@ class NotAllowed(Exception):
 def only(value, allowed, where):
     if not isinstance(value, dict):
         raise NotAllowed(where)
-    if any(name not in allowed for name in value):
-        raise NotAllowed(f"a field of {where}")
+    for name in value:
+        if name not in allowed:
+            raise NotAllowed(f"the field {str(name)[:40]!r} of {where}")
+
+
+def kind(value, allowed, where):
+    found = value.get("type") if isinstance(value, dict) else None
+    if not isinstance(found, str) or found not in allowed:
+        raise NotAllowed(f"the type of {where}")
+    return found
+
+
+def options(value, where):
+    for name, (fields, types) in OPTIONS.items():
+        if value.get(name) is not None:
+            only(value[name], fields, f"{where}.{name}")
+            if types:
+                kind(value[name], types, f"{where}.{name}")
 
 
 def content(value, where):
@@ -55,38 +87,48 @@ def content(value, where):
         raise NotAllowed(where)
     for i, block in enumerate(value):
         at = f"{where}[{i}]"
-        kind = block.get("type") if isinstance(block, dict) else None
-        if not isinstance(kind, str) or kind not in BLOCKS:
-            raise NotAllowed(f"the type of {at}")
-        only(block, BLOCKS[kind] | {"type", "cache_control"}, at)
+        found = kind(block, BLOCKS, at)
+        only(block, BLOCKS[found] | {"type", "cache_control"}, at)
+        options(block, at)
         if "source" in block:
             source = block["source"]
-            origin = source.get("type") if isinstance(source, dict) else None
-            if not isinstance(origin, str) or origin not in SOURCES:
-                raise NotAllowed(f"the type of {at}.source")
+            origin = kind(source, SOURCES, f"{at}.source")
             only(source, SOURCES[origin] | {"type"}, f"{at}.source")
             if origin == "content":
                 content(source.get("content"), f"{at}.source.content")
-        if kind == "tool_result":
+        if found == "tool_result":
             content(block.get("content"), f"{at}.content")
+
+
+def listed(value, where):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise NotAllowed(where)
+    return list(enumerate(value))
 
 
 def check(body):
     only(body, FIELDS | PROXY_FIELDS, "the request")
+    options(body, "the request")
+    headers = body.get("provider_specific_header")
+    for i, entry in listed([headers] if isinstance(headers, dict) else headers, "provider_specific_header"):
+        only(entry, PROVIDER_HEADER, f"provider_specific_header[{i}]")
+        only(entry.get("extra_headers") or {}, HEADERS, f"provider_specific_header[{i}].extra_headers")
+    if body.get("context_management") is not None:
+        only(body["context_management"], {"edits"}, "context_management")
+        for i, edit in listed(body["context_management"].get("edits"), "context_management.edits"):
+            kind(edit, EDITS, f"context_management.edits[{i}]")
+            only(edit, EDIT, f"context_management.edits[{i}]")
     content(body.get("system"), "system")
-    messages = body.get("messages")
-    if not isinstance(messages, list):
-        raise NotAllowed("messages")
-    for i, message in enumerate(messages):
+    for i, message in listed(body.get("messages"), "messages"):
         only(message, {"role", "content"}, f"messages[{i}]")
         content(message.get("content"), f"messages[{i}].content")
-    tools = body.get("tools")
-    if tools is not None and not isinstance(tools, list):
-        raise NotAllowed("tools")
-    for i, tool in enumerate(tools or []):
+    for i, tool in listed(body.get("tools"), "tools"):
         only(tool, TOOL, f"tools[{i}]")
-        if tool.get("type", "custom") != "custom":
-            raise NotAllowed(f"the type of tools[{i}]")
+        if "type" in tool:
+            kind(tool, {"custom"}, f"tools[{i}]")
+        options(tool, f"tools[{i}]")
 
 
 class MessagesOnly(CustomLogger):
