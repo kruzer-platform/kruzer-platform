@@ -26,7 +26,8 @@ PROXY_FIELDS = {
     "litellm_session_id", "litellm_trace_id", "drop_params", "provider_specific_header",
 }
 PROVIDER_HEADER = {"custom_llm_provider", "extra_headers", "native_anthropic_messages_only"}
-HEADERS = {"anthropic-version", "anthropic-beta"}  # any other would replace the platform's
+# Any other header would replace the platform's. A beta only opens fields, and those are listed here.
+HEADERS = {"anthropic-version", "anthropic-beta"}
 # The options that are objects, with the fields and the types each may have.
 OPTIONS = {
     "thinking": ({"type", "display", "budget_tokens"}, {"adaptive", "enabled", "disabled"}),
@@ -40,7 +41,7 @@ EDIT = {"type", "keep", "trigger", "clear_at_least", "exclude_tools", "clear_too
 EDITS = {"clear_thinking_20251015", "clear_tool_uses_20250919"}
 # Kinds of content, with the fields each may have. `source` and `content` are looked into.
 BLOCKS = {
-    "text": {"text"},
+    "text": {"text", "citations"},  # citations: only empty, as the provider may answer it
     "image": {"source"},
     "document": {"source", "title", "context", "citations"},
     "thinking": {"thinking", "signature"},
@@ -89,7 +90,9 @@ def content(value, where):
         at = f"{where}[{i}]"
         found = kind(block, BLOCKS, at)
         only(block, BLOCKS[found] | {"type", "cache_control"}, at)
-        options(block, at)
+        if found == "text" and block.get("citations"):
+            raise NotAllowed(f"{at}.citations")
+        options({**block, "citations": None} if found == "text" else block, at)
         if "source" in block:
             source = block["source"]
             origin = kind(source, SOURCES, f"{at}.source")
@@ -115,6 +118,8 @@ def check(body):
     for i, entry in listed([headers] if isinstance(headers, dict) else headers, "provider_specific_header"):
         only(entry, PROVIDER_HEADER, f"provider_specific_header[{i}]")
         only(entry.get("extra_headers") or {}, HEADERS, f"provider_specific_header[{i}].extra_headers")
+    if (body.get("output_config") or {}).get("format") is not None:
+        kind(body["output_config"]["format"], {"json_schema"}, "output_config.format")
     if body.get("context_management") is not None:
         only(body["context_management"], {"edits"}, "context_management")
         for i, edit in listed(body["context_management"].get("edits"), "context_management.edits"):
