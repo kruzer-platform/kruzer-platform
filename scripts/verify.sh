@@ -1455,8 +1455,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
          "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}]}'
   }
   # The runtime's exceptions (phase 2 T10a): its pods only; in, the results' port from agent-runs;
-  # out, the Kubernetes API, LiteLLM, the portal and its database. The database: the runtime, the
-  # operator's status port and the API server.
+  # out, the Kubernetes API, LiteLLM, the portal's MCP server and its database. The database: the
+  # runtime, the operator's status port and the API server.
   svc_runtime_policy() {
     ccnp_is agent-runtime '{
       "endpointSelector": {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:app.kubernetes.io/name": "kruzer-agent-runtime"}},
@@ -1468,7 +1468,8 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
         {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "litellm", "k8s:app.kubernetes.io/name": "litellm"}}],
          "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]},
         {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "backstage", "k8s:app.kubernetes.io/component": "backstage"}}],
-         "toPorts": [{"ports": [{"port": "7007", "protocol": "TCP"}]}]},
+         "toPorts": [{"ports": [{"port": "7007", "protocol": "TCP"}],
+                      "rules": {"http": [{"method": "POST", "path": "/api/mcp-actions/v1"}, {"method": "GET", "path": "/api/mcp-actions/v1"}]}}]},
         {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kruzer-agent-runtime", "k8s:cnpg.io/cluster": "runtime-db"}}],
          "toPorts": [{"ports": [{"port": "5432", "protocol": "TCP"}]}]}]}' &&
       ccnp_is agent-runtime-db '{
@@ -1609,7 +1610,7 @@ if [ "$(values_cfg '.components.services.enabled')" = true ]; then
       .labels["kruzer.io/service"] == .name and .labels["pod-security.kubernetes.io/enforce"] == "restricted")'
   }
   check "services' network closed by default, open to HTTPS on public addresses only" svc_policy
-  [ "$(values_cfg '.components.agents.enabled')" != true ] || check "the runtime's network exceptions are only the results' port, the Kubernetes API, LiteLLM, the portal and its database" svc_runtime_policy
+  [ "$(values_cfg '.components.agents.enabled')" != true ] || check "the runtime's network exceptions are only the results' port, the Kubernetes API, LiteLLM, the portal's MCP server and its database" svc_runtime_policy
   check "no other network policy widens it" svc_only_policies
   check "admission rules for service namespaces bound and failing closed" svc_admission_bound
   check "they refuse the ways around the policy, and admit the platform's objects" svc_admission_works 6
@@ -1645,7 +1646,8 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
         endpointSelector: {}, enableDefaultDeny: {egress: true, ingress: true}, egress: [
           {toEndpoints: pods("kube-system"; {"k8s-app": "kube-dns"}), toPorts: [{ports: [{port: "53", protocol: "ANY"}],
              rules: {dns: ([{matchPattern: "**.cluster.local"}, {matchPattern: "**.internal"}] + hosts)}}]},
-          {toEndpoints: pods("litellm"; {"app.kubernetes.io/name": "litellm"}), toPorts: tcp("4000")},
+          {toEndpoints: pods("litellm"; {"app.kubernetes.io/name": "litellm"}), toPorts: [{ports: [{port: "4000", protocol: "TCP"}],
+             rules: {http: [{method: "POST", path: "/v1/messages(\\?beta=true)?"}]}}]},
           {toEndpoints: pods("backstage"; {"app.kubernetes.io/component": "backstage"}), toPorts: [{ports: [{port: "7007", protocol: "TCP"}],
              rules: {http: [{method: "POST", path: "/api/mcp-actions/v1/agents"}, {method: "GET", path: "/api/mcp-actions/v1/agents"}]}}]},
           {toEndpoints: pods("kruzer-agent-runtime"; {"app.kubernetes.io/name": "kruzer-agent-runtime"}), toPorts: tcp("8081")},
@@ -1702,6 +1704,27 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]] || return 1
     done
   }
+  # The same for LiteLLM, with no key: its own 401 shows that the call to the model gets there.
+  # ag_model <method> <path>
+  # shellcheck disable=SC2016  # expanded in the pod
+  ag_model() {
+    kubectl -n agent-runs exec "$AG_PROBE" -- timeout 30 bash -c 'exec 3<>/dev/tcp/litellm.litellm.svc/4000 || exit 1
+      printf "%s %s HTTP/1.1\r\nHost: litellm\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}" "$1" "$2" >&3; cat <&3' _ "$1" "$2"
+  }
+  ag_probe_model() {
+    local path out
+    for path in /v1/messages '/v1/messages?beta=true'; do
+      out="$(ag_model POST "$path")" || return 1
+      [[ "$out" == "HTTP/1.1 401 "* ]] || return 1
+    done
+    for path in /v1/messages/ /v1/messages/count_tokens '/v1/messages?beta=true&a=b' /v1/messages/../models \
+        /v1/chat/completions /v1/models /key/info /health/liveliness /; do
+      out="$(ag_model POST "$path")" || return 1
+      [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]] || return 1
+    done
+    out="$(ag_model GET /v1/messages)" || return 1
+    [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]]
+  }
   # Hubble hides what the sandbox's requests above carried (the agents' token in Authorization, a
   # query): it keeps every request that goes through an HTTP rule. If it does not hide it, the
   # value stays in the pipe: jq keeps only names and whether they are hidden. No flow with that
@@ -1722,8 +1745,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
   ag_probe_net() {
     local h
     for h in github.com proxy.golang.org; do [ "$(pn_try agent-runs "$AG_PROBE" "$h" 443)" = open ] || return 1; done
-    [ "$(pn_try agent-runs "$AG_PROBE" litellm.litellm.svc 4000)" = open ] &&
-      [ "$(pn_try agent-runs "$AG_PROBE" kruzer-agent-runtime.kruzer-agent-runtime.svc 80)" = closed ] &&
+    [ "$(pn_try agent-runs "$AG_PROBE" kruzer-agent-runtime.kruzer-agent-runtime.svc 80)" = closed ] &&
       [ "$(pn_try agent-runs "$AG_PROBE" 1.1.1.1 443)" = closed ]
   }
   # Refused by the DNS proxy: exit 2 is "no such name", so the names must exist (the last one
@@ -1924,8 +1946,9 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     if ag_probe_setup >/dev/null 2>&1; then
       check "from a sandbox: the agents' MCP server answers, and does not run create_service" ag_probe_mcp 6
       check "from a sandbox: nothing else of the portal, by any path (closes D8's gap: create_service)" ag_probe_closed 2
+      check "from a sandbox: only the call to the model reaches LiteLLM" ag_probe_model 6
       check "Hubble hides the headers and queries of the sandboxes' requests" ag_hubble_redacts 3
-      check "from a sandbox: LiteLLM and GitHub answer; the runtime's API and other addresses do not" ag_probe_net 2
+      check "from a sandbox: GitHub and the Go proxy answer; the runtime's API and other addresses do not" ag_probe_net 2
       check "from a sandbox: DNS refuses a name outside the list" ag_probe_dns 2
     else
       fail "the sandbox probe's pod did not start in agent-runs"

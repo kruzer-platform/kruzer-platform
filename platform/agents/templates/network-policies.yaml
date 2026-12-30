@@ -13,6 +13,10 @@ kruzer plugin's own API, so this path is what closes them. `path` is a regular e
 matched against the whole path, query included, after Envoy resolves `..` and %XX. Never add
 another rule on 7007: rules add up, and one without `http` opens the whole portal. GET only gets
 the 405 an MCP client expects.
+
+LiteLLM: only the call to the model, with the one query Claude Code adds. `count_tokens`, which it
+asks for before some large reads, stays out on purpose: without it Claude Code goes on, and may
+read less of a large file. The same goes for 4000: never another rule without `http`.
 */}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -35,7 +39,11 @@ spec:
               {{- end }}
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: litellm, app.kubernetes.io/name: litellm }
-      toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
+      toPorts:
+        - ports: [{ port: "4000", protocol: TCP }]
+          rules:
+            http:
+              - { method: POST, path: '/v1/messages(\?beta=true)?' }
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: backstage, app.kubernetes.io/component: backstage }
       toPorts:
