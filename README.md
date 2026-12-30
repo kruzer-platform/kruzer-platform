@@ -2,9 +2,9 @@
 
 Declarative definition of the **Kruzer** platform (AI software factory). This repo creates the cluster, installs Argo CD and, from there, **Argo CD deploys everything else from Git** (GitOps).
 
-[![The cycle of Kruzer in seven stages: Intake, Triage, Plan, Build, Review, Deploy and Observe, which opens new tasks in Intake. Review can send a change back to Build. A person can step in at Triage, Plan, Review and Deploy, depending on risk.](docs/assets/loop.gif)](https://kruzer.app)
+[![The planned cycle of Kruzer in seven stages: Intake, Triage, Plan, Build, Review, Deploy and Observe, which opens new tasks in Intake. Review can send a change back to Build. A person can step in at Triage, Plan, Review and Deploy, depending on risk.](docs/assets/loop.gif)](https://kruzer.app)
 
-*The design of the full cycle, explained at [kruzer.app](https://kruzer.app). Kruzer is in active development: [`docs/architecture.md`](docs/architecture.md#phase-status) says what exists today.*
+*Where Kruzer is going: the vision of the full cycle, explained at [kruzer.app](https://kruzer.app). Not all of it exists yet: [`docs/architecture.md`](docs/architecture.md#phase-status) says what does today.*
 
 ## Environments
 
