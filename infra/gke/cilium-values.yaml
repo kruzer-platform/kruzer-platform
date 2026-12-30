@@ -14,3 +14,20 @@ ipam:
 # Two nodes: the default two operator replicas, one per node (lesson 0013).
 operator:
   replicas: 2
+# Hubble keeps in memory every request that goes through an HTTP rule. Without this it keeps
+# their credentials too. No list of headers: the values of all of them are hidden.
+hubble:
+  redact:
+    enabled: true
+    http:
+      urlQuery: true
+# A change of configuration restarts the agents (without it, they keep the old one), one node at
+# a time: while an agent is down, the pods with a DNS rule on its node resolve no names.
+rollOutCiliumPods: true
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
+# The proxy of the HTTP rules does not repeat a request that failed (the default is 3 more times,
+# POST included): a repeated create_service could create twice.
+envoy:
+  httpRetryCount: 0

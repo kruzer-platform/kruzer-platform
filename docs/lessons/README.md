@@ -107,3 +107,4 @@ PRs, plan sections, docs.
 | [0062](0062-new-catalog-value-needs-make-up.md) | A new value in the secrets' catalog reaches the cluster only with make up | secrets | 2026-12-29 |
 | [0063](0063-the-render-is-not-all-argocd-applies.md) | A check on the rendered manifests misses what Argo CD reads and the render does not | gitops | 2026-12-29 |
 | [0064](0064-a-key-model-list-is-not-its-whole-limit.md) | A LiteLLM key limited to one model could still reach the provider's own API | secrets | 2026-12-29 |
+| [0065](0065-an-http-rule-makes-hubble-keep-credentials.md) | An HTTP network rule makes Hubble keep the credentials of the requests | infra | 2026-12-29 |
