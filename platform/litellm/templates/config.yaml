@@ -5,6 +5,8 @@ kind: ConfigMap
 metadata:
   name: litellm-config
 data:
+  messages_only.py: |
+{{ .Files.Get "files/messages_only.py" | indent 4 }}
   config.yaml: |
     model_list:
       {{- range .Values.models }}
@@ -14,7 +16,8 @@ data:
           api_key: os.environ/ANTHROPIC_API_KEY
       {{- end }}
     litellm_settings:
-      callbacks: ["prometheus"]
+      # messages_only: what a request may contain, an allowlist (files/messages_only.py).
+      callbacks: ["prometheus", "messages_only.messages_only"]
       # /metrics without auth: LiteLLM has no Ingress, so only the cluster reaches it, and
       # it holds no key or prompt (checked in T2 a4). Otherwise only the master key reads it.
       require_auth_for_metrics_endpoint: false

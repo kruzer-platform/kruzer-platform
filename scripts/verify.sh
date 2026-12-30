@@ -1111,6 +1111,36 @@ for name, value in json.load(sys.stdin).items():
 print("\n".join(bad))
 sys.exit(1 if bad else 0)'
   }
+  # A request to the model carries only what files/messages_only.py lists. Asked with a real key
+  # (through stdin, like above) and made-up values: the list refuses what it does not know. The
+  # first request is a plain one, which must get past the list. Nothing is generated or spent:
+  # max_tokens is 0, also if the list were gone.
+  ll_messages_only() {
+    kubectl -n litellm get secret litellm-agent-keys -o json | jq -ce '.data."create-service" // empty' |
+      kubectl -n litellm exec -i deploy/litellm -c litellm -- /app/.venv/bin/python3 -c '
+import base64, json, sys, urllib.error, urllib.request
+key = base64.b64decode(json.load(sys.stdin)).decode().strip()
+def refused(**fields):
+    body = {"model": "kruzer-fast", "max_tokens": 0, "messages": [{"role": "user", "content": "x"}], **fields}
+    req = urllib.request.Request("http://127.0.0.1:4000/v1/messages", data=json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=30).read()
+        return False
+    except urllib.error.HTTPError as e:
+        if e.code == 403 and "(messages_only.py)" in e.read().decode(errors="replace"):
+            return True
+        if e.code == 400:   # the provider does not like max_tokens 0: it got there
+            return False
+        raise
+tool = {"name": "x", "input_schema": {"type": "object"}}
+ok = (not refused(tools=[tool])
+    and refused(tools=[tool, {**tool, "type": "made_up"}])
+    and refused(made_up=[])
+    and refused(messages=[{"role": "user", "content": [{"type": "made_up"}]}])
+    and refused(messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "made_up"}}]}]))
+sys.exit(0 if ok else 1)'
+  }
   # The hash of a key's field "key" in the backend; the value is never shown.
   ll_backend_sha() {
     local project
@@ -1152,6 +1182,7 @@ sys.exit(1 if bad else 0)'
   check "LiteLLM has no Ingress and runs hardened (read-only root, no SA token)" ll_closed
   check "every agent has its key in LiteLLM with its alias, budget, models and routes" ll_keys 12
   check "an agent key calls only /v1/messages, not the provider's own API, and reads its spend" ll_key_routes 12
+  check "a request to the model carries only messages and the harness's own tools" ll_messages_only 12
   check "the copies of each agent key are equal (LiteLLM, sandboxes, runtime)" ll_key_copies
   check "no provider, master or agent key appears in LiteLLM's log" ll_no_key_in_logs
   check "Prometheus scrapes LiteLLM" ll_scraped 24
