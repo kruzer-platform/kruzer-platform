@@ -1668,6 +1668,20 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]] || return 1
     done
   }
+  # Hubble hides what the requests above carried (the agents' token in Authorization, a query):
+  # it keeps every request that goes through an HTTP rule. One without headers proves nothing.
+  ag_hubble_redacts() {
+    local agents a flows="" part
+    agents="$(kubectl -n kube-system get pods -l k8s-app=cilium -o name)" && [ -n "$agents" ] || return 1
+    for a in $agents; do
+      part="$(kubectl -n kube-system exec "$a" -c cilium-agent -- hubble observe --from-namespace agent-runs --protocol http --last 200 -o json)" || return 1
+      flows="$flows$part"$'\n'
+    done
+    jq -se '[.[].flow.l7.http | select(. != null)] |
+      ([.[].headers[]?] | any(.key | ascii_downcase == "authorization")) and
+      ([.[].headers[]?] | all(.value == "HUBBLE_REDACTED")) and
+      all(.[]; .url | contains("?") | not)' <<<"$flows"
+  }
   # The runtime's Service sends 80 to its API on 8080, where it listens: a timeout is the policy, not
   # a missing server.
   ag_probe_net() {
@@ -1875,6 +1889,7 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
     if ag_probe_setup >/dev/null 2>&1; then
       check "from a sandbox: the agents' MCP server answers, and does not run create_service" ag_probe_mcp 6
       check "from a sandbox: nothing else of the portal, by any path (closes D8's gap: create_service)" ag_probe_closed 2
+      check "Hubble hides the headers and queries of the sandboxes' requests" ag_hubble_redacts 3
       check "from a sandbox: LiteLLM and GitHub answer; the runtime's API and other addresses do not" ag_probe_net 2
       check "from a sandbox: DNS refuses a name outside the list" ag_probe_dns 2
     else
