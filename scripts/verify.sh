@@ -1668,19 +1668,20 @@ if [ "$(values_cfg '.components.agents.enabled')" = true ]; then
       [[ "$out" == "HTTP/1.1 403 "* && "$out" == *"Access denied"* ]] || return 1
     done
   }
-  # Hubble hides what the requests above carried (the agents' token in Authorization, a query):
-  # it keeps every request that goes through an HTTP rule. One without headers proves nothing.
+  # Hubble hides what the sandbox's requests above carried (the agents' token in Authorization, a
+  # query): it keeps every request that goes through an HTTP rule. If it does not hide it, the
+  # value stays in the pipe: jq keeps only names and whether they are hidden. No flow with that
+  # header proves nothing, so it fails. The answers' headers follow the same setting, not checked.
   ag_hubble_redacts() {
     local agents a flows="" part
     agents="$(kubectl -n kube-system get pods -l k8s-app=cilium -o name)" && [ -n "$agents" ] || return 1
     for a in $agents; do
-      part="$(kubectl -n kube-system exec "$a" -c cilium-agent -- hubble observe --from-namespace agent-runs --protocol http --last 200 -o json)" || return 1
+      part="$(kubectl -n kube-system exec "$a" -c cilium-agent -- hubble observe --from-namespace agent-runs --protocol http --last 200 -o json |
+        jq -c '.flow.l7.http | select(. != null) | {query: ((.url // "") | test("\\?.")),
+          headers: [.headers[]? | {name: (.key | ascii_downcase), hidden: (.value == "HUBBLE_REDACTED")}]}')" || return 1
       flows="$flows$part"$'\n'
     done
-    jq -se '[.[].flow.l7.http | select(. != null)] |
-      ([.[].headers[]?] | any(.key | ascii_downcase == "authorization")) and
-      ([.[].headers[]?] | all(.value == "HUBBLE_REDACTED")) and
-      all(.[]; .url | contains("?") | not)' <<<"$flows"
+    printf '%s' "$flows" | jq -se '([.[].headers[]] | any(.name == "authorization") and all(.hidden)) and all(.[]; .query | not)'
   }
   # The runtime's Service sends 80 to its API on 8080, where it listens: a timeout is the policy, not
   # a missing server.

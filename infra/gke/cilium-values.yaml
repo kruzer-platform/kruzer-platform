@@ -21,5 +21,13 @@ hubble:
     enabled: true
     http:
       urlQuery: true
-# A change of configuration restarts the agents: without it, they keep the old one.
+# A change of configuration restarts the agents (without it, they keep the old one), one node at
+# a time: while an agent is down, the pods with a DNS rule on its node resolve no names.
 rollOutCiliumPods: true
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
+# The proxy of the HTTP rules does not repeat a request that failed (the default is 3 more times,
+# POST included): a repeated create_service could create twice.
+envoy:
+  httpRetryCount: 0
