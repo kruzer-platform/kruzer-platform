@@ -17,7 +17,7 @@ A virtual key's `models` is compared with the model LiteLLM finds in the request
 
 ## Fix
 
-`platform/litellm/files/key_sync.py` gives every agent's key `allowed_routes: ["/v1/messages"]`, the only API Claude Code needs (`count_tokens` is under it). It is the same for all and not in `values.yaml`, so a new agent cannot be added without it. LiteLLM still lets a key read its own rows of `/spend/logs`, which the cost of a run needs.
+`platform/litellm/files/key_sync.py` gives every agent's key `allowed_routes: ["/v1/messages"]`, the only API Claude Code needs. `count_tokens` is under it, and the sandboxes' network does not let it through (phase 2 plan §12, T10c). It is the same for all and not in `values.yaml`, so a new agent cannot be added without it. LiteLLM still lets a key read its own rows of `/spend/logs`, which the cost of a run needs.
 
 ## Prevention
 

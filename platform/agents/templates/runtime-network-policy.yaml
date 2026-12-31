@@ -1,8 +1,11 @@
 {{- /*
 The runtime's exceptions to the services' network policy (platform/services, service-default;
 ADR 0028): results from the sandboxes, on their own port (plan D22); the Kubernetes API to launch
-their Jobs; LiteLLM and the portal (its MCP), which let it in in their own policies; and its
-database. The API that starts runs, the webhook and /metrics stay closed to agent-runs.
+their Jobs; LiteLLM and the portal, which let it in in their own policies; and its database. Of
+the portal, only its MCP server: the runtime's token has `scaffolder`, so with the rest of the
+API it could create a repo without what create_service refuses. `path` is a regular expression
+for the whole path, as in network-policies.yaml: never add another rule on 7007.
+The API that starts runs, the webhook and /metrics stay closed to agent-runs.
 Its namespace is created by the services ApplicationSet, maybe after this app syncs, so the
 policies are cluster-wide: a namespaced one would fail until then. A cluster-wide policy has no
 namespace of its own, so every selector names one.
@@ -30,7 +33,12 @@ spec:
       toPorts: [{ ports: [{ port: "4000", protocol: TCP }] }]
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: backstage, k8s:app.kubernetes.io/component: backstage }
-      toPorts: [{ ports: [{ port: "7007", protocol: TCP }] }]
+      toPorts:
+        - ports: [{ port: "7007", protocol: TCP }]
+          rules:
+            http:
+              - { method: POST, path: /api/mcp-actions/v1 }
+              - { method: GET, path: /api/mcp-actions/v1 }
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: {{ .Values.runtime.namespace }}, k8s:cnpg.io/cluster: {{ .Values.runtime.database }} }
       toPorts: [{ ports: [{ port: "5432", protocol: TCP }] }]
